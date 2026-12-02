@@ -19,29 +19,30 @@ Los ejes de estado se mantienen separados y nunca se funden en una sola marca:
 
 Lo que declara un documento o una persona se guarda tal cual; las comprobaciones añaden evidencia al lado sin sobrescribirlo. Cada cambio de estado conserva el valor anterior en un historial.
 
-Forma parte de la familia Hoard (copiloto Faustus, ventana del Hoard Hub, puente MCP). Puerto **5233**, id `darwin`.
+Forma parte de la familia Hoard (copiloto de Faustus, ventana del Hoard Hub, puente MCP). El id de la app es `darwin`. La interfaz web independiente está principalmente en castellano, con algunas etiquetas de autoría y respuestas que siguen el idioma del navegador.
 
 ## Qué hace
 
 **Hallazgos**
-- **Historial**: todos los hallazgos, filtrables por texto, `owner/repo`, URL o número de radar, estado, app, origen y marcados con 📌, en varios órdenes. Cada uno abre su genealogía: apariciones con fichero y línea, propuestas por app con su historial, entregas con commits y si cada commit está en la rama principal.
+- **Historial**: hallazgos filtrables por texto, `owner/repo`, URL o número de radar, estado, app, origen y marca 📌, en varios órdenes. Cada uno abre su genealogía con apariciones (incluidos fichero y línea cuando constan), propuestas por app con su historial, entregas con commits y las pruebas de integración registradas.
 - Caja **Añadir**: acepta una URL, `owner/repo` o texto libre y devuelve el registro existente si lo hay. Las fuentes se deduplican por clave canónica (`repo:owner/name`, `url:` canónica sin parámetros de seguimiento, o `idea:<hash>`).
 - Filtros guardados, reutilizables por nombre desde la lista y por los agentes.
 - **Puntuación**: cada hallazgo abierto recibe una nota de 0 a 100 con sus motivos (coincide con una carencia abierta, reaparece, estrellas, licencia permisiva, reciente, repositorio concreto). Los hallazgos ya decididos puntúan 0.
-- **¿Ya lo cubre alguna app?**: compara las palabras del hallazgo (con alias español-inglés) con el árbol de capacidades y responde *ya cubierto*, *cubierto en parte* o *nada*.
-- Conversación por hallazgo con notas, y **Proponer apps (IA)**: el modelo local sugiere una app para cada hallazgo sin propuesta (sin sobrescribir nunca una decisión de una persona).
+- **¿Ya lo cubre alguna app?**: compara las palabras del hallazgo (con alias español-inglés) con el árbol de capacidades y indica *ya cubierto*, *cubierto en parte*, *nadie lo hace* o *sin datos para comparar*.
+- Cada propuesta puede tener su propio hilo de debate en el Ágora con notas. **Proponer apps (IA)** revisa hallazgos sin propuesta, registra el resultado del triaje y crea una propuesta pendiente cuando el modelo de la familia encuentra una aportación útil para una app.
 - **Propuestas**: todas las propuestas en una lista, filtrable por estado, app, origen y palabras, con cambio de estado desde la fila.
-- **Novedades**: hallazgos nuevos, cambios de estado y entregas desde la última visita, el último día, semana o mes.
+- **Novedades**: hallazgos nuevos, cambios de estado y entregas desde la última marca guardada, o del último día, semana o mes. **Marcar como visto** actualiza la marca.
 
 **Preguntas e investigación**
-- **Pregunta a Darwin**: una pregunta en lenguaje natural que responde el modelo local de la familia a partir del árbol, los hallazgos y las carencias, citando hallazgos por número y nombrando las apps que lo cubren.
-- **Investigaciones**: un radar por carencias ordena las carencias abiertas según cuánto ayudaría una búsqueda y genera consultas de GitHub y web para cada una. Puede ejecutar la búsqueda en GitHub (y una búsqueda web sin clave) y registrar los resultados.
-- **Preguntas guardadas**: preguntas del tipo «avísame cuando…» que se repiten cada cuatro horas; las comprobaciones posteriores listan solo hallazgos, cambios de estado y apps nuevos, y envían una notificación a la familia.
+- **Pregunta a Darwin**: pide al modelo de la familia que responda en lenguaje natural a partir del árbol, los hallazgos y las carencias, citando los hallazgos por número y nombrando las apps pertinentes. Los registros encontrados también se muestran si el modelo no puede responder.
+- **Investigaciones**: un radar por carencias ordena las carencias abiertas según cuánto ayudaría una búsqueda y genera consultas de GitHub y web para cada una. Puede ejecutar la búsqueda en GitHub, incluir una búsqueda web sin clave y guardar los resultados nuevos si se elige. La búsqueda web usa `ddgs` cuando está disponible y recurre a la búsqueda HTML si falla.
+- **Preguntas guardadas**: mientras está en marcha, Darwin comprueba las preguntas activas contra sus registros cada cuatro horas por defecto. La primera comprobación fija el punto de partida. Las siguientes muestran hallazgos nuevos, cambios de estado y apps nuevas, y envían un aviso cuando está habilitado y el Hub está disponible.
+- **Skills que mejoran los repos implantados**: en **Investigaciones**, consulta los vínculos entre entregas y skills y las sugerencias, lee la skill publicada y documenta o retira un vínculo con su aportación. Véase [Vínculos con skills](docs/SKILL-IMPACTS.md).
 
 **Árbol de capacidades y carencias**
 - **Árbol**: Faustus > Hoard Hub > Hoards > módulos absorbidos > capacidades > las herramientas que Faustus ve de verdad, con evidencia (*declarada* desde un manifiesto, *viva* desde el catálogo de herramientas de Faustus) y estado. La búsqueda «¿Quién hace…?» responde qué apps ya cubren algo; las descripciones que niegan una función nunca cuentan como coincidencia.
-- **Carencias**: cosas que se quieren y que ninguna app hace aún, con la condición que las haría posibles. Los Hoards cuyo `OBJETIVOS.md` es una lista simple la alimentan al importar; los registros largos se leen con una heurística de señales más el modelo local, que se queda solo con lo que falta por hacer. Las importaciones son idempotentes y cierran las carencias cuya línea desaparece.
-- **Conciliación de carencias**: las carencias que el árbol ya responde se muestran aparte como *posiblemente obsoletas* con su evidencia y no cuentan como abiertas. Nada se cierra solo: una persona confirma o descarta cada una.
+- **Carencias**: registra qué falta y qué lo haría posible. Las importaciones de `OBJETIVOS.md` son idempotentes y pueden cerrar las carencias importadas cuyo elemento desaparece. Los registros largos usan una heurística de señales y, cuando está habilitado y disponible, el modelo de la familia para clasificar entradas candidatas.
+- **Conciliación de carencias**: las carencias que coinciden con una capacidad respaldada por pruebas se muestran aparte como *posiblemente obsoletas*, fuera del recuento de abiertas. Una persona puede confirmar que la carencia está obsoleta o descartar la coincidencia.
 
 **Trajes**
 Un traje es una configuración de trabajo reutilizable para un tipo de encargo: objetivo, entradas, conceptos del dominio, operaciones, vistas, criterios de aceptación, receta y puntos que requieren el criterio de un modelo. Cada operación apunta a un nodo del árbol (`capability_key`); una operación sin clave es una capacidad que aún no existe y dice por qué. El estado se calcula en cada lectura:
@@ -56,17 +57,16 @@ Un traje es una configuración de trabajo reutilizable para un tipo de encargo: 
 Un nodo cuenta como respaldado solo tras `darwin_capability_mark` con al menos un enlace de evidencia (un `commit`, un `test` como `fichero::nombre`, o una ruta `qa_file`). Marcar sin evidencia se rechaza, desmarcar quita la prueba, y ambas cosas quedan en el historial. Se siembra una vez un conjunto inicial de seis trajes.
 
 **Entregas**
-- **Comprobar entregas** (solo git local, sin fetch) prueba cada entrega, de la prueba más fuerte a la más débil, y anota cuál se usó: el commit declarado está en main (`direct`), está en otro repositorio local (`other_repository`), lo nombra un trailer de cherry-pick, tiene un equivalente en main (mismo `git patch-id`, o mismo asunto y fecha de autor), o el commit declarado ya no existe y la tarea de Ágora de la entrega nombra lo que llegó a main. El código que llegó con una app integrada en otro repositorio se marca `imported`. En otro caso el resultado es `not_in_main` o `unknown` con el motivo.
+- **Comprobar entregas** consulta el historial local de Git sin hacer fetch y registra la prueba usada: el commit declarado está en la rama principal (`direct`), en la rama principal de otro repositorio local (`other_repository`), figura en un trailer de cherry-pick o tiene un equivalente en la rama principal (mismo `git patch-id` o mismo asunto y fecha de autor). Si las comprobaciones locales no acreditan la integración, Darwin puede usar la tarea de Ágora de la entrega para localizar y comprobar el commit integrado. El código incorporado a otro repositorio sin su historial puede figurar como `imported`. En los demás casos devuelve `not_in_main` o `unknown`, con el motivo.
 - **Mapa de repositorios**: asocia repositorios renombrados, la antigua carpeta paraguas, espacios de trabajo de Ágora y apps integradas en otra como subcarpeta. Tus propios alias (nombre antiguo → repositorio, subcarpeta o buscar en todos) prevalecen sobre los integrados.
 - Una entrega se puede corregir (repositorio, commit, tarea de Ágora); la declaración anterior se conserva y la entrega se vuelve a comprobar al instante.
 
 **Captura y lectura**
-- **Bandeja**: las capturas sin fuente todavía (una nota de chat, una captura de pantalla) nunca se descartan. **Leer capturas (OCR)** lee las capturas con el OCR de la familia, enlaza las URL que encuentra y los nombres `owner/repo` que GitHub confirma; también se ejecuta tras una sincronización de chat. Cada repositorio de GitHub que muestra una imagen se comprueba: un nombre cortado en la captura o mal leído se completa con los repositorios del propietario cuando solo encaja uno y, si no, no se toma como fuente. Si Kafka está parado, se pide al Hub que lo arranque y, si sigue sin responder, el modelo de visión de la familia lee la imagen. Un hallazgo que era una mala lectura de otro se marca como su corrección: sus capturas, propuestas y entregas pasan al correcto.
-- **Cuentas para leer posts**: conecta X, Instagram, Threads, TikTok, Reddit, Facebook o YouTube; Links abre una ventana de inicio de sesión en este ordenador y la persona inicia sesión (ninguna contraseña pasa por Darwin). **Leer posts** lee los posts que hay detrás de los hallazgos y los convierte en capturas con título legible y resumen; en un reel o un post de vídeo se pide además el digest de vídeo de Links y su ficha pasa a ser el resumen del hallazgo.
-- El triaje con el modelo local marca el ruido y propone estados.
+- **Bandeja** conserva las capturas que aún no tienen fuente y permite convertirlas en hallazgos. **Leer capturas (OCR)** se ejecuta a petición y después de sincronizar el chat. Extrae URL y comprueba los nombres de repositorios de GitHub. Si hay una sola coincidencia, corrige nombres incompletos o mal leídos. Un nombre detectado por sí solo requiere confirmación. Si GitHub no responde, una URL explícita de repositorio puede conservarse como no verificada. Si Kafka no está disponible, Darwin pide al Hub que lo arranque y puede recurrir al modelo de visión de la familia. Marcar un hallazgo como corrección traslada sus capturas, propuestas y entregas al hallazgo correcto.
+- **Cuentas para leer posts**: conecta X, Instagram, Threads, TikTok, Reddit, Facebook o YouTube desde la ventana de inicio de sesión de Links. **Leer posts** convierte las publicaciones compatibles en capturas con título y resumen. Para los reels y otros vídeos compatibles de Instagram y los vídeos de TikTok, Darwin también pide un análisis del vídeo a Links y usa la ficha resultante como resumen del hallazgo cuando está disponible.
 
 **En Faustus**
-- Una tarjeta de Darwin en el resumen de cada proyecto de Faustus: hallazgos abiertos que merecen una mirada, propuestas por estado, carencias y últimos cambios del Hoard del que trata el proyecto (toda la familia y las próximas búsquedas del radar en los proyectos de Research y ecosistema). Se sirve en `GET /api/hoard/darwin/panel` a través del hub; la página muestra lo mismo con `?embed=panel&space=…&project=…`.
+- Una tarjeta de Darwin en el resumen de cada proyecto de Faustus muestra hallazgos abiertos, propuestas por estado, carencias y novedades del Hoard del que trata el proyecto. Los proyectos de toda la familia también muestran las próximas búsquedas del radar. Faustus sirve `GET /api/hoard/darwin/panel` a través del Hub. Darwin sirve `GET /api/panel` y ofrece una vista integrable en `/?embed=panel&space=…&project=…`.
 - **Brain de Faustus**: Darwin escribe notas Markdown enlazadas en `Notes/Darwin/` (un índice, una nota por app con lo propuesto, entregado y pendiente, una nota por hallazgo vivo) cada pocas horas y con `darwin_brain_export`. Solo se reescriben o borran las notas marcadas `generated_by: darwins-hoard`.
 - **Resumen**: recuentos, hallazgos por estado, apps con más propuestas, orígenes, entregas (declaradas y probadas en main), estado de la sincronización del chat e importaciones con el hash de cada fichero.
 
@@ -75,11 +75,11 @@ Un nodo cuenta como respaldado solo tras `darwin_capability_mark` con al menos u
 | Origen | Cómo |
 |---|---|
 | Ficheros del radar | `RADAR_GITTREND.md`, `IMPLEMENTACION_RADAR.md`, `GUIA_IMPLEMENTACION.md` (carpeta configurada en ajustes) y las entradas exportadas a `radar-ideas.md`. Idempotente; una línea editada pasa a ser una segunda aparición. |
-| Ágora | Las tareas de cada espacio que citan `radar #N` o llevan una etiqueta `darwin:<id>` se convierten en propuestas para la app del espacio; una tarea hecha con commits añade una entrega declarada. |
-| WhatsApp «Gittrend» | Solo lectura, a través del puente de WhatsApp de Faustus, página a página con cursor; no se envía ni se marca nada como leído. La cobertura es lo que conserva el puente (60 días). Si el puente está parado, la sincronización lo arranca a través de Faustus y vuelve a leer. Si el Hub ha movido Faustus a una Spark, las llamadas lo siguen. Una respuesta que cita un mensaje se guarda con lo que cita y se enlaza a los mismos hallazgos, de modo que el comentario propio aparece junto al hallazgo con la identidad del remitente en la lista, la ficha y la bandeja; los hallazgos comentados por la cuenta se pueden filtrar, puntúan más y su comentario es el contexto principal del triaje. En Resumen se pueden configurar por separado el nombre para la autoría y la cuenta de WhatsApp. Las capturas van a la bandeja y al OCR. Darwin solo lee mientras está en marcha: al arrancar lee lo que el chat dijo entretanto, y la página Resumen indica cuántos días lleva el chat sin sincronizar. |
+| Ágora | Las tareas que citan un número de radar ya registrado en Darwin se convierten en propuestas para la app del espacio. Un título con `(Darwin N)` puede enlazar una propuesta existente por id. Las tareas completadas con commits añaden entregas declaradas. |
+| WhatsApp | Importación de solo lectura mediante el puente de WhatsApp de Faustus, página a página con cursor. Darwin lee el historial que conserva el puente y puede pedir a Faustus que lo arranque si está parado. Si el Hub ha movido Faustus a una Spark, las llamadas lo siguen. Cada respuesta con cita se guarda con el mensaje citado y se enlaza a los mismos hallazgos. Las respuestas de la cuenta conectada aparecen con el remitente, se pueden filtrar, influyen en la puntuación y dan contexto al triaje. En **Resumen** se configuran por separado el nombre para la autoría y la cuenta de WhatsApp y se indica cuánto tiempo lleva el chat seleccionado sin sincronizar. Darwin se pone al día al arrancar y envía las capturas a la bandeja para el OCR. |
 | Links' Hoard | Cada pocas horas y con `darwin_import_links`: los enlaces con la etiqueta `darwin` y todos los repositorios de GitHub guardados allí. |
 | Otras apps y agentes | `darwin_ingest` y `darwin_add`. |
-| Árbol de capacidades | `/api/apps` del hub, `/api/tools/catalog` de Faustus y los manifiestos `faustus-plugin.json` cuando el hub no está. |
+| Árbol de capacidades | `/api/apps` del Hub y `/api/tools/catalog` y `/api/tools/footprint` de Faustus. Si el Hub no está disponible, los manifiestos locales `faustus-plugin.json` aportan el árbol declarado. |
 
 ## Cómo arrancarlo
 
@@ -87,26 +87,31 @@ Un nodo cuenta como respaldado solo tras `darwin_capability_mark` con al menos u
 Iniciar Darwin's Hoard.cmd
 ```
 
-o arráncalo desde el Hoard Hub, o ejecuta `python -m darwin_hoard`. Requiere Python 3.11+ y FastAPI; Hoard Link va incluido en `darwin_hoard/hoard_link`. Los datos están en `data/darwin.db` (SQLite); los ajustes en `data/settings.json` (carpeta del radar, URL de Faustus, chat de WhatsApp e intervalo de sincronización, intervalo de refresco del árbol).
+Arráncalo desde el Hoard Hub o ejecuta `python -m darwin_hoard` tras instalar las dependencias de `requirements.txt`. Requiere Python 3.11 o posterior. El iniciador de Windows crea un entorno virtual e instala esas dependencias en el primer uso. Hoard Link va incluido en `darwin_hoard/hoard_link`.
+
+El iniciador independiente usa `http://127.0.0.1:5233` como dirección preferida y deja el navegador cerrado por defecto. Puedes abrirlo con `--browser` o impedir que se abra con `--no-browser` o `HOARD_NO_BROWSER=1`. `--host` indica la dirección de escucha. `--port` y `--data-dir` prevalecen sobre `DARWIN_PORT` y `DARWIN_DATA_DIR`. Usa `PORT_STRICT=1` para exigir el puerto indicado. Por defecto, `data/` contiene `darwin.db` (SQLite) y `settings.json` con los orígenes del radar, la URL de Faustus, el chat, los intervalos de refresco y la exportación al Brain.
+
+Usa `DARWIN_HUB_URL` para las consultas de Darwin al Hub y `HOARD_HUB_URL` para averiguar dónde se ejecuta Faustus. `DARWIN_HOARDS_ROOT` y `DARWIN_FAUSTUS_DIR` cambian las carpetas desde las que se leen los manifiestos o ficheros de los repositorios. `DARWIN_ALLOWED_HOSTS` añade hosts HTTP permitidos.
 
 ## Conexión con Faustus y el Hub
 
-El manifiesto del plugin es `faustus-plugin.json`. El puente MCP (`mcp_server.py`, stdio) reenvía cada llamada a la app en marcha con el token de `data/mcp-token`. Nunca arranca la app: mientras Darwin está parado lista las herramientas desde el catálogo del paquete y una llamada responde `not_running`.
+El manifiesto del plugin es `faustus-plugin.json`. El puente MCP por stdio (`mcp_server.py`) llama a la app en marcha con un token Bearer. Usa `DARWIN_URL` para señalar una instancia local de Darwin. Si no está definida, usa la dirección de bucle local con `DARWIN_PORT` o el puerto 5233. El puente obtiene el token de `DARWIN_TOKEN` o del fichero indicado por `DARWIN_TOKEN_FILE`, que por defecto es `mcp-token` en la carpeta de datos. Con Darwin parado, el puente lista el catálogo del paquete y las llamadas devuelven `not_running`. El arranque es explícito.
 
-Herramientas MCP, por grupos:
+Herramientas MCP nativas de Darwin, por grupos:
 - Hallazgos: `darwin_overview`, `darwin_find`, `darwin_source`, `darwin_add`, `darwin_ingest`, `darwin_propose`, `darwin_set_state`, `darwin_changes_since`, `darwin_inbox`, `darwin_triage`, `darwin_discuss`, `darwin_proposals`, `darwin_saved_filters`, `darwin_ask`, `darwin_coverage`, `darwin_source_correct`.
 - Árbol y carencias: `darwin_tree`, `darwin_capability_find`, `darwin_tree_refresh`, `darwin_capability_mark`, `darwin_gaps`, `darwin_gap_add`, `darwin_gaps_reconcile`, `darwin_gaps_import`.
 - Entregas: `darwin_verify_deliveries`, `darwin_delivery_fix`, `darwin_repo_aliases`, `darwin_repo_alias_set`.
 - Trajes: `darwin_suits`, `darwin_suit_get`, `darwin_suit_save`, `darwin_suit_delete`, `darwin_suits_seed`, `darwin_suit_import_eval`.
 - Investigación: `darwin_radar_plan`, `darwin_radar_run`, `darwin_watch_add`, `darwin_watches`, `darwin_watches_check`, `darwin_watch_update`.
+- Vínculos con skills: `darwin_skill_impacts`, `darwin_skill_impact_read`, `darwin_skill_impact_link`.
 - Captura y lectura: `darwin_whatsapp_chats`, `darwin_sync_whatsapp`, `darwin_comments`, `darwin_read_screenshots`, `darwin_accounts`, `darwin_account_login`, `darwin_read_posts`, `darwin_import_links`, `darwin_import_legacy`.
 - Faustus: `darwin_brain_export`, `darwin_panel`.
 
-La API REST los refleja bajo `/api/` (`/api/coverage`, `/api/radar/plan`, `/api/radar/run`, `/api/watches`, `/api/proposals`, `/api/filters`, `/api/panel`, `/api/suits`, `/api/evaluations`, `/api/capabilities/mark`, `/api/gaps`, `/api/deliveries/{id}/fix`). Desde PowerShell, los agentes programados llaman a `darwin.ps1 <herramienta> -ArgsFile args.json` (JSON UTF-8) y `darwin.ps1 -List`. Las instrucciones del radar están en [docs/RADAR.md](docs/RADAR.md).
+La API REST incluye `/api/health`, `/api/discoveries`, `/api/coverage`, `/api/radar/plan`, `/api/radar/run`, `/api/watches`, `/api/proposals`, `/api/filters`, `/api/panel`, `/api/suits`, `/api/evaluations`, `/api/capabilities/mark`, `/api/gaps`, `/api/deliveries/{delivery_id}/fix` y `/api/skill-impacts`. Los agentes pueden listar las herramientas con `GET /api/agent/tools` y llamarlas con `POST /api/agent/call` y un token Bearer. Desde PowerShell, los agentes programados pueden usar `.\darwin.ps1 <herramienta> -ArgsFile args.json` (JSON UTF-8) y `.\darwin.ps1 -List` con la carpeta de datos predeterminada. Las instrucciones del radar están en [docs/RADAR.md](docs/RADAR.md).
 
-**Skills.** La app lleva procedimientos de la biblioteca de skills de la familia para los agentes que se conectan (`discovery-to-capability`, `learn-this-repo`, `codebase-onboarding`, `search-first`, `reuse-before-you-write`, `deep-research`), que se leen con `skills_list` y `skill_read` y se asignan en la página de skills (`/api/agent/skills/page`) o en la pestaña Skills del hub.
+**Skills.** La app solicita procedimientos de la biblioteca de skills de la familia para los agentes que se conectan (`discovery-to-capability`, `learn-this-repo`, `codebase-onboarding`, `search-first`, `reuse-before-you-write`, `deep-research`). Los procedimientos disponibles se pueden listar con `skills_list` y leer con `skill_read`. Se gestionan en la página de skills (`/api/agent/skills/page`) o en la pestaña Skills del Hub.
 
-**App Dock.** Junto a un chat de Faustus, la página registra `darwin_open`, `darwin_filter` y `darwin_view` mediante `window.HoardApp`: resuelven registros por id o nombre único (los nombres ambiguos devuelven candidatos), aplican filtros y cambian de sección, y informan de la sección, la selección y los filtros actuales. `dock/changed` refresca las vistas montadas sin perder lo que haya escrito en los formularios.
+**App Dock.** Junto a un chat de Faustus, la página registra `darwin_open`, `darwin_filter` y `darwin_view` mediante `window.HoardApp`. Permiten abrir un hallazgo por id o por una coincidencia única de título, aplicar filtros del historial y cambiar de sección. Si un título coincide con varios hallazgos, se devuelven los candidatos. El Dock informa de la sección, la selección y los filtros del historial, y `dock/changed` refresca la vista y conserva los borradores del hallazgo seleccionado.
 
 ## Estructura del proyecto
 
@@ -127,7 +132,7 @@ La API REST los refleja bajo `/api/` (`/api/coverage`, `/api/radar/plan`, `/api/
 .venv\Scripts\python.exe -m pytest
 ```
 
-Las pruebas usan solo carpetas de datos temporales y fixtures; no tocan ningún chat, hub ni repositorio real.
+La batería utiliza pytest, incluido en el extra `dev`. Las pruebas usan carpetas de datos temporales y fixtures.
 
 ## Licencia
 
