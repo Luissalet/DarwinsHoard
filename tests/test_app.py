@@ -184,3 +184,58 @@ def test_repo_alias_rest_and_tool(client, tmp_path):
     r = client.post("/api/ui/call", json={"name": "darwin_repo_alias_set", "arguments": {"name": "Some Old Hoard", "remove": True}}).json()
     assert all(a["name"] != "Some Old Hoard" for a in r["aliases"])
     assert client.post("/api/repo-aliases", json={"name": "X"}).status_code == 400
+
+
+@pytest.mark.parametrize("failure", ["invalid_interval", "refresh_error"])
+def test_periodic_tasks_continue_after_tree_failure(client, monkeypatch, failure):
+    svc = client.app.state.services
+    svc.settings.update(brain_export_minutes=0, watches_notify=False)
+    checked = []
+    monkeypatch.setattr(svc, "import_links", lambda: None)
+    monkeypatch.setattr(svc, "check_watches", lambda: checked.append(True))
+
+    def fail_refresh():
+        raise OSError("Tree source unavailable")
+
+    monkeypatch.setattr(svc, "refresh_tree", fail_refresh)
+    if failure == "invalid_interval":
+        svc.settings["tree_refresh_minutes"] = "invalid interval"
+
+    def wait(seconds):
+        if seconds == 300:
+            svc.stop()
+
+    monkeypatch.setattr(svc._stop, "wait", wait)
+    svc._loop()
+    assert checked == [True]
+
+
+def test_stopping_scheduler_skips_remaining_jobs(client, monkeypatch):
+    svc = client.app.state.services
+    imported = []
+    monkeypatch.setattr(svc, "refresh_tree", svc.stop)
+    monkeypatch.setattr(svc, "import_links", lambda: imported.append(True))
+    monkeypatch.setattr(svc._stop, "wait", lambda seconds: None)
+    svc._loop()
+    assert imported == []
+
+
+@pytest.mark.parametrize("job", ["posts", "triage", "ocr"])
+def test_failed_background_launch_can_be_retried(client, monkeypatch, job):
+    svc = client.app.state.services
+    start = getattr(svc, f"start_{job}")
+    attempts = []
+
+    def launch(thread):
+        attempts.append(thread.name)
+        if len(attempts) == 1:
+            raise RuntimeError("Thread unavailable")
+
+    monkeypatch.setattr("darwin_hoard.services.threading.Thread.start", launch)
+    with pytest.raises(RuntimeError, match="Thread unavailable"):
+        start()
+    status = getattr(svc, f"{job}_job")
+    assert status["running"] is False
+    assert status["error"] == "Thread unavailable"
+    assert start()["running"] is True
+    assert attempts == [f"darwin-{job}"] * 2

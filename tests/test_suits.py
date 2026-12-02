@@ -233,3 +233,38 @@ def test_rest_and_tools_end_to_end(client):
     assert {"darwin_suits", "darwin_suit_get", "darwin_suit_save", "darwin_gaps_reconcile", "darwin_capability_mark",
             "darwin_suit_import_eval", "darwin_suits_seed", "darwin_suit_delete"} <= names
     assert client.delete("/api/suits/ocr-job").json() == {"deleted": "ocr-job"}
+
+
+@pytest.mark.parametrize("route", ["/api/evaluations", "/api/suits/import-size/evaluation"])
+@pytest.mark.parametrize("chunked", [False, True])
+def test_evaluation_import_rejects_oversize_body(client, route, chunked):
+    import json
+
+    suit = {"name": "Import size", "operations": [{"name": "Measure"}]}
+    client.put("/api/suits/import-size", json=suit).raise_for_status()
+    payload = json.dumps(_payload(slug="import-size")).encode()
+    chunks = [b" " * (1024 * 1024)] * 4 + [payload]
+    response = client.post(route, content=iter(chunks) if chunked else b"".join(chunks),
+                           headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
+    assert response.json()["code"] == "evaluation_too_large"
+    assert client.get("/api/suits/import-size").json()["status"] == "proposed"
+    assert client.post(route, content=payload, headers={"Content-Type": "application/json"}).json()["imported"]
+
+
+def test_agent_evaluation_file_import_rejects_oversize_file(client, tmp_path):
+    import json
+
+    client.put("/api/suits/import-size", json={
+        "name": "Import size", "operations": [{"name": "Measure"}],
+    }).raise_for_status()
+    payload = json.dumps(_payload(slug="import-size")).encode()
+    path = tmp_path / "evaluation.json"
+    path.write_bytes(b" " * (4 * 1024 * 1024) + payload)
+    request = {"name": "darwin_suit_import_eval", "arguments": {"path": str(path)}}
+    headers = {"Authorization": f"Bearer {client.app.state.services.token}"}
+    response = client.post("/api/agent/call", headers=headers, json=request)
+    assert response.status_code == 413
+    assert response.json()["code"] == "evaluation_too_large"
+    path.write_bytes(payload)
+    assert client.post("/api/agent/call", headers=headers, json=request).json()["imported"]

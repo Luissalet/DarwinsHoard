@@ -78,38 +78,50 @@ class Services:
         self._stop.set()
 
     def _loop(self) -> None:
+        jobs = (self.catch_up_whatsapp, self._refresh_tree_if_due, self._sync_whatsapp_if_due,
+                self._import_links_if_due, self._export_brain_if_due, self._check_watches_if_due)
         self._stop.wait(5)
         while not self._stop.is_set():
-            try:
-                self.catch_up_whatsapp()
-            except Exception:  # noqa: BLE001 - the bridge or Faustus is closed: it is tried again next period
-                log.exception("whatsapp catch-up")
-            try:
-                last = self.store.get_meta("tree_refreshed_at", 0) or 0
-                if time.time() - last > 60 * max(5, int(self.settings["tree_refresh_minutes"])):
-                    self.refresh_tree()
-                every = int(self.settings.get("whatsapp_sync_minutes") or 0)
-                if every and self.settings.get("whatsapp_chat"):
-                    last_sync = self.store.get_meta("whatsapp_last_sync", 0) or 0
-                    if time.time() - last_sync > 60 * max(5, every):
-                        self.sync_whatsapp()
-                if time.time() - (self.store.get_meta("links_imported_at", 0) or 0) > 60 * 60 * 6:
-                    try:
-                        self.import_links()
-                    except Exception:  # noqa: BLE001 - Links closed: try again next period
-                        self.store.set_meta("links_imported_at", time.time())
-                brain_every = int(self.settings.get("brain_export_minutes") or 0)
-                if brain_every and time.time() - (self.store.get_meta("brain_exported_at", 0) or 0) > 60 * max(15, brain_every):
-                    try:
-                        self.brain_export()
-                    except FileNotFoundError:
-                        self.store.set_meta("brain_exported_at", time.time())  # no vault here: try again next period
-                watch_every = int(self.settings.get("watches_check_minutes") or 0)
-                if watch_every and time.time() - (self.store.get_meta("watches_checked_at", 0) or 0) > 60 * max(30, watch_every):
-                    self.check_watches()
-            except Exception:  # noqa: BLE001 - never kill the loop
-                log.exception("tree refresh")
+            for job in jobs:
+                if self._stop.is_set():
+                    return
+                try:
+                    job()
+                except Exception:  # noqa: BLE001 - the next task and the next tick still run
+                    log.exception("Periodic job %s failed", job.__name__)
             self._stop.wait(300)
+
+    def _due(self, meta: str, minutes: int) -> bool:
+        return time.time() - (self.store.get_meta(meta, 0) or 0) > 60 * minutes
+
+    def _refresh_tree_if_due(self) -> None:
+        if self._due("tree_refreshed_at", max(5, int(self.settings["tree_refresh_minutes"]))):
+            self.refresh_tree()
+
+    def _sync_whatsapp_if_due(self) -> None:
+        every = int(self.settings.get("whatsapp_sync_minutes") or 0)
+        if every and self.settings.get("whatsapp_chat") and self._due("whatsapp_last_sync", max(5, every)):
+            self.sync_whatsapp()
+
+    def _import_links_if_due(self) -> None:
+        if self._due("links_imported_at", 6 * 60):
+            try:
+                self.import_links()
+            except Exception:  # noqa: BLE001 - Links may be closed
+                self.store.set_meta("links_imported_at", time.time())
+
+    def _export_brain_if_due(self) -> None:
+        every = int(self.settings.get("brain_export_minutes") or 0)
+        if every and self._due("brain_exported_at", max(15, every)):
+            try:
+                self.brain_export()
+            except FileNotFoundError:  # no vault here: try again next period
+                self.store.set_meta("brain_exported_at", time.time())
+
+    def _check_watches_if_due(self) -> None:
+        every = int(self.settings.get("watches_check_minutes") or 0)
+        if every and self._due("watches_checked_at", max(30, every)):
+            self.check_watches()
 
     # ------------------------------------------------------------------ actions
 
@@ -553,56 +565,32 @@ class Services:
         return self.accounts()
 
     def read_posts(self, *, limit: int = 30, digest: bool = True) -> dict[str, Any]:
-        from . import social
-        from .hoard_link import family
-        lock = self._sync_locks.setdefault("posts", threading.Lock())
-        if not lock.acquire(blocking=False):
-            return {"busy": True, **self.posts_job}
-        try:
-            self.posts_job = {"running": True, "done": 0, "total": 0, "started": time.time()}
-            result = social.read_posts(self.store, self.links_call, limit=limit, digest=digest,
-                                       on_progress=lambda d, t: self.posts_job.update(done=d, total=t))
-            self.posts_job = {"running": False, "finished": time.time(), **result}
-            replies.relink(self.store)
-            return result
-        except Exception as exc:  # noqa: BLE001
-            self.posts_job = {"running": False, "finished": time.time(), "error": str(exc)}
-            raise
-        finally:
-            lock.release()
+        return self._run_job("posts", self._read_posts, limit=limit, digest=digest)
 
     def start_posts(self, *, limit: int = 30) -> dict[str, Any]:
-        if self.posts_job.get("running"):
-            return dict(self.posts_job)
-        self.posts_job = {"running": True, "done": 0, "total": 0, "started": time.time()}
-        threading.Thread(target=lambda: self._safe(self.read_posts, limit=limit), name="darwin-posts", daemon=True).start()
-        return dict(self.posts_job)
+        return self._run_job("posts", self._read_posts, background=True, limit=limit, digest=True)
+
+    def _read_posts(self, *, limit: int, digest: bool) -> dict[str, Any]:
+        from . import social
+
+        result = social.read_posts(self.store, self.links_call, limit=limit, digest=digest,
+                                   on_progress=lambda d, t: self.posts_job.update(done=d, total=t))
+        replies.relink(self.store)
+        return result
 
     def triage(self, *, channel: str = "", limit: int = 50) -> dict[str, Any]:
         """Suggest an app for discoveries without proposals (see :mod:`triage`); one run at a time."""
-        from . import triage as triager
-        from .hoard_link import family
-        lock = self._sync_locks.setdefault("triage", threading.Lock())
-        if not lock.acquire(blocking=False):
-            return {"busy": True, **self.triage_job}
-        try:
-            self.triage_job = {"running": True, "done": 0, "total": 0, "started": time.time()}
-            result = triager.run(self.store, family.chat, channel=channel, limit=limit,
-                                 on_progress=lambda d, t: self.triage_job.update(done=d, total=t))
-            self.triage_job = {"running": False, "finished": time.time(), **result}
-            return result
-        except Exception as exc:  # noqa: BLE001 - surfaced to the page
-            self.triage_job = {"running": False, "finished": time.time(), "error": str(exc)}
-            raise
-        finally:
-            lock.release()
+        return self._run_job("triage", self._triage, channel=channel, limit=limit)
 
     def start_triage(self, *, channel: str = "", limit: int = 50) -> dict[str, Any]:
-        if self.triage_job.get("running"):
-            return dict(self.triage_job)
-        self.triage_job = {"running": True, "done": 0, "total": 0, "started": time.time()}
-        threading.Thread(target=lambda: self._safe(self.triage, channel=channel, limit=limit), name="darwin-triage", daemon=True).start()
-        return dict(self.triage_job)
+        return self._run_job("triage", self._triage, background=True, channel=channel, limit=limit)
+
+    def _triage(self, *, channel: str, limit: int) -> dict[str, Any]:
+        from . import triage as triager
+        from .hoard_link import family
+
+        return triager.run(self.store, family.chat, channel=channel, limit=limit,
+                           on_progress=lambda d, t: self.triage_job.update(done=d, total=t))
 
     # ------------------------------------------------------------------ screenshots (OCR)
 
@@ -704,48 +692,61 @@ class Services:
 
     def ocr_inbox(self, *, limit: int = 60) -> dict[str, Any]:
         """Read the unread screenshots of the inbox with the family's OCR and link what they show (see :mod:`ocr`)."""
-        from . import ocr
-        from .hoard_link import fam_docs
-        lock = self._sync_locks.setdefault("ocr", threading.Lock())
-        if not lock.acquire(blocking=False):
-            return {"busy": True, **self.ocr_job}
-        try:
-            self.ocr_job = {"running": True, "done": 0, "total": 0, "started": time.time()}
-            try:
-                self._prefetch_media(limit)
-            except Exception:  # noqa: BLE001 - the OCR still reads what is already here
-                log.exception("media prefetch")
-
-            def progress(done: int, total: int) -> None:
-                self.ocr_job.update(done=done, total=total)
-
-            engine = ocr.chain(lambda path: fam_docs.ocr_image(path, lang="en", timeout_s=180),
-                               start_app=lambda: self.start_app(fam_docs.KAFKA), vision=self._vision_ocr)
-            result = ocr.read_inbox(self.store, self.media_dir, engine, limit=limit, on_progress=progress,
-                                    repo_search=ocr.github_search_repos)
-            self.ocr_job = {"running": False, "finished": time.time(), **result}
-            replies.relink(self.store)      # a quoted screenshot has its discovery now: its comments follow
-            return result
-        except Exception as exc:  # noqa: BLE001 - surfaced to the page, never kills the app
-            self.ocr_job = {"running": False, "finished": time.time(), "error": str(exc)}
-            raise
-        finally:
-            lock.release()
+        return self._run_job("ocr", self._ocr_inbox, limit=limit)
 
     def start_ocr(self, *, limit: int = 60) -> dict[str, Any]:
-        """The same in the background (the page polls ``ocr_job``)."""
-        if self.ocr_job.get("running"):
-            return dict(self.ocr_job)
-        self.ocr_job = {"running": True, "done": 0, "total": 0, "started": time.time()}
-        threading.Thread(target=lambda: self._safe(self.ocr_inbox, limit=limit), name="darwin-ocr", daemon=True).start()
-        return dict(self.ocr_job)
+        return self._run_job("ocr", self._ocr_inbox, background=True, limit=limit)
 
-    @staticmethod
-    def _safe(fn, **kwargs) -> None:
+    def _ocr_inbox(self, *, limit: int) -> dict[str, Any]:
+        from . import ocr
+        from .hoard_link import fam_docs
+
         try:
-            fn(**kwargs)
-        except Exception:  # noqa: BLE001 - recorded in ocr_job
-            pass
+            self._prefetch_media(limit)
+        except Exception:  # noqa: BLE001 - the OCR still reads what is already here
+            log.exception("media prefetch")
+
+        engine = ocr.chain(lambda path: fam_docs.ocr_image(path, lang="en", timeout_s=180),
+                           start_app=lambda: self.start_app(fam_docs.KAFKA), vision=self._vision_ocr)
+        result = ocr.read_inbox(self.store, self.media_dir, engine, limit=limit, repo_search=ocr.github_search_repos,
+                                on_progress=lambda d, t: self.ocr_job.update(done=d, total=t))
+        replies.relink(self.store)  # a quoted screenshot has its discovery now: its comments follow
+        return result
+
+    def _run_job(self, name: str, work, *, background: bool = False, **kwargs) -> dict[str, Any]:
+        status = f"{name}_job"
+        lock = self._sync_locks.setdefault(name, threading.Lock())
+        if not lock.acquire(blocking=False):
+            current = dict(getattr(self, status))
+            return current if background else {"busy": True, **current}
+        setattr(self, status, {"running": True, "done": 0, "total": 0, "started": time.time()})
+
+        def fail(exc: Exception) -> None:
+            setattr(self, status, {"running": False, "finished": time.time(), "error": str(exc)})
+
+        def run() -> dict[str, Any]:
+            try:
+                result = work(**kwargs)
+                setattr(self, status, {**result, "running": False, "finished": time.time()})
+                return result
+            except Exception as exc:
+                fail(exc)
+                if not background:
+                    raise
+                log.exception("Background job %s failed", name)
+                return {}
+            finally:
+                lock.release()
+
+        if not background:
+            return run()
+        try:
+            threading.Thread(target=run, name=f"darwin-{name}", daemon=True).start()
+        except Exception as exc:
+            fail(exc)
+            lock.release()
+            raise
+        return dict(getattr(self, status))
 
     def ingest(self, records: list[dict[str, Any]], channel: str) -> dict[str, Any]:
         from darwin_ingest import ingest_batch

@@ -28,6 +28,7 @@ STATUSES = ("proposed", "partial", "backed", "evaluated")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 JSON_FIELDS = ("inputs", "concepts", "operations", "views", "acceptance", "recipe", "judgement")
 EVAL_FORMAT = "pygmalion-suit-eval/1"
+EVAL_MAX_BYTES = 4 * 1024 * 1024
 OP_STATES = ("backed", "unproven", "missing")
 
 
@@ -209,6 +210,10 @@ def delete_suit(store: Store, slug: str, *, by: str = "agent") -> dict[str, Any]
 
 # ---------------------------------------------------------------------- evaluation results from Pygmalion
 
+def evaluation_too_large() -> DarwinError:
+    return DarwinError("evaluation_too_large", "Evaluations must be at most 4 MiB.", status=413)
+
+
 def validate_evaluation(payload: Any) -> dict[str, Any]:
     """The contract with Pygmalion's Hoard (``pygmalion-suit-eval/1``). Refuses anything that does not carry scored results."""
     if not isinstance(payload, dict):
@@ -239,7 +244,10 @@ def import_evaluation(store: Store, payload: Any, *, slug: str = "", by: str = "
     if not suit:
         raise DarwinError("not_found", f"No suit «{target}» in the library.", "Create it with darwin_suit_save first.")
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-    sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    encoded = raw.encode("utf-8")
+    if len(encoded) > EVAL_MAX_BYTES:
+        raise evaluation_too_large()
+    sha = hashlib.sha256(encoded).hexdigest()
     before = get_suit(store, target)["state"]
     now = time.time()
     with store.tx() as c:

@@ -5,10 +5,11 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
-from .. import query, tree
+from .. import query, suits, tree
 from ..agent_tools import TOOLS_BY_NAME
 from ..errors import DarwinError
 from ..hoard_link import family
@@ -106,13 +107,37 @@ def suits_seed(request: Request):
     return tool(request, "darwin_suits_seed")
 
 
-@router.post("/api/suits/{slug}/evaluation")
+class EvaluationImportRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def capped(request: Request):
+            size = 0
+
+            async def receive():
+                nonlocal size
+                message = await request.receive()
+                size += len(message.get("body", b""))
+                if size > suits.EVAL_MAX_BYTES:
+                    error = suits.evaluation_too_large()
+                    raise HTTPException(status_code=error.status, detail=error.to_dict())
+                return message
+
+            return await handler(Request(request.scope, receive=receive))
+
+        return capped
+
+
+evaluation_router = APIRouter(route_class=EvaluationImportRoute)
+
+
+@evaluation_router.post("/api/suits/{slug}/evaluation")
 def suit_evaluation(request: Request, slug: str, body: dict[str, Any]):
     """Import an evaluation exported by Pygmalion's Hoard (``pygmalion-suit-eval/1``); the suit becomes «evaluated»."""
     return tool(request, "darwin_suit_import_eval", {"result": body, "slug": slug})
 
 
-@router.post("/api/evaluations")
+@evaluation_router.post("/api/evaluations")
 def evaluation_import(request: Request, body: dict[str, Any]):
     """Same, with the suit taken from the file; the endpoint Pygmalion's Hoard posts to."""
     return tool(request, "darwin_suit_import_eval", {"result": body})
@@ -336,3 +361,6 @@ def ui_call(request: Request, body: CallBody):
         raise
     finally:
         family.record_call(body.name, ok, int((time.monotonic() - t0) * 1000), caller="ui", error=error)
+
+
+router.include_router(evaluation_router)

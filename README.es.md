@@ -54,6 +54,8 @@ Un traje es una configuración de trabajo reutilizable para un tipo de encargo: 
 | `backed` | todas las operaciones requeridas apuntan a un nodo existente marcado como implementado con evidencia |
 | `evaluated` | se importó una evaluación exportada por Pygmalion's Hoard (`pygmalion-suit-eval/1`); el estado de respaldo de ese momento se guarda al lado |
 
+Las importaciones de evaluaciones admiten JSON de hasta 4 MiB. Si se supera el límite por HTTP o mediante la herramienta de agente, Darwin devuelve `evaluation_too_large` (HTTP 413).
+
 Un nodo cuenta como respaldado solo tras `darwin_capability_mark` con al menos un enlace de evidencia (un `commit`, un `test` como `fichero::nombre`, o una ruta `qa_file`). Marcar sin evidencia se rechaza, desmarcar quita la prueba, y ambas cosas quedan en el historial. Se siembra una vez un conjunto inicial de seis trajes.
 
 **Entregas**

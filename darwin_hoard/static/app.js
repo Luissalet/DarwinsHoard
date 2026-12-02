@@ -5,21 +5,33 @@
 const $ = (id) => document.getElementById(id);
 const english = navigator.language.toLowerCase().startsWith('en');
 const label = (es, en) => english ? en : es;
+const dateLocale = label('es-ES', navigator.language);
+document.documentElement.lang = label('es', 'en');
 const plain = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/`/g, '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const STATE_LABEL = { integrada: 'Integrada', mixta: 'En parte', parcial: 'Parcial', aceptada: 'Aceptada', investigando: 'En marcha', debatida: 'Debatida',
-  pendiente: 'Pendiente', aplazada: 'Aplazada', cubierta: 'Ya cubierta', descartada: 'Descartada', sin_propuesta: 'Sin propuesta',
-  sin_implementar: 'Sin implementar', sustituida: 'Sustituida' };
+const STATE_LABEL = {
+  integrada: label('Integrada', 'Integrated'), mixta: label('En parte', 'In part'), parcial: label('Parcial', 'Partial'),
+  aceptada: label('Aceptada', 'Accepted'), investigando: label('En marcha', 'In progress'), debatida: label('Debatida', 'Discussed'),
+  pendiente: label('Pendiente', 'Pending'), aplazada: label('Aplazada', 'Deferred'), cubierta: label('Ya cubierta', 'Already covered'),
+  descartada: label('Descartada', 'Dismissed'), sin_propuesta: label('Sin propuesta', 'No proposal'),
+  sin_implementar: label('Sin implementar', 'Not implemented'), sustituida: label('Sustituida', 'Superseded'),
+};
 const PROPOSAL_STATES = ['pendiente', 'investigando', 'debatida', 'aceptada', 'aplazada', 'descartada', 'cubierta'];
-const CHANNEL_LABEL = { radar: 'Radar', 'radar-ideas': 'Radar (proyecto)', tracker: 'Seguimiento', guide: 'Guía', agora: 'Ágora',
-  whatsapp: 'WhatsApp', links: 'Links', talos: 'Captura', agent: 'Agente', manual: 'A mano' };
-const VERIF_LABEL = { documentada: 'documentada', probada: 'probada', recomprobar: 'recomprobar', desconocida: 'sin comprobar' };
-const RELATION_LABEL = { inspirado_por: 'inspirado por', codigo_de: 'código de', dependencia: 'dependencia', desconocida: 'relación sin precisar' };
-const SUIT_STATUS = { proposed: ['Propuesto', 'st-pendiente'], partial: ['Respaldo parcial', 'st-parcial'], backed: ['Respaldado', 'st-integrada'], evaluated: ['Evaluado', 'st-aceptada'] };
-const OP_STATE = { backed: ['con prueba', 'st-integrada'], unproven: ['existe, sin prueba', 'st-parcial'], missing: ['falta', 'st-aplazada'] };
+const CHANNEL_LABEL = { radar: 'Radar', 'radar-ideas': label('Radar (proyecto)', 'Radar (project)'), tracker: label('Seguimiento', 'Tracker'),
+  guide: label('Guía', 'Guide'), agora: 'Ágora', whatsapp: 'WhatsApp', links: 'Links', talos: label('Captura', 'Capture'),
+  agent: label('Agente', 'Agent'), manual: label('A mano', 'Manual') };
+const VERIF_LABEL = { documentada: label('documentada', 'documented'), probada: label('probada', 'tested'),
+  recomprobar: label('recomprobar', 'recheck'), desconocida: label('sin comprobar', 'unchecked') };
+const RELATION_LABEL = { inspirado_por: label('inspirado por', 'inspired by'), codigo_de: label('código de', 'code from'),
+  dependencia: label('dependencia', 'dependency'), desconocida: label('relación sin precisar', 'unspecified relation') };
+const SUIT_STATUS = { proposed: [label('Propuesto', 'Proposed'), 'st-pendiente'], partial: [label('Respaldo parcial', 'Partly backed'), 'st-parcial'],
+  backed: [label('Respaldado', 'Backed'), 'st-integrada'], evaluated: [label('Evaluado', 'Evaluated'), 'st-aceptada'] };
+const OP_STATE = { backed: [label('con prueba', 'Proven'), 'st-integrada'], unproven: [label('existe, sin prueba', 'Unproven'), 'st-parcial'],
+  missing: [label('falta', 'Missing'), 'st-aplazada'] };
 const EVID_LABEL = { commit: 'commit', test: 'test', qa_file: 'QA' };
 const evidenceHtml = (list) => (list || []).map((e) => `<span class="chip" title="${esc(e.note || '')}">${EVID_LABEL[e.kind] || esc(e.kind)}: <code>${esc(e.ref)}</code></span>`).join('');
-const LEVEL_LABEL = { root: 'raíz', hub: 'hub', app: 'hoard', module: 'módulo', capability: 'capacidad', tool: 'tool' };
+const LEVEL_LABEL = { root: label('raíz', 'root'), hub: 'hub', app: 'hoard', module: label('módulo', 'module'),
+  capability: label('capacidad', 'capability'), tool: label('herramienta', 'tool') };
 $('f-commented-label').textContent = label('Solo los que comenté 💬', 'Only discoveries I replied to 💬');
 const state = { suit: null, view: 'overview', page: 0, pageSize: 60, selected: null, names: {}, targets: [], treeSel: null };
 
@@ -36,8 +48,8 @@ async function api(path, opts = {}) {
 const call = (name, args = {}) => api('/api/ui/call', { method: 'POST', body: { name, arguments: args } });
 function toast(text, kind = '') { const el = document.createElement('div'); el.className = `toast ${kind}`; el.textContent = text; $('toasts').appendChild(el); setTimeout(() => el.remove(), kind === 'err' ? 7000 : 3500); }
 const fail = (e) => toast(e.hint ? `${e.message} ${e.hint}` : e.message, 'err');
-const when = (t) => t ? new Date(t * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
-const whenFull = (t) => t ? new Date(t * 1000).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const when = (t) => t ? new Date(t * 1000).toLocaleDateString(dateLocale, { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
+const whenFull = (t) => t ? new Date(t * 1000).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : '—';
 const chip = (st, label) => `<span class="chip st-${esc(st)}">${esc(label || STATE_LABEL[st] || st)}</span>`;
 const PROOF = { en_main: ['commit en main', 'st-integrada'], documentos: ['según documentos', 'st-pendiente'], fuera_de_main: ['commit fuera de main', 'st-aplazada'] };
 const proofChip = (p) => p && PROOF[p] ? `<span class="chip ${PROOF[p][1]}" title="Cómo se sabe que está integrada">${PROOF[p][0]}</span>` : '';

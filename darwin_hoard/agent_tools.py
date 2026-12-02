@@ -496,7 +496,11 @@ def _suit_import(s: Services, a: SuitEvalImportArgs) -> dict[str, Any]:
         import json
         from pathlib import Path
         try:
-            payload = json.loads(Path(a.path).read_text(encoding="utf-8"))
+            with Path(a.path).open("rb") as file:
+                raw = file.read(suits.EVAL_MAX_BYTES + 1)
+            if len(raw) > suits.EVAL_MAX_BYTES:
+                raise suits.evaluation_too_large()
+            payload = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError) as exc:
             raise DarwinError("invalid", f"Cannot read the evaluation file: {exc}") from exc
     return suits.import_evaluation(s.store, payload, slug=a.slug)

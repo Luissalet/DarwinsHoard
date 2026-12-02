@@ -46,3 +46,24 @@ const actor = {cursor:{to:async()=>{}}};
 '''
     result = subprocess.run(["node", "-e", code, str(source)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_status_labels_and_dates_follow_browser_language():
+    source = Path(__file__).resolve().parents[1] / "darwin_hoard/static/app.js"
+    code = r'''
+const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
+const source = fs.readFileSync(process.argv[1], 'utf8').split('// ------------------------------------------------------------------ navigation')[0];
+for (const [language, expectedLang, state, suit, operation, month] of [
+  ['en-GB', 'en', 'Pending', 'Proposed', 'Missing', 'Jan'],
+  ['es-ES', 'es', 'Pendiente', 'Propuesto', 'falta', 'ene'],
+]) {
+  const document = { documentElement: {lang: 'es'}, getElementById: () => ({}) };
+  const rendered = vm.runInNewContext(source + ' [STATE_LABEL.pendiente, SUIT_STATUS.proposed[0], OP_STATE.missing[0], when(1736942400)]',
+    { navigator: { language }, document });
+  assert.equal(document.documentElement.lang, expectedLang);
+  assert.deepEqual(Array.from(rendered.slice(0, 3)), [state, suit, operation]);
+  assert.match(rendered[3], new RegExp(month));
+}
+'''
+    result = subprocess.run(["node", "-e", code, str(source)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -54,6 +54,8 @@ A suit is a reusable work configuration for a kind of engagement: objective, inp
 | `backed` | every required operation points to an existing node marked implemented with evidence |
 | `evaluated` | an evaluation exported by Pygmalion's Hoard (`pygmalion-suit-eval/1`) was imported; the backing state at that moment is stored next to it |
 
+Evaluation imports accept JSON up to 4 MiB. Larger HTTP uploads and agent imports return `evaluation_too_large` (HTTP 413).
+
 A node counts as backed only after `darwin_capability_mark` with at least one evidence link (a `commit`, a `test` as `file::name`, or a `qa_file` path). Marking without evidence is refused, unmarking removes the proof, and both are kept in the history. A starter set of six suits is seeded once.
 
 **Deliveries**
