@@ -61,9 +61,23 @@ function showDiscoveryActions() {
       copied.textContent = label('Dirección seleccionada para copiar.', 'Address selected for copying.');
     }
   });
-  actions.append(makePinButton(sourceId, heading), publish, copy, address, status, copied);
+  actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions);
+}
+
+function makeBackButton(sourceId) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn small discovery-back';
+  button.textContent = label('Volver a resultados', 'Back to results');
+  button.addEventListener('click', () => {
+    const row = document.querySelector(`#list tr[data-id="${sourceId}"] .discovery-link`);
+    const target = row || document.getElementById('f-q');
+    target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    target.focus({ preventScroll: true });
+  });
+  return button;
 }
 
 function makePinButton(sourceId, heading) {
@@ -123,13 +137,13 @@ function showExecutionActions() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn small';
-    button.textContent = label('Tarea de ejecuci?n', 'Execution task');
+    button.textContent = label('Tarea de ejecución', 'Execution task');
     const status = document.createElement('span');
     status.className = 'meta';
     status.setAttribute('role', 'status');
     button.addEventListener('click', async () => {
       button.disabled = true;
-      status.textContent = label('Preparando la tarea?', 'Preparing the task?');
+      status.textContent = label('Preparando la tarea…', 'Preparing the task…');
       try {
         const task = await call('darwin_create_execution_task', { proposal_id: Number(discussion.dataset.debate) });
         const link = document.createElement('a');

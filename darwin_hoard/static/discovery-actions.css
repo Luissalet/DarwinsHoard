@@ -6,3 +6,15 @@
 .discovery-address {
   inline-size: min(100%, 22rem);
 }
+
+.discovery-back {
+  display: none;
+}
+
+@media (max-width: 1000px) {
+  .discovery-back {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+}

@@ -50,3 +50,16 @@ def test_copy_discovery_address_at_mobile_width(server, browser):
         sync_api.expect(page.get_by_text("Address copied.")).to_be_visible()
         assert page.evaluate("window.copiedDiscovery") == "hoard://darwin/source/1"
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_back_to_mobile_results_restores_focus_and_the_search(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(server + "/#history")
+        query = page.locator("#f-q")
+        query.fill("Invented tide")
+        result = page.locator("#list").get_by_role("button", name="Invented tide tool")
+        result.click()
+        page.get_by_role("button", name="Back to results").click()
+        sync_api.expect(result).to_be_focused()
+        sync_api.expect(query).to_have_value("Invented tide")
