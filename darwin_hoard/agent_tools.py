@@ -720,6 +720,8 @@ TOOLS: list[Tool] = [
          hypotheses.EvidenceArgs, ann(idempotent=True), lambda s, a: hypotheses.receive(s.store, a)),
     Tool("family_delivery_get", _d("Recover the confirmed result of an evidence handoff by request id."),
          hypotheses.ReceiptArgs, ann(read_only=True), lambda s, a: hypotheses.receipt(s.store, a.request_id)),
+    Tool("darwin_send_hypothesis", _d("Attach a Darwin hypothesis and its passages to a Coase case via the family handoff."),
+         hypotheses.SendArgs, ann(idempotent=True), lambda s, a: hypotheses.send(s.store, a), timeout_s=35),
     Tool("darwin_create_hypothesis", _d("Record a testable claim for a discovery, backed by identified passages."),
          hypotheses.DraftArgs, ann(idempotent=True), lambda s, a: hypotheses.draft(s.store, a)),
     Tool("darwin_hypothesis", _d("Read a hypothesis by its native idea id, with its cited passages."),

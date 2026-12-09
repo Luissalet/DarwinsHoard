@@ -349,3 +349,42 @@ def test_evidence_handoffs_keep_independent_attributions_and_replay_the_same_rec
         item = tool("darwin_hypothesis", {"idea_id": native_id})
         assert item["ref"] == reply["result"] and item["origin"] == args["origin"]
         assert item["evidence"] == evidence and item["claim"] == args["payload"]["claim"]
+
+
+def test_sending_a_hypothesis_resumes_the_pending_receipt_and_keeps_the_proof_link(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    source = client.app.state.services.store.upsert_source(title="Synthetic tide study")
+    evidence = [{"source": {"uri": "hoard://fixture/document/93", "locator": "page:8", "revision": "sample-r2"},
+                 "excerpt": "The water rose after dawn."}]
+    case = {"uri": "hoard://coase/case/fictional", "revision": "case-r1"}
+    project = {"uri": "hoard://atlas/project/demo", "revision": "project-r1"}
+    scope = {"sphere": "work", "project": "demo"}
+    target = {"uri": "hoard://coase/hypothesis/synthetic", "locator": "section:Proof", "revision": "remote-r3"}
+    calls = []
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    def coase(app, operation, arguments, **options):
+        assert app == "coase"
+        calls.append((operation, arguments))
+        key = arguments["request_id"]
+        response = ({"status": "pending", "job_id": "fictional-job"} if operation == "case_attach_hypothesis"
+                    else {"status": "done", "result": target, "outputs": [], "details": {}})
+        return {"ok": True, "result": {"request_id": key, **response}}
+
+    monkeypatch.setattr(family, "call", coase)
+    item = tool("darwin_create_hypothesis", {"source_id": source, "claim": "A change in wind.", "evidence": evidence})
+    send = {"idea_id": item["idea_id"], "case": case, "project": project, "scope": scope}
+    pending = tool("darwin_send_hypothesis", send)
+    done = tool("darwin_send_hypothesis", send)
+    assert pending["status"] == "pending" and done["result"] == target
+    assert tool("darwin_send_hypothesis", send) == done
+    assert calls == [
+        ("case_attach_hypothesis", {"v": 1, "origin": item["ref"], "scope": scope, "project": project,
+                                    "payload": {"case": case, "claim": item["claim"], "evidence": evidence},
+                                    "request_id": done["request_id"], "flow_id": done["request_id"]}),
+        ("family_delivery_get", {"request_id": done["request_id"]}),
+    ]
+    assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["deliveries"] == [{"case": case, "receipt": done}]

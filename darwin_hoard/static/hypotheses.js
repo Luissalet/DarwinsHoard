@@ -48,7 +48,7 @@ function familyLink(ref, title) {
   links.setAttribute('describe', 'false');
   links.setAttribute('fallback', 'tab');
   const link = element('a', title || address(ref));
-  link.href = address(ref);
+  if (ref.uri.startsWith('hoard://')) link.href = address(ref);
   links.append(link);
   return links;
 }
@@ -75,7 +75,7 @@ function card(item) {
     origin.append(familyLink(item.origin), element('span', label(' · Revisión ', ' · Revision ') + item.origin.revision));
     view.append(origin);
   }
-  view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations, open);
+  view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations, open, caseAction(item));
   return view;
 }
 
@@ -206,4 +206,76 @@ export function mountHypothesisArrival() {
   }).catch(error => {
     if (error.status !== 404) fail(error);
   });
+}
+
+
+function deliveriesView(container, deliveries) {
+  container.replaceChildren(...deliveries.map(({ case: destination, receipt }) => {
+    const row = element('div');
+    row.className = 'item';
+    row.append(familyLink(destination, label('Abrir expediente', 'Open case')));
+    if (receipt.status === 'done') {
+      row.append(' · ', familyLink(receipt.result, label('Abrir hipótesis en el expediente', 'Open hypothesis in case')),
+        element('span', label(' · Revisión ', ' · Revision ') + receipt.result.revision));
+    } else {
+      row.append(' · ', receipt.status === 'pending'
+        ? label('Envío pendiente', 'Delivery pending')
+        : label('Envío por completar', 'Delivery incomplete'));
+    }
+    return row;
+  }));
+}
+
+function caseAction(item) {
+  const panel = element('details');
+  const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
+  const deliveries = element('div');
+  deliveriesView(deliveries, item.deliveries);
+  const form = element('form');
+  form.className = 'hypothesis-form';
+  const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
+  const caseRevision = field(form, label('Revisión del expediente', 'Case revision'));
+  const projectAddress = field(form, label('Dirección del proyecto', 'Project address'));
+  const projectRevision = field(form, label('Revisión del proyecto', 'Project revision'));
+  if (item.project) {
+    projectAddress.value = address(item.project);
+    projectRevision.value = item.project.revision;
+  }
+  const scope = field(form, label('Ámbito del envío', 'Delivery scope'), 'select');
+  scope.add(new Option(label('Personal', 'Personal'), 'personal'));
+  scope.add(new Option(label('Trabajo', 'Work'), 'work'));
+  scope.add(new Option(label('Por cuenta propia', 'Freelance'), 'freelance'));
+  const sphere = item.scope?.sphere || 'personal';
+  if (!Array.from(scope.options).some(option => option.value === sphere)) scope.add(new Option(sphere, sphere));
+  scope.value = sphere;
+  const send = button(label('Enviar al expediente', 'Send to case'), 'submit');
+  const status = statusLine();
+  form.append(send, status);
+  panel.append(heading, deliveries, form);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    send.disabled = true;
+    status.textContent = label('Enviando hipótesis…', 'Sending hypothesis…');
+    try {
+      const result = await call('darwin_send_hypothesis', {
+        idea_id: item.idea_id,
+        case: asRef(caseAddress.value, caseRevision.value),
+        project: asRef(projectAddress.value, projectRevision.value),
+        scope: { ...item.scope, sphere: scope.value },
+      });
+      const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
+      deliveriesView(deliveries, latest.deliveries);
+      const messages = {
+        done: label('Hipótesis incorporada al expediente.', 'Hypothesis added to case.'),
+        pending: label('Envío pendiente. Vuelve a pulsar para consultar.', 'Delivery pending. Press again to check.'),
+        failed: label('El expediente no confirmó el envío. Puedes reintentar.', 'The case did not confirm delivery. You can retry.'),
+      };
+      status.textContent = messages[result.status];
+    } catch {
+      status.textContent = label('No se pudo enviar. Comprueba las referencias y reintenta.', 'Could not send. Check the references and retry.');
+    } finally {
+      send.disabled = false;
+    }
+  });
+  return panel;
 }

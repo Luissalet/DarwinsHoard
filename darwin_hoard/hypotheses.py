@@ -10,6 +10,7 @@ from typing import Annotated, Generic, Literal, TypeVar
 from pydantic import BaseModel, Field
 
 from .errors import DarwinError
+from .hoard_link import family
 from .store import Store
 
 Text = Annotated[str, Field(min_length=1)]
@@ -53,6 +54,13 @@ class Envelope(BaseModel, Generic[Payload]):
 EvidenceArgs = Envelope[Claim]
 
 
+class SendArgs(BaseModel):
+    idea_id: int
+    case: Ref
+    project: Ref | None = None
+    scope: Scope | None = None
+
+
 class ReceiptArgs(BaseModel):
     request_id: Text
 
@@ -83,11 +91,14 @@ def _ref(idea_id: int, revision: str) -> dict:
 
 def _item(row: dict) -> dict:
     return {"idea_id": row["idea_id"], "source_id": row["source_id"],
-            "ref": _ref(row["idea_id"], row["revision"]), **json.loads(row["data"])}
+            "ref": _ref(row["idea_id"], row["revision"]), "deliveries": json.loads(row["deliveries"]),
+            **json.loads(row["data"])}
 
 
-_SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id FROM hypotheses h "
-           "JOIN ideas i ON i.id=h.idea_id")
+_SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id, "
+           "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response))) "
+           "FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id) AS deliveries "
+           "FROM hypotheses h JOIN ideas i ON i.id=h.idea_id")
 
 
 def get(store: Store, idea_id: int) -> dict:
@@ -157,3 +168,51 @@ def receive(store: Store, args: EvidenceArgs) -> dict:
 def receipt(store: Store, request_id: str) -> dict:
     row = store.one("SELECT response FROM hypothesis_receipts WHERE request_id=?", (request_id,))
     return json.loads(row["response"]) if row else {"status": "missing", "request_id": request_id}
+
+
+def _request_coase(operation: str, arguments: dict, request_id: str) -> dict:
+    response = family.call("coase", operation, arguments, timeout=15.0)
+    result = response.get("result") if response.get("ok") else None
+    if isinstance(result, dict) and result.get("request_id") == request_id:
+        status = result.get("status")
+        if status == "done":
+            try:
+                ref = Ref.model_validate(result.get("result"))
+            except ValueError:
+                return _failed(request_id, "missing_destination_reference", retryable=True)
+            result = {**result, "result": ref.model_dump(exclude_none=True)}
+        if status in ("done", "pending", "failed", "missing"):
+            return result
+    return _failed(request_id, "destination_unavailable", retryable=True)
+
+
+def send(store: Store, args: SendArgs) -> dict:
+    item = get(store, args.idea_id)
+    project = args.project.model_dump(exclude_none=True) if args.project else item.get("project")
+    if not project:
+        raise DarwinError("invalid", "An Atlas project and its revision are needed for this handoff.")
+    scope = args.scope.model_dump(exclude_none=True) if args.scope else item.get("scope", {"sphere": "personal"})
+    target = args.case.model_dump(exclude_none=True)
+    envelope = {"v": 1, "origin": item["ref"], "scope": scope, "project": project,
+                "payload": {"case": target, "claim": item["claim"], "evidence": item["evidence"]}}
+    request_id = "darwin-e03-" + _digest(envelope)
+    envelope.update(request_id=request_id, flow_id=item.get("flow_id", request_id))
+    row = store.one("SELECT response FROM hypothesis_dispatches WHERE request_id=?", (request_id,))
+    previous = json.loads(row["response"]) if row else None
+    if previous and previous["status"] == "done":
+        return previous
+    if previous:
+        result = _request_coase("family_delivery_get", {"request_id": request_id}, request_id)
+    else:
+        result = {"status": "missing"}
+    if result["status"] == "missing":
+        result = _request_coase("case_attach_hypothesis", envelope, request_id)
+    with store.tx() as connection:
+        connection.execute(
+            "INSERT INTO hypothesis_dispatches(request_id, idea_id, target, response) VALUES (?,?,?,?) "
+            "ON CONFLICT(request_id) DO UPDATE SET response=excluded.response "
+            "WHERE json_extract(hypothesis_dispatches.response, '$.status') <> 'done'",
+            (request_id, args.idea_id, _json(target), _json(result)),
+        )
+        saved = connection.execute("SELECT response FROM hypothesis_dispatches WHERE request_id=?", (request_id,)).fetchone()
+        return json.loads(saved["response"])
