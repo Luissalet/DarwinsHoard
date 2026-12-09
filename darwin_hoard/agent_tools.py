@@ -343,13 +343,13 @@ def _find(s: Services, a: FindArgs) -> dict[str, Any]:
             args = views.apply_filter(s.store, saved, args)
         except KeyError as exc:
             raise DarwinError("not_found", str(exc), "List them with darwin_saved_filters.") from exc
+    backend = s.settings.get("knowledge.backend")
+    if backend == "mopple":                     # Mopple answers a text search; the local search runs only when it is needed
+        return s.mopple_read.find(args, lambda: query.find(s.store, **args))
     started = time.perf_counter()
     result = query.find(s.store, **args)
-    backend = s.settings.get("knowledge.backend")
     if backend == "shadow":                     # local (default): nothing else runs
         _shadow_find(s, args, result, (time.perf_counter() - started) * 1000)
-    elif backend == "mopple":                   # Mopple ranks a text search; the local answer stays the fallback
-        return s.mopple_read.find(args, result)
     return result
 
 

@@ -1,4 +1,5 @@
-"""darwin_find with knowledge.backend = mopple: Mopple ranks, the local rows answer in the local shape, the local answer is the fallback.
+"""darwin_find with knowledge.backend = mopple: Mopple finds, the local rows answer in the local shape, the local answer is the fallback.
+knowledge.match = strict (default) must give exactly the local answer; semantic keeps Mopple's ranking.
 Mopple is never contacted: every recall is a fake."""
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from darwin_hoard.main import create_app
 from darwin_hoard.mopple_shadow import LOG_NAME
 
 SETTING = "knowledge.backend"
+MATCH = "knowledge.match"
 
 
 @pytest.fixture
@@ -22,24 +24,38 @@ def client(tmp_path):
     app = create_app(cfg, background=False)
     with TestClient(app, base_url="http://127.0.0.1:5233", client=("127.0.0.1", 50000)) as c:
         for name in ("memory-one", "memory-two", "unrelated"):
-            c.post("/api/ui/call", json={"name": "darwin_add", "arguments": {"text": f"https://github.com/acme/{name}", "target": "links"}})
+            add(c, name)
         yield c
 
 
+def add(c, name):
+    c.post("/api/ui/call", json={"name": "darwin_add", "arguments": {"text": f"https://github.com/acme/{name}", "target": "links"}})
+
+
 class FakeMopple:
-    def __init__(self, uris=None, envelope=None, delay=0.0, raises=None):
+    """Mopple's recall. With match/order/offset it answers the paged way (a slice of ``uris`` plus ``total``), else the classic way."""
+
+    def __init__(self, uris=None, envelope=None, delay=0.0, raises=None, paged=True, total_bias=0):
         self.uris, self.envelope, self.delay, self.raises = uris or [], envelope, delay, raises
+        self.paged, self.total_bias = paged, total_bias
         self.calls: list[dict] = []
 
-    def __call__(self, query, limit, timeout_s):
-        self.calls.append({"query": query, "limit": limit, "timeout_s": timeout_s})
+    def __call__(self, query, limit, timeout_s, **options):
+        self.calls.append({"query": query, "limit": limit, "timeout_s": timeout_s, **options})
         if self.delay:
             time.sleep(self.delay)
         if self.raises:
             raise self.raises
         if self.envelope is not None:
             return self.envelope
-        return {"ok": True, "via": "mopple", "result": {"ok": True, "hits": [{"uri": u, "kind": u.split("/")[3]} for u in self.uris]}}
+        hits = lambda uris: [{"uri": u, "kind": u.split("/")[3]} for u in uris]
+        if options and self.paged:
+            offset = options.get("offset") or 0
+            page = self.uris[offset:offset + limit]
+            total = len(self.uris) + self.total_bias
+            return {"ok": True, "via": "mopple", "result": {"ok": True, "hits": hits(page), "total": total, "has_more": offset + len(page) < total,
+                                                            "match": options.get("match"), "order": options.get("order"), "offset": offset}}
+        return {"ok": True, "via": "mopple", "result": {"ok": True, "hits": hits(self.uris)}}
 
 
 def svc_of(client):
@@ -52,9 +68,10 @@ def find(client, query="memory", **extra):
     return response.json()
 
 
-def use(client, fake, backend="mopple"):
+def use(client, fake, backend="mopple", match=None, fresh_s=0):
     svc_of(client).shadow._recall = fake
-    assert client.put("/api/settings", json={SETTING: backend}).status_code == 200
+    svc_of(client).mopple_read.fresh_s = fresh_s           # the fixture's rows are all fresh: only the tests about it keep them
+    assert client.put("/api/settings", json={SETTING: backend, **({MATCH: match} if match else {})}).status_code == 200
 
 
 def knowledge(client):
@@ -78,41 +95,95 @@ def local_answer(client, **extra):
     return find(client, **extra)
 
 
-def test_the_answer_has_the_local_shape_in_mopple_order(client):
+def ids_of(answer):
+    return [it["id"] for it in answer["items"]]
+
+
+# ---------------------------------------------------------------------- strict (default)
+def test_strict_gives_the_local_answer_whatever_mopples_order(client):
     local = local_answer(client)
     assert local["total"] == 2
-    by_id = {it["id"]: it for it in local["items"]}
-    reversed_ids = [it["id"] for it in local["items"]][::-1]
-    fake = FakeMopple([source_uri(i) for i in reversed_ids])
+    fake = FakeMopple([source_uri(i) for i in ids_of(local)][::-1])
     use(client, fake)
-    answer = find(client)
-    assert set(answer) == set(local) and answer["total"] == 2 and answer["offset"] == local["offset"] and answer["limit"] == local["limit"]
-    assert [it["id"] for it in answer["items"]] == reversed_ids                     # Mopple's order, not the local one
-    assert all(it == by_id[it["id"]] for it in answer["items"])                     # hydrated: the very same rows
-    assert len(fake.calls) == 1 and fake.calls[0]["query"] == "memory" and fake.calls[0]["timeout_s"] > 0
+    assert find(client) == local                                                    # same rows, local order, same total and paging
+    assert fake.calls == [{"query": "memory", "limit": 100, "timeout_s": fake.calls[0]["timeout_s"], "offset": 0, "match": "all", "order": "recent"}]
     k = knowledge(client)
-    assert k["effective"] == "mopple" and k["served_by_mopple"] == 1 and k["fallbacks"] == 0 and k["last_fallback_reason"] == ""
+    assert k["effective"] == "mopple" and k["match"] == "strict" and k["served_by_mopple"] == 1 and k["fallbacks"] == 0
+    assert k["last_mopple_calls"] == 1 and k["routed_local"] == 0
     assert not (svc_of(client).config.data_dir / LOG_NAME).exists()                 # no shadow comparison in this mode
 
 
-def test_captures_map_to_their_sources_and_unknown_ids_drop(client):
+def test_strict_maps_captures_drops_unknown_ids_and_applies_the_local_word_test(client):
     ids = ids_by_repo(client)
     uris = ["hoard://darwin/source/999999", source_uri(ids["unrelated"]), f"hoard://darwin/capture/{capture_of(client, ids['memory-one'])}",
             "hoard://darwin/capture/999999", "hoard://coase/source/1", source_uri(ids["unrelated"])]
     use(client, FakeMopple(uris))
     answer = find(client)
-    assert [it["id"] for it in answer["items"]] == [ids["unrelated"], ids["memory-one"]] and answer["total"] == 2
+    assert ids_of(answer) == [ids["memory-one"]] and answer["total"] == 1             # «unrelated» has no «memory»: Mopple's extra drops
     assert knowledge(client)["served_by_mopple"] == 1
 
 
-def test_paging_slices_mopple_order(client):
-    ids = ids_by_repo(client)
-    order = [ids["memory-two"], ids["unrelated"], ids["memory-one"]]
-    use(client, FakeMopple([source_uri(i) for i in order]))
-    first, second = find(client, limit=2), find(client, limit=2, offset=2)
-    assert first["total"] == second["total"] == 3
-    assert [it["id"] for it in first["items"]] == order[:2] and [it["id"] for it in second["items"]] == order[2:]
-    assert (first["offset"], first["limit"], second["offset"], second["limit"]) == (0, 2, 2, 2)
+def test_strict_pages_are_the_local_pages_without_overlap_or_gaps(client):
+    for n in range(3, 9):
+        add(client, f"memory-{n}")
+    local = local_answer(client, limit=500)
+    every = ids_of(local)
+    assert local["total"] == len(every) == 8
+    caps = [f"hoard://darwin/capture/{capture_of(client, i)}" for i in every]
+    uris = [source_uri(i) for i in every[::2]] + caps[::-1]                          # any order, sources and their captures mixed
+    fake = FakeMopple(uris)
+    use(client, fake)
+    svc_of(client).mopple_read.page = 3                                             # several Mopple calls per search
+    seen = []
+    for offset in range(0, 10, 3):
+        page = find(client, limit=3, offset=offset)
+        assert page == local_answer(client, limit=3, offset=offset)
+        use(client, fake)
+        assert page["total"] == 8 and (page["offset"], page["limit"]) == (offset, 3)
+        seen += ids_of(page)
+    assert seen == every                                                            # consecutive pages: no overlap, no gap
+    assert sorted({c["offset"] for c in fake.calls}) == list(range(0, len(uris), 3))
+    assert knowledge(client)["last_mopple_calls"] == -(-len(uris) // 3)
+
+
+def test_strict_several_words_ask_for_any_content_word_and_keep_the_local_and(client):
+    local = local_answer(client, query="acme memory")
+    fake = FakeMopple([source_uri(i) for i in ids_by_repo(client).values()])
+    use(client, fake)
+    assert find(client, query="acme memory") == local and local["total"] == 2
+    assert fake.calls[0]["match"] == "text" and fake.calls[0]["query"] == "acme memory"
+
+
+def test_strict_adds_fresh_rows_mopple_has_not_imported_yet(client):
+    local = local_answer(client)
+    use(client, FakeMopple([]), fresh_s=3600)
+    assert find(client) == local
+    k = knowledge(client)
+    assert k["served_by_mopple"] == 1 and k["fallbacks"] == 0
+
+
+def test_strict_asks_for_every_word_that_contains_a_query_word(client):
+    add(client, "memorybank")
+    local = local_answer(client, query="memor")
+    assert local["total"] == 3
+    fake = FakeMopple([source_uri(i) for i in ids_by_repo(client).values()])
+    use(client, fake)
+    assert find(client, query="memor") == local
+    asked = fake.calls[0]["query"].split()
+    assert asked[0] == "memor" and {"memory", "memorybank"} <= set(asked) and fake.calls[0]["match"] == "text"
+    assert all("memor" in word for word in asked) and knowledge(client)["last_terms"] == len(asked)
+
+
+@pytest.mark.parametrize("text,reason,max_terms", [("memory,", "punctuation", 64), ("on", "stopword_variant", 64),
+                                                   ("acme memory", "too_many_variants", 1)])
+def test_strict_routes_what_mopple_cannot_ask_for_to_the_local_search(client, text, reason, max_terms):
+    local = local_answer(client, query=text)
+    fake = FakeMopple([source_uri(1)])
+    use(client, fake)
+    svc_of(client).mopple_read.max_terms = max_terms
+    assert find(client, query=text) == local and fake.calls == []
+    k = knowledge(client)
+    assert k["local_only"] == 1 and k["routed_local"] == 1 and k["last_local_reason"] == reason and k["served_by_mopple"] == 0
 
 
 def test_local_filters_apply_to_mopple_hits(client):
@@ -129,6 +200,8 @@ def test_local_filters_apply_to_mopple_hits(client):
     (FakeMopple(envelope=["not", "a", "dict"]), "error: bad_envelope"),
     (FakeMopple([]), "empty"),
     (FakeMopple(["hoard://darwin/source/999999", "hoard://darwin/capture/999999"]), "empty"),
+    (FakeMopple([source_uri(1)], paged=False), "error: no_total"),                  # an older Mopple without paged recall
+    (FakeMopple([source_uri(1)], total_bias=5), "incomplete"),
 ])
 def test_fallbacks_serve_the_local_answer(client, fake, reason):
     local = local_answer(client)
@@ -138,12 +211,22 @@ def test_fallbacks_serve_the_local_answer(client, fake, reason):
     assert k["fallbacks"] == 1 and k["last_fallback_reason"] == reason and k["served_by_mopple"] == 0
 
 
-def test_a_slow_mopple_falls_back_within_the_threshold(client):
+def test_a_list_longer_than_the_window_is_answered_locally(client):
+    local = local_answer(client)
+    fake = FakeMopple([source_uri(i) for i in ids_by_repo(client).values()])
+    use(client, fake)
+    svc_of(client).mopple_read.max_items = 2
+    assert find(client) == local and len(fake.calls) == 1
+    assert knowledge(client)["last_fallback_reason"] == "over_window"
+
+
+@pytest.mark.parametrize("match", ["strict", "semantic"])
+def test_a_slow_mopple_falls_back_within_the_threshold(client, match):
     local = local_answer(client)
     gate = threading.Event()
     fake = FakeMopple([source_uri(1)])
-    slow = lambda q, limit, timeout_s: (gate.wait(5), fake(q, limit, timeout_s))[1]
-    use(client, slow)
+    slow = lambda q, limit, timeout_s, **o: (gate.wait(5), fake(q, limit, timeout_s, **o))[1]
+    use(client, slow, match=match)
     svc_of(client).mopple_read.timeout_s = 0.2
     started = time.perf_counter()
     assert find(client) == local
@@ -161,9 +244,50 @@ def test_exact_lookups_and_explicit_orders_stay_local(client, extra):
     use(client, fake)
     assert find(client, **extra) == local and fake.calls == []
     k = knowledge(client)
-    assert k["local_only"] == 1 and k["fallbacks"] == 0 and k["served_by_mopple"] == 0
+    assert k["local_only"] == 1 and k["fallbacks"] == 0 and k["served_by_mopple"] == 0 and k["routed_local"] == 0
 
 
+def test_the_match_setting_is_validated(client):
+    assert client.put("/api/settings", json={MATCH: "fuzzy"}).status_code == 400
+    assert client.put("/api/settings", json={MATCH: "semantic"}).status_code == 200
+    assert knowledge(client)["match"] == "semantic"
+
+
+# ---------------------------------------------------------------------- semantic (the earlier behaviour)
+def test_semantic_answers_in_mopple_order_with_one_classic_call(client):
+    local = local_answer(client)
+    by_id = {it["id"]: it for it in local["items"]}
+    reversed_ids = ids_of(local)[::-1]
+    fake = FakeMopple([source_uri(i) for i in reversed_ids])
+    use(client, fake, match="semantic")
+    answer = find(client)
+    assert set(answer) == set(local) and answer["total"] == 2 and answer["offset"] == local["offset"] and answer["limit"] == local["limit"]
+    assert ids_of(answer) == reversed_ids                                           # Mopple's order, not the local one
+    assert all(it == by_id[it["id"]] for it in answer["items"])                     # hydrated: the very same rows
+    assert fake.calls == [{"query": "memory", "limit": 100, "timeout_s": fake.calls[0]["timeout_s"]}]   # no paged options
+    k = knowledge(client)
+    assert k["match"] == "semantic" and k["served_by_mopple"] == 1 and k["fallbacks"] == 0
+
+
+def test_semantic_keeps_mopples_extras_and_pages_through_its_window(client):
+    ids = ids_by_repo(client)
+    order = [ids["memory-two"], ids["unrelated"], ids["memory-one"]]
+    use(client, FakeMopple([source_uri(i) for i in order]), match="semantic")
+    first, second = find(client, limit=2), find(client, limit=2, offset=2)
+    assert first["total"] == second["total"] == 3                                   # «unrelated» kept: no local word test
+    assert ids_of(first) == order[:2] and ids_of(second) == order[2:]
+    assert (first["offset"], first["limit"], second["offset"], second["limit"]) == (0, 2, 2, 2)
+
+
+def test_semantic_sends_the_query_as_typed(client):
+    fake = FakeMopple([source_uri(i) for i in ids_by_repo(client).values()])
+    use(client, fake, match="semantic")
+    find(client, query="memor")
+    find(client, query="on")
+    assert [c["query"] for c in fake.calls] == ["memor", "on"] and knowledge(client)["routed_local"] == 0
+
+
+# ---------------------------------------------------------------------- the other backends
 def test_local_and_shadow_never_use_the_reader(client):
     fake = FakeMopple([source_uri(1)])
     for backend in ("local", "shadow"):
@@ -172,7 +296,7 @@ def test_local_and_shadow_never_use_the_reader(client):
     assert svc_of(client).shadow.drain()
     k = knowledge(client)
     assert k["served_by_mopple"] == k["fallbacks"] == k["local_only"] == 0
-    assert len(fake.calls) == 1                                                     # the one shadow comparison
+    assert len(fake.calls) == 1 and "match" not in fake.calls[0]                    # the one shadow comparison, classic recall
 
 
 def test_shadow_maps_captures_to_sources(client):
@@ -183,3 +307,15 @@ def test_shadow_maps_captures_to_sources(client):
     (row,) = [json.loads(line) for line in (svc_of(client).config.data_dir / LOG_NAME).read_text(encoding="utf-8").splitlines()]
     assert row["mopple_ids"] == [f"sources:{ids['memory-one']}"] and row["unmapped_mopple_uris"] == ["hoard://darwin/capture/999999"]
     assert knowledge(client)["mean_local_recall"] == 0.5                             # one of the two local hits
+
+
+def test_default_recall_sends_the_paged_options(monkeypatch):
+    from darwin_hoard import mopple_shadow
+    from darwin_hoard.hoard_link import fam_know
+    sent = []
+    monkeypatch.setattr(fam_know, "_read", lambda op, args, timeout_s: sent.append((op, args)) or {"ok": True, "result": {"hits": []}}, raising=False)
+    mopple_shadow._default_recall("memory", 100, 1.0, match="all", order="recent", offset=200)
+    mopple_shadow._default_recall("memory", 50, 1.0)
+    assert sent[0][1] == {"query": "memory", "scope": {"sphere": "personal"}, "kinds": ["source", "capture"], "limit": 100, "source_app": "darwin",
+                          "match": "all", "order": "recent", "offset": 200}
+    assert not {"match", "order", "offset"} & set(sent[1][1])

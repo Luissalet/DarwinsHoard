@@ -113,12 +113,20 @@ def effective(backend: str) -> str:
     return backend if backend in BACKENDS else "local"
 
 
-def _default_recall(query: str, limit: int, timeout_s: float) -> dict:
+PAGED_OPTIONS = ("match", "order", "offset")   # Mopple's paged recall (match any|all|text, order relevance|recent, offset >= 0)
+
+
+def _default_recall(query: str, limit: int, timeout_s: float, **options: Any) -> dict:
+    """Mopple's recall of Darwin's sources and captures. ``options`` (``match``, ``order``, ``offset``) ask for the paged
+    answer, which adds ``total`` and ``has_more``; without them the answer is the classic one."""
     from .hoard_link import fam_know
     scope = {"sphere": "personal"}
+    paged = {k: options[k] for k in PAGED_OPTIONS if options.get(k) is not None}
     read = getattr(fam_know, "_read", None)
     if read is not None:            # same client and transport as recall(), plus the tool's origin-app filter (recall() does not expose it)
-        return read("recall", {"query": query, "scope": scope, "kinds": list(KINDS), "limit": limit, "source_app": "darwin"}, timeout_s)
+        return read("recall", {"query": query, "scope": scope, "kinds": list(KINDS), "limit": limit, "source_app": "darwin", **paged}, timeout_s)
+    if paged:                       # recall() cannot send them: the caller falls back to the local answer
+        return {"ok": False, "kind": "unsupported", "error": "paged recall needs the family client's read call", "via": "mopple"}
     return fam_know.recall(query, scope=scope, kinds=list(KINDS), limit=min(100, limit * 3), timeout_s=timeout_s)
 
 
@@ -274,5 +282,6 @@ class Shadow:
                "mean_local_recall": round(s["recall_sum"] / s["recall_n"], 4) if s["recall_n"] else None, "errors": s["errors"],
                "last_error": s["last_error"], "mopple_reachable": s["reachable"], "dropped": s["dropped"]}
         if backend == "mopple":
-            out["note"] = "text searches are answered by Mopple and hydrated locally; local answers on error, timeout or empty"
+            out["note"] = ("text searches are answered through Mopple and hydrated locally (knowledge.match: strict = the local "
+                           "search's answer, semantic = Mopple's ranking); local answers on error, timeout or empty")
         return out

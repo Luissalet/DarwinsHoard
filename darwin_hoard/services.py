@@ -16,6 +16,8 @@ from .hoard_link.atomic import read_json, write_json_atomic
 from .hoard_link.tokens import read_or_create_token
 from . import reconcile, replies, suit_seeds
 from .legacy import LegacyImporter
+from .mopple_read import MATCHES as KNOWLEDGE_MATCHES
+from .mopple_read import SETTING as KNOWLEDGE_MATCH_SETTING
 from .mopple_read import MoppleRead
 from .mopple_shadow import BACKENDS as KNOWLEDGE_BACKENDS
 from .mopple_shadow import Shadow, captures_to_sources
@@ -42,6 +44,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "watches_check_minutes": 240,       # saved questions («avísame cuando…»); 0 = only on demand
     "watches_notify": True,             # a family notification when a saved question has news
     "knowledge.backend": "local",       # local | shadow | mopple: shadow also asks Mopple for darwin_find and logs the comparison; mopple answers its text searches
+    "knowledge.match": "strict",        # with mopple: strict = the local search's words, order, paging and total; semantic = Mopple's ranking (OR + meaning)
     "repo_aliases": {},                 # old repository name → {"repo"|"path", "subdir", "search"}; adds to repo_map.BUILTIN_ALIASES
 }
 
@@ -61,7 +64,8 @@ class Services:
         self.settings = {**DEFAULT_SETTINGS, **(read_json(self.settings_path, default={}) or {})}
         self._configure_attribution()
         self.shadow = Shadow(config.data_dir, captures=lambda ids: captures_to_sources(self.store, ids))   # idle unless knowledge.backend is shadow
-        self.mopple_read = MoppleRead(self.store, lambda: self.shadow._recall)                              # idle unless it is mopple
+        self.mopple_read = MoppleRead(self.store, lambda: self.shadow._recall,                              # idle unless it is mopple
+                                      match_of=lambda: self.settings.get(KNOWLEDGE_MATCH_SETTING))
         self.importer = LegacyImporter(self.store)
         self.ocr_job: dict[str, Any] = {"running": False}
         self.triage_job: dict[str, Any] = {"running": False}
@@ -775,6 +779,8 @@ class Services:
                 raise ValueError(f"Unknown setting: {key}")
             if key == "knowledge.backend" and value is not None and value not in KNOWLEDGE_BACKENDS:
                 raise ValueError(f"knowledge.backend must be one of: {', '.join(KNOWLEDGE_BACKENDS)}")
+            if key == KNOWLEDGE_MATCH_SETTING and value is not None and value not in KNOWLEDGE_MATCHES:
+                raise ValueError(f"{KNOWLEDGE_MATCH_SETTING} must be one of: {', '.join(KNOWLEDGE_MATCHES)}")
             if value is not None:
                 self.settings[key] = value
         write_json_atomic(self.settings_path, self.settings)

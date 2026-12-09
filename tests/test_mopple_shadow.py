@@ -45,8 +45,8 @@ class FakeMopple:
         self.gate = threading.Event()
         self.gate.set()
 
-    def __call__(self, query, limit, timeout_s):
-        self.calls.append({"query": query, "limit": limit, "timeout_s": timeout_s})
+    def __call__(self, query, limit, timeout_s, **options):
+        self.calls.append({"query": query, "limit": limit, "timeout_s": timeout_s, **options})
         self.gate.wait(5)
         if self.delay:
             time.sleep(self.delay)
@@ -207,7 +207,7 @@ def test_the_backend_setting_is_validated(client):
     assert client.get("/api/settings").json()[SETTING] == "local"
     client.put("/api/settings", json={SETTING: "mopple"})
     summary = knowledge(client)
-    assert summary["backend"] == "mopple" and summary["effective"] == "mopple" and "answered by Mopple" in summary["note"]
+    assert summary["backend"] == "mopple" and summary["effective"] == "mopple" and "answered through Mopple" in summary["note"]
 
 
 def test_mopple_backend_behaves_as_shadow(client):
