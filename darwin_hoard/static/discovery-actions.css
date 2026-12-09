@@ -79,3 +79,11 @@
   max-inline-size: 65ch;
   overflow-wrap: anywhere;
 }
+
+
+.family-search-shortcut {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  margin-block-end: 10px;
+}

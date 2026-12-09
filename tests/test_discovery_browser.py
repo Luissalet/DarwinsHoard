@@ -157,3 +157,21 @@ def test_working_note_reopens_without_replacing_the_summary(server, browser):
         sync_api.expect(note).to_have_value("Compare the synthetic readings before drafting.")
         sync_api.expect(page.locator("#detail-summary")).to_contain_text("A made-up tool.")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_family_search_shortcut_opens_and_focuses_the_query(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(server + "/")
+        shortcut = page.get_by_role("link", name="Search the family")
+        target = shortcut.get_attribute("href")
+        shortcut.click()
+        query = page.get_by_role("searchbox", name="Search the family")
+        sync_api.expect(query).to_be_focused()
+
+        page.locator(".tab[data-view=inbox]").click()
+        page.keyboard.press("Control+k")
+        sync_api.expect(query).to_be_focused()
+        page.goto(server + target)
+        sync_api.expect(query).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
