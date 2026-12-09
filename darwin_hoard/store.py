@@ -346,6 +346,29 @@ class Store:
             ).fetchone()
         return pinned if row else None
 
+    def source_references(self, source_id: int, *, address: str = "", title: str = "",
+                          remove: bool = False) -> list[dict[str, str]]:
+        if not address:
+            source = self.source(source_id)
+            if source is None:
+                raise KeyError(source_id)
+            return (source["meta"] or {}).get("family_references", [])
+        with self.tx() as c:
+            row = c.execute("SELECT meta FROM sources WHERE id=?", (source_id,)).fetchone()
+            if row is None:
+                raise KeyError(source_id)
+            previous = json.loads(row["meta"] or "{}").get("family_references", [])
+            references = {ref["address"]: ref for ref in previous}
+            if remove:
+                references.pop(address, None)
+            else:
+                references[address] = {"address": address, "title": title}
+            result = list(references.values())
+            if result != previous:
+                c.execute("UPDATE sources SET meta=json_set(COALESCE(meta, '{}'), '$.family_references', json(?)), "
+                          "updated=? WHERE id=?", (_j(result), time.time(), source_id))
+            return result
+
     def source_by_key(self, key: str) -> Optional[dict[str, Any]]:
         row = self.one("SELECT * FROM sources WHERE key=?", (key,))
         if row is None:

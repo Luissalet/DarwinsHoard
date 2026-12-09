@@ -1,4 +1,5 @@
 import { makeSourceBrief } from '/source-brief.js';
+import { makeSourceReferences } from '/source-references.js';
 import { makeSourceEditor } from '/source-editor.js';
 import { rememberDiscovery } from '/recent-discovery.js';
 
@@ -68,7 +69,7 @@ function showDiscoveryActions() {
   });
   actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, makeSourceBrief(sourceId), address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
-  titleRow.after(actions, makeSourceEditor(sourceId));
+  titleRow.after(actions, makeSourceEditor(sourceId), makeSourceReferences(sourceId));
 }
 
 function makeBackButton(sourceId) {

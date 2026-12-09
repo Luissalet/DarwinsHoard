@@ -231,3 +231,20 @@ def test_family_search_returns_only_available_excerpts_with_their_locators(clien
     assert excerpt["snippet"] == "A synthetic reading."
     assert excerpt["address"] == f"{address}#page:8"
     assert "snippet" not in title_only
+
+
+def test_family_references_can_be_updated_and_removed_without_losing_the_locator(client):
+    store = client.app.state.services.store
+    source = store.upsert_source(title="Tidal calendar", meta={"pinned": True})
+    address = "hoard://fixture/document/72#section:Field%20notes"
+
+    def references(**args):
+        payload = {"name": "darwin_source_references", "arguments": {"source_id": source, **args}}
+        return client.post("/api/ui/call", json=payload).raise_for_status().json()["references"]
+
+    assert references() == []
+    assert references(address=address) == [{"address": address, "title": ""}]
+    assert references(address=address, title="Field notes") == [{"address": address, "title": "Field notes"}]
+    assert references() == [{"address": address, "title": "Field notes"}]
+    assert references(address=address, remove=True) == []
+    assert store.source(source)["meta"]["pinned"]

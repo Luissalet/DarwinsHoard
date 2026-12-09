@@ -87,3 +87,23 @@
   min-block-size: 44px;
   margin-block-end: 10px;
 }
+
+
+.source-references {
+  margin-block: 8px;
+}
+
+.source-references > summary {
+  cursor: pointer;
+  inline-size: fit-content;
+}
+
+.source-references > form,
+.source-reference {
+  margin-block-start: 8px;
+}
+
+.source-reference > a {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

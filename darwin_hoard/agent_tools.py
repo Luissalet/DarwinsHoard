@@ -158,6 +158,13 @@ class DiscoveryBriefArgs(BaseModel):
     language: Literal["es", "en"] = "es"
 
 
+class SourceReferencesArgs(BaseModel):
+    source_id: int
+    address: str = Field("", description="Family address to add or remove, with its optional locator.")
+    title: str = Field("", description="Optional display name.")
+    remove: bool = False
+
+
 class PublishSourceArgs(BaseModel):
     source_id: int
 
@@ -438,6 +445,17 @@ def _edit_source(s: Services, a: EditSourceArgs) -> dict:
     return item
 
 
+def _source_references(s: Services, a: SourceReferencesArgs) -> dict:
+    address = a.address.strip()
+    if address and (not (parsed := fam_open.parse(address)) or not parsed["id"]):
+        raise DarwinError("invalid", "Use a family address that points to an item.")
+    try:
+        references = s.store.source_references(a.source_id, address=address, title=a.title.strip(), remove=a.remove)
+    except KeyError as exc:
+        raise DarwinError("not_found", "No such discovery.") from exc
+    return {"references": references}
+
+
 def _source_pin(s: Services, a: SourcePinArgs) -> dict[str, Any]:
     pinned = s.store.source_pin(a.source_id, a.pinned)
     if pinned is None:
@@ -692,6 +710,8 @@ TOOLS: list[Tool] = [
          SourcePinArgs, ann(idempotent=True), _source_pin),
     Tool("darwin_discovery_brief", _d("Read a discovery brief in Markdown with its source, proposals and deliveries."),
          DiscoveryBriefArgs, ann(read_only=True), lambda s, a: brief.markdown(s.store, a.source_id, a.language)),
+    Tool("darwin_source_references", _d("List, add or remove family references for a discovery, keeping their locators."),
+         SourceReferencesArgs, ann(idempotent=True), _source_references),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
