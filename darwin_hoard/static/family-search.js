@@ -1,0 +1,89 @@
+import { enhance } from '/api/family/uri-links.js';
+
+const filters = document.getElementById('filters');
+if (filters) mountFamilySearch(filters);
+
+function mountFamilySearch(filters) {
+  const panel = document.createElement('details');
+  panel.className = 'card';
+  const heading = document.createElement('summary');
+  heading.textContent = label('Buscar en la familia', 'Search the family');
+  const form = document.createElement('form');
+  form.className = 'inline-form';
+  const query = document.createElement('input');
+  query.type = 'search';
+  query.setAttribute('aria-label', heading.textContent);
+  const search = document.createElement('button');
+  search.type = 'submit';
+  search.className = 'btn';
+  search.textContent = label('Buscar', 'Search');
+  const status = document.createElement('p');
+  status.className = 'meta';
+  status.setAttribute('role', 'status');
+  const results = document.createElement('div');
+  form.append(query, search);
+  panel.append(heading, form, status, results);
+  filters.before(panel);
+  const links = enhance(results, { describe: false, fallback: 'tab' });
+  let revision = 0;
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const next = ++revision;
+    const text = query.value.trim();
+    results.replaceChildren();
+    status.textContent = '';
+    if (!text) return;
+    status.textContent = label('Buscando en la memoria…', 'Searching central memory…');
+    try {
+      const answer = await call('darwin_search_family', { query: text });
+      if (next !== revision) return;
+      for (const item of answer.items) results.append(createResult(item, status));
+      links.refresh();
+      status.textContent = !answer.items.length
+        ? label('No se encontraron resultados.', 'No results found.')
+        : answer.cached ? label('Resultados guardados en memoria temporal.', 'Showing cached results.') : '';
+    } catch {
+      if (next === revision) status.textContent = label('La memoria no respondió. Puedes reintentar.', 'Central memory did not respond. You can retry.');
+    }
+  });
+}
+
+function createResult(item, status) {
+  const row = document.createElement('article');
+  row.className = 'item';
+  const link = document.createElement('a');
+  link.href = item.address;
+  link.textContent = item.title;
+  const app = document.createElement('p');
+  app.className = 'meta';
+  app.textContent = appName(item.app);
+  row.append(link, app);
+
+  if (item.app !== 'darwin') {
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn small';
+    save.textContent = label('Guardar en Darwin', 'Save to Darwin');
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      status.textContent = label('Guardando el hallazgo…', 'Saving discovery…');
+      try {
+        const result = await call('darwin_add', { text: item.address, channel: 'manual' });
+        const source = result.sources[0].source;
+        if (await openDetail(source.id)) {
+          const detail = document.getElementById('detail');
+          detail.focus();
+          detail.scrollIntoView({ block: 'center' });
+        }
+        status.textContent = label('Hallazgo disponible en Darwin.', 'Discovery available in Darwin.');
+      } catch {
+        status.textContent = label('No se pudo guardar el hallazgo. Puedes reintentar.', 'Could not save discovery. You can retry.');
+      } finally {
+        save.disabled = false;
+      }
+    });
+    row.append(save);
+  }
+  return row;
+}

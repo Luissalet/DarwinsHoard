@@ -80,3 +80,18 @@ def test_publishing_a_family_capture_reuses_its_origin_relation(client, monkeypa
     assert first["relation"] == "queued" and second["relation"] == "linked"
     assert len(edges) == 2 and edges[0] == edges[1]
     assert edges[0][:3] == (f"hoard://darwin/source/{source_id}", origin, "references")
+
+
+def test_family_search_preserves_the_original_locator(client, monkeypatch):
+    def recall(text, **options):
+        assert text == "tidal calendar"
+        return {"ok": True, "cached": True, "result": {"hits": [
+            {"uri": "hoard://fixture/document/72", "title": "Synthetic calendar", "locator": "section:Field notes"},
+        ]}}
+
+    monkeypatch.setattr(fam_know, "recall", recall)
+    args = {"name": "darwin_search_family", "arguments": {"query": " tidal calendar "}}
+    result = client.post("/api/ui/call", json=args).raise_for_status().json()
+    assert result == {"cached": True, "items": [
+        {"title": "Synthetic calendar", "address": "hoard://fixture/document/72#section:Field%20notes", "app": "fixture"},
+    ]}

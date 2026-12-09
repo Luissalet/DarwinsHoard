@@ -148,3 +148,5 @@ if (quickAdd && captureText && !EMBED) {
     history.replaceState(history.state, '', incoming);
   }
 }
+
+void import('/family-search.js');

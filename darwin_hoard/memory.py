@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from .errors import DarwinError
-from .hoard_link import fam_know
+from .hoard_link import fam_know, fam_open
+from .mopple_shadow import SCOPE, _hits
 from .store import Store
 
 
@@ -38,3 +40,22 @@ def publish(store: Store, source_id: int) -> dict:
     if result.get("queued"):
         return {"uri": uri, "status": "queued"}
     raise DarwinError("memory_unavailable", result.get("error") or "Memory could not save the discovery.", status=503)
+
+def search(text: str) -> dict:
+    text = text.strip()
+    if not text:
+        return {"items": [], "cached": False}
+
+    answer = fam_know.recall(text, scope=SCOPE, limit=12, timeout_s=5)
+    if not answer.get("ok"):
+        raise DarwinError("unavailable", answer.get("error") or "Central memory could not search.")
+    items = []
+    for hit in _hits(answer):
+        parsed = fam_open.parse(hit.get("uri"))
+        if not parsed or not parsed["id"]:
+            continue
+        uri = parsed["uri"]
+        locator = hit.get("locator") or parsed["locator"]
+        address = f"{uri}#{quote(locator, safe=':')}" if isinstance(locator, str) and locator else uri
+        items.append({"title": hit.get("title") or uri, "address": address, "app": parsed["app"]})
+    return {"items": items, "cached": bool(answer.get("cached"))}

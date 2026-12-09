@@ -112,6 +112,10 @@ class PanelArgs(BaseModel):
     limit: int = Field(8, ge=1, le=30)
 
 
+class FamilySearchArgs(BaseModel):
+    query: str
+
+
 class SourceArgs(BaseModel):
     id: Optional[int] = Field(None, ge=1)
     key: str = Field("", max_length=500, description="owner/repo, URL or source key.")
@@ -616,6 +620,8 @@ TOOLS: list[Tool] = [
          Empty, ann(read_only=True), lambda s, a: {**query.overview(s.store), "whatsapp": s.sync_status()}),
     Tool("darwin_find", _d("Search the discovery history with filters and order.", "Each result has its aggregate state, target apps, proposals and deliveries.",
                            "historial, buscar repo, radar, qué hay de"), FindArgs, ann(read_only=True), _find),
+    Tool("darwin_search_family", _d("Find items in central memory with family addresses, including their locator when available."),
+         FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(a.query)),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
