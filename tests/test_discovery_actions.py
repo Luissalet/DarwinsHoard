@@ -175,3 +175,27 @@ def test_edit_discovery_preserves_key_proposal_and_capture(client):
     assert detail["source"]["key"] == key and detail["source"]["meta"]["pinned"]
     assert [row["id"] for row in detail["captures"]] == [capture]
     assert [row["id"] for row in detail["proposals"]] == [proposal]
+
+
+def test_execution_task_refresh_updates_status_and_preserves_its_link_on_outage(client, monkeypatch):
+    services = client.app.state.services
+    source = services.store.upsert_source(title="Tidal calendar")
+    proposal_id = services.store.upsert_proposal(
+        key="fixture-status", source_id=source, target="fiction", agora_task=31,
+        agora_space="fiction", declared={"task_thread": 60},
+    )
+    replies = iter([
+        (200, {"ok": True, "task": {"id": 31, "thread_id": 60, "status": "in_progress"}}, ""),
+        (200, {"ok": True, "task": {"id": 31, "thread_id": 60, "status": "review"}}, ""),
+        (None, None, "timeout"),
+    ])
+
+    def hub(url, *, method, **options):
+        assert url.endswith("/api/agora/tasks/31?space_id=fiction") and method == "GET"
+        return next(replies)
+
+    monkeypatch.setattr(services, "_hub_io", lambda: ("https://example.test", {}, hub))
+    args = {"name": "darwin_create_execution_task", "arguments": {"proposal_id": proposal_id, "with_status": True}}
+    receipts = [client.post("/api/ui/call", json=args).raise_for_status().json() for _ in range(3)]
+    assert [row["status"] for row in receipts] == ["in_progress", "review", None]
+    assert all(row["existing"] and row["url"] == "https://example.test/?space_id=fiction#agora-60" for row in receipts)

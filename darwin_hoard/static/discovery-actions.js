@@ -130,6 +130,18 @@ function setPinMarker(element, pinned) {
   }
 }
 
+const executionStatuses = {
+  open: label('Abierta', 'Open'),
+  claimed: label('Reclamada', 'Claimed'),
+  in_progress: label('En curso', 'In progress'),
+  review: label('En revisión', 'In review'),
+  changes: label('Cambios solicitados', 'Changes requested'),
+  approved: label('Aprobada', 'Approved'),
+  blocked: label('Bloqueada', 'Blocked'),
+  done: label('Terminada', 'Done'),
+  dropped: label('Descartada', 'Dropped'),
+};
+
 function showExecutionActions() {
   for (const discussion of detail.querySelectorAll('[data-debate]')) {
     if (discussion.parentElement.querySelector('[data-execution-actions]')) continue;
@@ -143,23 +155,28 @@ function showExecutionActions() {
     const status = document.createElement('span');
     status.className = 'meta';
     status.setAttribute('role', 'status');
+    let link;
     button.addEventListener('click', async () => {
       button.disabled = true;
-      status.textContent = label('Preparando la tarea…', 'Preparing the task…');
+      status.textContent = label('Consultando la tarea…', 'Checking the task…');
       try {
-        const task = await call('darwin_create_execution_task', { proposal_id: Number(discussion.dataset.debate) });
-        const link = document.createElement('a');
-        link.className = 'btn small';
+        const task = await call('darwin_create_execution_task', { proposal_id: Number(discussion.dataset.debate), with_status: true });
+        if (!link) {
+          link = document.createElement('a');
+          link.className = 'btn small';
+          link.target = '_blank';
+          link.rel = 'noopener';
+          button.before(link);
+          button.textContent = label('Actualizar estado', 'Refresh status');
+        }
         link.href = task.url;
-        link.target = '_blank';
-        link.rel = 'noopener';
         link.textContent = label(`Abrir tarea #${task.id}`, `Open task #${task.id}`);
-        button.replaceWith(link);
-        link.focus();
-        status.textContent = task.space;
+        const taskStatus = executionStatuses[task.status] || task.status || label('Estado no disponible', 'Status unavailable');
+        status.textContent = `${task.space} · ${taskStatus}`;
       } catch {
-        button.disabled = false;
         status.textContent = label('No se pudo obtener la tarea. Reintentar.', 'Could not get the task. Try again.');
+      } finally {
+        button.disabled = false;
       }
     });
     actions.append(button, status);

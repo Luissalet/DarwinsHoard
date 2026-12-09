@@ -313,6 +313,7 @@ class PostsArgs(BaseModel):
 
 class ExecutionTaskArgs(BaseModel):
     proposal_id: int
+    with_status: bool = False
 
 
 class DiscussArgs(BaseModel):
@@ -688,8 +689,8 @@ TOOLS: list[Tool] = [
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
                           "A browser link to /?capture=<encoded address or text> prefills the quick-add form.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
-    Tool("darwin_create_execution_task", _d("Open an execution task for a proposal in its target space, or return the linked task."),
-         ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id)),
+    Tool("darwin_create_execution_task", _d("Open an execution task for a proposal or return the linked task, with its current status on request."),
+         ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id, with_status=a.with_status)),
     Tool("darwin_promote_capture", _d("Link the original inbox capture to a discovery, keeping its provenance."),
          CapturePromoteArgs, ann(idempotent=True), _promote_capture),
     Tool("darwin_propose", _d("Record (or update) a proposal: this discovery for this app, with reason and Ágora task."),

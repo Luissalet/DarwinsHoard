@@ -45,7 +45,7 @@ def _receipt(hub: str, space: str, task_id: int, thread_id: int, *, existing: bo
             "existing": existing}
 
 
-def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch) -> dict:
+def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch, *, with_status: bool = False) -> dict:
     proposal = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
     if not proposal:
         raise DarwinError("not_found", "No such proposal.")
@@ -53,10 +53,19 @@ def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch
     if task_id := proposal.get("agora_task"):
         space = proposal.get("agora_space") or SPACE
         thread_id = declared.get("task_thread")
-        if not thread_id:
-            response = _request(hub, headers, fetch, f"/api/agora/tasks/{task_id}?{urlencode({'space_id': space})}")
-            thread_id = response["task"]["thread_id"]
-        return _receipt(hub, space, task_id, thread_id, existing=True)
+        task = {}
+        if with_status or not thread_id:
+            try:
+                response = _request(hub, headers, fetch, f"/api/agora/tasks/{task_id}?{urlencode({'space_id': space})}")
+                task = response["task"]
+                thread_id = task.get("thread_id") or thread_id
+            except DarwinError:
+                if not thread_id:
+                    raise
+        receipt = _receipt(hub, space, task_id, thread_id, existing=True)
+        if with_status:
+            receipt["status"] = task.get("status")
+        return receipt
 
     source = store.source(proposal["source_id"]) or {}
     title = source.get("title") or source.get("repo") or f"Propuesta #{proposal_id}"
@@ -82,4 +91,7 @@ def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch
             "agora_task=?, agora_space=?, updated=? WHERE id=?",
             (task["thread_id"], SPACE, task["id"], space, time.time(), proposal_id),
         )
-    return _receipt(hub, space, task["id"], task["thread_id"], existing=bool(response.get("existing")))
+    receipt = _receipt(hub, space, task["id"], task["thread_id"], existing=bool(response.get("existing")))
+    if with_status:
+        receipt["status"] = task.get("status")
+    return receipt
