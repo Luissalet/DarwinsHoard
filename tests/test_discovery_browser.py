@@ -235,8 +235,10 @@ def test_filter_working_hypotheses_by_text_and_case_status(server, browser):
                 route.continue_()
                 return
             route.fulfill(json={"items": [
-                {"idea_id": 1, "claim": "Viento y presión", "sent": True, "verdict": True},
-                {"idea_id": 2, "claim": "Cambio de estación", "incomplete": True},
+                {"idea_id": 1, "claim": "Viento y presión", "sent": True, "verdict": True,
+                 "source_id": 7, "discovery_title": "Estudio de salinidad"},
+                {"idea_id": 2, "claim": "Cambio de estación", "incomplete": True,
+                 "source_id": 8, "discovery_title": "Estudio del litoral"},
                 {"idea_id": 3, "claim": "Viento y oleaje"},
             ]})
 
@@ -252,6 +254,21 @@ def test_filter_working_hypotheses_by_text_and_case_status(server, browser):
         sync_api.expect(index.get_by_text("No hay hipótesis con esos filtros.")).to_be_visible()
         index.get_by_role("searchbox", name="Buscar hipótesis").clear()
         sync_api.expect(index.get_by_role("link", name="Cambio de estación")).to_have_attribute("href", "/?item=idea:2#history")
+
+        state.select_option("all")
+        search = index.get_by_role("searchbox", name="Buscar hipótesis")
+        search.fill("salinidad")
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y presión"])
+        sync_api.expect(index.get_by_text("Estudio de salinidad", exact=False)).to_be_visible()
+        association = index.get_by_role("combobox", name="Vínculo con hallazgo")
+        association.select_option("unlinked")
+        sync_api.expect(index.get_by_text("No hay hipótesis con esos filtros.")).to_be_visible()
+        search.clear()
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y oleaje"])
+        page.reload()
+        page.get_by_text("Hipótesis de trabajo", exact=True).click()
+        sync_api.expect(association).to_have_value("unlinked")
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y oleaje"])
         assert page.evaluate("document.documentElement.scrollWidth") == 390
 
 

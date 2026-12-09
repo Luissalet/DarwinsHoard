@@ -141,13 +141,14 @@ def listing(store: Store, source_id: int | None = None) -> dict:
 def index(store: Store) -> dict:
     return {"items": store.q(
         """
-        SELECT h.idea_id, i.title AS claim,
+        SELECT h.idea_id, i.title AS claim, i.source_id, s.title AS discovery_title,
           EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
             AND json_extract(d.response, '$.status')='done') AS sent,
           EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
             AND json_extract(d.response, '$.status')<>'done') AS incomplete,
           EXISTS(SELECT 1 FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdict
-        FROM hypotheses h JOIN ideas i ON i.id=h.idea_id ORDER BY h.idea_id DESC
+        FROM hypotheses h JOIN ideas i ON i.id=h.idea_id
+        LEFT JOIN sources s ON s.id=i.source_id ORDER BY h.idea_id DESC
         """
     )}
 

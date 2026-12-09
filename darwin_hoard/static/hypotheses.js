@@ -370,6 +370,7 @@ function mountHypothesisIndex() {
   const query = field(filters, label('Buscar hipótesis', 'Search hypotheses'));
   query.type = 'search';
   query.required = false;
+  query.placeholder = label('Afirmación o hallazgo', 'Claim or discovery');
   const state = field(filters, label('Estado de hipótesis', 'Hypothesis status'), 'select');
   const states = {
     all: label('Todas', 'All'),
@@ -379,6 +380,13 @@ function mountHypothesisIndex() {
     verdict: label('Con veredicto', 'With verdict'),
   };
   Object.entries(states).forEach(([value, name]) => state.add(new Option(name, value)));
+  const association = field(filters, label('Vínculo con hallazgo', 'Discovery link'), 'select');
+  const associations = {
+    all: label('Todos los vínculos', 'Any link'),
+    linked: label('Con hallazgo', 'Linked to a discovery'),
+    unlinked: label('Sin hallazgo', 'No linked discovery'),
+  };
+  Object.entries(associations).forEach(([value, name]) => association.add(new Option(name, value)));
   panel.append(heading, filters, status, list);
   document.getElementById('ask-form').before(panel);
   let entries;
@@ -387,13 +395,14 @@ function mountHypothesisIndex() {
     const saved = JSON.parse(sessionStorage.getItem(filterKey));
     query.value = saved?.query || '';
     if (Object.hasOwn(states, saved?.state)) state.value = saved.state;
+    if (Object.hasOwn(associations, saved?.association)) association.value = saved.association;
   } catch {
     // The index still works when storage is disabled.
   }
 
   function changeFilters() {
     try {
-      sessionStorage.setItem(filterKey, JSON.stringify({ query: query.value, state: state.value }));
+      sessionStorage.setItem(filterKey, JSON.stringify({ query: query.value, state: state.value, association: association.value }));
     } catch {
       // The current filters remain usable.
     }
@@ -404,15 +413,18 @@ function mountHypothesisIndex() {
     if (!entries) return;
     const words = normalize(query.value.trim()).split(/\s+/);
     const visible = entries.filter(item => {
-      const claim = normalize(item.claim);
+      const haystack = normalize([item.claim, item.discovery_title].filter(Boolean).join(' '));
+      const link = item.source_id ? 'linked' : 'unlinked';
       return (state.value === 'all' || hypothesisStates(item).includes(state.value)) &&
-        words.every(word => claim.includes(word));
+        (association.value === 'all' || association.value === link) &&
+        words.every(word => haystack.includes(word));
     });
     list.replaceChildren(...visible.map(item => {
       const row = element('li');
       const link = element('a', item.claim);
       link.href = itemURL(item);
-      const badges = element('span', ' · ' + hypothesisStates(item).map(value => states[value]).join(' · '));
+      const metadata = [item.discovery_title, ...hypothesisStates(item).map(value => states[value])].filter(Boolean);
+      const badges = element('span', ' · ' + metadata.join(' · '));
       badges.className = 'meta';
       row.append(link, badges);
       return row;
@@ -426,6 +438,7 @@ function mountHypothesisIndex() {
 
   query.addEventListener('input', changeFilters);
   state.addEventListener('change', changeFilters);
+  association.addEventListener('change', changeFilters);
   panel.addEventListener('toggle', async () => {
     if (!panel.open) return;
     entries = undefined;
