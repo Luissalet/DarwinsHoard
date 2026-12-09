@@ -1,12 +1,15 @@
 """Shadow comparison of ``darwin_find`` against Mopple's Hoard (the family's central memory).
 
 ``knowledge.backend`` is ``local`` (default: nothing here runs), ``shadow`` (the local answer is returned unchanged and the same question
-is asked to Mopple in a background worker, only to compare) or ``mopple`` (not built yet: behaves as ``shadow``).
-``darwin_find`` returns sources, so a hit is identified as ``"sources:<id>"`` and compared with Mopple's ``source`` items of origin app ``darwin``.
+is asked to Mopple in a background worker, only to compare) or ``mopple`` (Mopple answers: see ``mopple_read``; no comparison runs).
+``darwin_find`` returns sources, so a hit is identified as ``"sources:<id>"`` and compared with Mopple's items of origin app ``darwin``:
+a ``source`` item maps by its id; a ``capture`` item (the local search also matches capture text, which Mopple keeps on the capture,
+not on the source) maps to the sources it belongs to through the local database.
 The comparison log holds ids, counts and timings only, never text."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -23,12 +26,19 @@ BACKENDS = ("local", "shadow", "mopple")
 LOG_NAME = "mopple-shadow.jsonl"
 TABLE = "sources"                           # the Darwin table darwin_find searches
 KIND = "source"                             # Mopple kind the importer gives that table
+KINDS = (KIND, "capture")                   # captures carry the text the local search also matches
 URI_PREFIX = "hoard://darwin/source/"       # importer rule: hoard://darwin/<kind>/<id> for an integer primary key
+CAPTURE_PREFIX = "hoard://darwin/capture/"
 APP_PREFIX = "hoard://darwin/"
 QUEUE_SIZE = 16
 TIMEOUT_S = 5.0
 MAX_LINES = 2000
 FETCH_MAX = 50                              # most hits asked of Mopple per comparison
+
+def query_digest(query: str) -> str:
+    """A short stable mark of a query: the log never keeps what was asked."""
+    return hashlib.sha256(query.strip().lower().encode("utf-8")).hexdigest()[:12]
+
 
 
 def hit_id(source_id: Any) -> str:
@@ -44,9 +54,63 @@ def hit_id_of(uri: Any) -> Optional[str]:
     return None
 
 
+def _int_tail(uri: Any, prefix: str) -> Optional[int]:
+    if isinstance(uri, str) and uri.startswith(prefix):
+        tail = uri[len(prefix):]
+        if tail.isascii() and tail.isdecimal():
+            return int(tail)
+    return None
+
+
+def capture_id_of(uri: Any) -> Optional[int]:
+    """The capture id of a Mopple capture URI of Darwin, else None."""
+    return _int_tail(uri, CAPTURE_PREFIX)
+
+
+def captures_to_sources(store: Any, capture_ids: list[int]) -> dict[int, list[int]]:
+    """Source ids each capture belongs to (its primary source first, then its associations), from the local database."""
+    ids = sorted({int(i) for i in capture_ids})
+    out: dict[int, list[int]] = {}
+    if not ids:
+        return out
+    marks = ",".join("?" * len(ids))
+    for row in store.q(f"SELECT id, source_id FROM captures WHERE id IN ({marks}) AND source_id IS NOT NULL", ids):
+        out.setdefault(row["id"], []).append(row["source_id"])
+    for row in store.q(f"SELECT capture_id, source_id FROM capture_sources WHERE capture_id IN ({marks}) ORDER BY source_id", ids):
+        owners = out.setdefault(row["capture_id"], [])
+        if row["source_id"] not in owners:
+            owners.append(row["source_id"])
+    return out
+
+
+def resolve(uris: list[Any], captures: Optional[Callable[[list[int]], dict[int, list[int]]]] = None) -> tuple[list[int], list[str]]:
+    """Darwin source ids for Mopple hit URIs, in first-seen order, and the Darwin URIs that map to no source.
+    Another app's items are ignored; a capture maps through ``captures`` (none given: it is unmapped)."""
+    wanted = [c for c in (capture_id_of(u) for u in uris) if c is not None]
+    owners: dict[int, list[int]] = {}
+    if wanted and captures is not None:
+        try:
+            owners = captures(wanted) or {}
+        except Exception as exc:  # noqa: BLE001 - an unreadable mapping leaves the captures unmapped
+            log.warning("capture mapping failed: %s", type(exc).__name__)
+    found: list[int] = []
+    unmapped: list[str] = []
+    for uri in uris:
+        if not isinstance(uri, str) or not uri.startswith(APP_PREFIX):
+            continue
+        source = _int_tail(uri, URI_PREFIX)
+        mapped = [source] if source is not None else owners.get(capture_id_of(uri) or -1, [])
+        if not mapped:
+            unmapped.append(uri[:200])
+        for sid in mapped:
+            if sid not in found:
+                found.append(sid)
+    return found, unmapped
+
+
 def effective(backend: str) -> str:
-    """What actually answers and is compared: ``mopple`` is not built, so it shadows."""
-    return "local" if backend not in BACKENDS else ("shadow" if backend == "mopple" else backend)
+    """What actually answers: ``local``, ``shadow`` (local answers, Mopple compared) or ``mopple``."""
+    return backend if backend in BACKENDS else "local"
 
 
 def _default_recall(query: str, limit: int, timeout_s: float) -> dict:
@@ -54,8 +118,8 @@ def _default_recall(query: str, limit: int, timeout_s: float) -> dict:
     scope = {"sphere": "personal"}
     read = getattr(fam_know, "_read", None)
     if read is not None:            # same client and transport as recall(), plus the tool's origin-app filter (recall() does not expose it)
-        return read("recall", {"query": query, "scope": scope, "kinds": [KIND], "limit": limit, "source_app": "darwin"}, timeout_s)
-    return fam_know.recall(query, scope=scope, kinds=[KIND], limit=min(FETCH_MAX, limit * 3), timeout_s=timeout_s)
+        return read("recall", {"query": query, "scope": scope, "kinds": list(KINDS), "limit": limit, "source_app": "darwin"}, timeout_s)
+    return fam_know.recall(query, scope=scope, kinds=list(KINDS), limit=min(100, limit * 3), timeout_s=timeout_s)
 
 
 def _hits(envelope: Any) -> list[dict]:
@@ -65,15 +129,18 @@ def _hits(envelope: Any) -> list[dict]:
 
 class Shadow:
     def __init__(self, data_dir: Path, recall: Optional[Callable[[str, int, float], dict]] = None, *, queue_size: int = QUEUE_SIZE,
-                 timeout_s: float = TIMEOUT_S, max_lines: int = MAX_LINES, clock: Callable[[], float] = time.time):
+                 timeout_s: float = TIMEOUT_S, max_lines: int = MAX_LINES, clock: Callable[[], float] = time.time,
+                 captures: Optional[Callable[[list[int]], dict[int, list[int]]]] = None):
         self.path = Path(data_dir) / LOG_NAME
         self._recall = recall or _default_recall
+        self._captures = captures
         self._timeout_s, self._max_lines, self._clock = timeout_s, max_lines, clock
         self._queue: "queue.Queue[Optional[dict]]" = queue.Queue(maxsize=queue_size)
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._lines: Optional[int] = None
-        self._stats = {"comparisons": 0, "overlap_sum": 0.0, "errors": 0, "dropped": 0, "last_error": "", "reachable": None}
+        self._stats = {"comparisons": 0, "overlap_sum": 0.0, "errors": 0, "dropped": 0, "last_error": "", "reachable": None,
+                       "recall_sum": 0.0, "recall_n": 0}
 
     # ------------------------------------------------------------------ request side (never blocks, never raises)
     def submit(self, query: str, local_ids: list[str], local_ms: float, filtered: bool = False, limit: int = 10) -> bool:
@@ -143,21 +210,13 @@ class Shadow:
         elif not envelope.get("ok"):
             error = str(envelope.get("kind") or envelope.get("error") or "error")[:120]
         else:
-            for hit in _hits(envelope):
-                uri = hit.get("uri")
-                if not isinstance(uri, str) or not uri.startswith(APP_PREFIX):
-                    continue                                    # another app's item
-                found = hit_id_of(uri)
-                if found is None:
-                    unmapped.append(uri[:200])
-                elif found not in mopple:
-                    mopple.append(found)
-            mopple = mopple[:k]
+            found, unmapped = resolve([hit.get("uri") for hit in _hits(envelope)], self._captures)
+            mopple = [hit_id(i) for i in found][:k]
         overlap = None
         if not error:
             union = max(len(local), len(mopple))
             overlap = 1.0 if union == 0 else round(len(set(local) & set(mopple)) / union, 4)
-        row = {"ts": round(job["ts"], 3), "query": job["query"], "filtered": job["filtered"], "local_ids": local, "mopple_ids": mopple,
+        row = {"ts": round(job["ts"], 3), "query_sha": query_digest(job["query"]), "query_len": len(job["query"]), "filtered": job["filtered"], "local_ids": local, "mopple_ids": mopple,
                "overlap_at_k": overlap, "k": k, "missing_in_mopple": [i for i in local if i not in mopple] if not error else [],
                "missing_in_local": [i for i in mopple if i not in local], "unmapped_mopple_uris": unmapped,
                "local_ms": job["local_ms"], "mopple_ms": mopple_ms, "error": error}
@@ -170,6 +229,9 @@ class Shadow:
                 self._stats["last_error"] = error
             else:
                 self._stats["overlap_sum"] += overlap or 0.0
+                if local:           # share of the local page Mopple also found: the overlap is capped by the shorter list
+                    self._stats["recall_sum"] += len(set(local) & set(mopple)) / len(local)
+                    self._stats["recall_n"] += 1
 
     def _fail(self, message: str) -> None:
         with self._lock:
@@ -208,8 +270,9 @@ class Shadow:
             s = dict(self._stats)
         done = s["comparisons"] - s["errors"]
         out = {"backend": backend, "effective": effective(backend), "comparisons": s["comparisons"],
-               "mean_overlap": round(s["overlap_sum"] / done, 4) if done > 0 else None, "errors": s["errors"],
+               "mean_overlap": round(s["overlap_sum"] / done, 4) if done > 0 else None,
+               "mean_local_recall": round(s["recall_sum"] / s["recall_n"], 4) if s["recall_n"] else None, "errors": s["errors"],
                "last_error": s["last_error"], "mopple_reachable": s["reachable"], "dropped": s["dropped"]}
         if backend == "mopple":
-            out["note"] = "mopple answers are not built yet: behaves as shadow (local answers)"
+            out["note"] = "text searches are answered by Mopple and hydrated locally; local answers on error, timeout or empty"
         return out

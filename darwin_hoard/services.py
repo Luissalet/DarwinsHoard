@@ -16,8 +16,9 @@ from .hoard_link.atomic import read_json, write_json_atomic
 from .hoard_link.tokens import read_or_create_token
 from . import reconcile, replies, suit_seeds
 from .legacy import LegacyImporter
+from .mopple_read import MoppleRead
 from .mopple_shadow import BACKENDS as KNOWLEDGE_BACKENDS
-from .mopple_shadow import Shadow
+from .mopple_shadow import Shadow, captures_to_sources
 from .store import Store
 from .tree import TreeBuilder
 
@@ -40,7 +41,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "brain_export_minutes": 360,        # 0 = only on demand
     "watches_check_minutes": 240,       # saved questions («avísame cuando…»); 0 = only on demand
     "watches_notify": True,             # a family notification when a saved question has news
-    "knowledge.backend": "local",       # local | shadow | mopple: shadow also asks Mopple for darwin_find and logs the comparison; mopple behaves as shadow
+    "knowledge.backend": "local",       # local | shadow | mopple: shadow also asks Mopple for darwin_find and logs the comparison; mopple answers its text searches
     "repo_aliases": {},                 # old repository name → {"repo"|"path", "subdir", "search"}; adds to repo_map.BUILTIN_ALIASES
 }
 
@@ -59,7 +60,8 @@ class Services:
         self.settings_path = config.data_dir / "settings.json"
         self.settings = {**DEFAULT_SETTINGS, **(read_json(self.settings_path, default={}) or {})}
         self._configure_attribution()
-        self.shadow = Shadow(config.data_dir)   # idle unless knowledge.backend is shadow/mopple
+        self.shadow = Shadow(config.data_dir, captures=lambda ids: captures_to_sources(self.store, ids))   # idle unless knowledge.backend is shadow
+        self.mopple_read = MoppleRead(self.store, lambda: self.shadow._recall)                              # idle unless it is mopple
         self.importer = LegacyImporter(self.store)
         self.ocr_job: dict[str, Any] = {"running": False}
         self.triage_job: dict[str, Any] = {"running": False}
@@ -784,4 +786,4 @@ class Services:
         counts = self.store.counts()
         return {"sources": counts["sources"], "proposals": counts["proposals"], "capabilities": counts["capabilities"],
                 "tree_refreshed_at": self.store.get_meta("tree_refreshed_at"), "version": __version__,
-                "knowledge": self.shadow.summary(str(self.settings.get("knowledge.backend") or "local"))}
+                "knowledge": {**self.shadow.summary(str(self.settings.get("knowledge.backend") or "local")), **self.mopple_read.summary()}}

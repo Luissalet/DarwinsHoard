@@ -345,8 +345,11 @@ def _find(s: Services, a: FindArgs) -> dict[str, Any]:
             raise DarwinError("not_found", str(exc), "List them with darwin_saved_filters.") from exc
     started = time.perf_counter()
     result = query.find(s.store, **args)
-    if s.settings.get("knowledge.backend") in ("shadow", "mopple"):      # local (default): nothing else runs
+    backend = s.settings.get("knowledge.backend")
+    if backend == "shadow":                     # local (default): nothing else runs
         _shadow_find(s, args, result, (time.perf_counter() - started) * 1000)
+    elif backend == "mopple":                   # Mopple ranks a text search; the local answer stays the fallback
+        return s.mopple_read.find(args, result)
     return result
 
 

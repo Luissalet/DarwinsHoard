@@ -109,9 +109,9 @@ def proof_of(deliveries: list[dict[str, Any]]) -> str:
 def find(store: Store, *, query: str = "", state: str = "", target: str = "", channel: str = "", kind: str = "",
          pinned: Optional[bool] = None, radar_from: Optional[int] = None, radar_to: Optional[int] = None,
          order: str = "recent", limit: int = 50, offset: int = 0, with_fitness: bool = False,
-         commented: Optional[bool] = None) -> dict[str, Any]:
+         commented: Optional[bool] = None, ids: Optional[list[int]] = None) -> dict[str, Any]:
     """Sources with their proposals summarised. ``state`` filters on the aggregate or on any proposal state;
-    ``target`` on any proposal or delivery target; ``channel`` on any capture channel."""
+    ``target`` on any proposal or delivery target; ``channel`` on any capture channel; ``ids`` keeps only those sources."""
     where, args = ["1=1"], []
     if query:
         q = query.strip()
@@ -131,6 +131,9 @@ def find(store: Store, *, query: str = "", state: str = "", target: str = "", ch
                              "OR s.id IN (SELECT source_id FROM captures WHERE LOWER(text) LIKE ?) "
                              "OR s.id IN (SELECT cs.source_id FROM capture_sources cs JOIN captures c ON c.id=cs.capture_id WHERE LOWER(c.text) LIKE ?))")
                 args += [like, like, like, like, like]
+    if ids is not None:
+        where.append(f"s.id IN ({','.join('?' * len(ids))})" if ids else "0")
+        args += [int(i) for i in ids]
     if target:
         where.append("(s.id IN (SELECT source_id FROM proposals WHERE target=?) OR s.id IN (SELECT source_id FROM deliveries WHERE target=?))")
         args += [target, target]
@@ -180,6 +183,12 @@ def find(store: Store, *, query: str = "", state: str = "", target: str = "", ch
             items.sort(key=lambda i: -i["fitness"])
     total = len(items)
     return {"total": total, "offset": offset, "limit": limit, "items": items[offset:offset + limit]}
+
+
+def exact_lookup(text: str) -> bool:
+    """True when ``find`` reads ``text`` as an exact lookup (``#<radar>``, a repository, a URL) rather than words."""
+    q = (text or "").strip()
+    return bool(q) and (q.lstrip("#").isdigit() or bool(repo_key(q)) or q.startswith("http"))
 
 
 def _by_source(store: Store, sql: str, ids: list[int]) -> dict[int, list[dict[str, Any]]]:

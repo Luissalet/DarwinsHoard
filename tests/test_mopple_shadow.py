@@ -96,7 +96,7 @@ def test_shadow_returns_exactly_the_local_answer_and_records_a_comparison(client
     assert find(client) == before
     assert svc_of(client).shadow.drain()
     (row,) = log_rows(client)
-    assert row["query"] == "memory" and row["local_ids"] == ids and row["mopple_ids"] == ids and row["filtered"] is False
+    assert "query" not in row and "memory" not in json.dumps(row) and len(row["query_sha"]) == 12 and row["query_len"] == 6 and row["local_ids"] == ids and row["mopple_ids"] == ids and row["filtered"] is False
     assert row["overlap_at_k"] == 1.0 and row["missing_in_mopple"] == [] and row["missing_in_local"] == [] and row["error"] == ""
     assert row["unmapped_mopple_uris"] == [] and row["local_ms"] >= 0 and row["mopple_ms"] >= 0
     assert len(fake.calls) == 1 and fake.calls[0]["timeout_s"] > 0 and fake.calls[0]["query"] == "memory"
@@ -185,9 +185,9 @@ def test_the_log_holds_ids_and_numbers_never_text(client):
     assert svc_of(client).shadow.drain()
     raw = (svc_of(client).config.data_dir / LOG_NAME).read_text(encoding="utf-8")
     (row,) = log_rows(client)
-    assert set(row) == {"ts", "query", "filtered", "local_ids", "mopple_ids", "overlap_at_k", "k", "missing_in_mopple",
+    assert set(row) == {"ts", "query_sha", "query_len", "filtered", "local_ids", "mopple_ids", "overlap_at_k", "k", "missing_in_mopple",
                         "missing_in_local", "unmapped_mopple_uris", "local_ms", "mopple_ms", "error"}
-    assert "acme" not in raw and "github" not in raw
+    assert "acme" not in raw and "github" not in raw and "memory" not in raw
 
 
 def test_the_log_is_capped(tmp_path):
@@ -207,7 +207,7 @@ def test_the_backend_setting_is_validated(client):
     assert client.get("/api/settings").json()[SETTING] == "local"
     client.put("/api/settings", json={SETTING: "mopple"})
     summary = knowledge(client)
-    assert summary["backend"] == "mopple" and summary["effective"] == "shadow" and "not built" in summary["note"]
+    assert summary["backend"] == "mopple" and summary["effective"] == "mopple" and "answered by Mopple" in summary["note"]
 
 
 def test_mopple_backend_behaves_as_shadow(client):
