@@ -386,13 +386,13 @@ function normalize(value) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
 }
 
-function caseChooser(onChoose) {
+function referenceChooser(tool, copy, caption, onChoose) {
   const panel = element('details');
-  const heading = element('summary', label('Elegir expediente', 'Choose case'));
-  const query = field(panel, label('Buscar expediente por nombre', 'Search case by name'));
+  const heading = element('summary', copy.heading);
+  const query = field(panel, copy.query);
   query.type = 'search';
   query.required = false;
-  const selector = field(panel, label('Expedientes disponibles', 'Available cases'), 'select');
+  const selector = field(panel, copy.results, 'select');
   selector.required = false;
   const status = statusLine();
   panel.prepend(heading);
@@ -402,23 +402,25 @@ function caseChooser(onChoose) {
   function render() {
     const words = normalize(query.value.trim()).split(/\s+/);
     const matches = entries.filter(item => words.every(word => normalize(item.name).includes(word)));
-    selector.replaceChildren(new Option(label('Selecciona el expediente', 'Select a case'), ''),
-      ...matches.map(item => new Option([item.name, item.as_of].filter(Boolean).join(' · '), item.ref.uri)));
+    selector.replaceChildren(new Option(copy.placeholder, ''),
+      ...matches.map(item => new Option([item.name, caption(item)].filter(Boolean).join(' · '), item.ref.uri)));
     selector.disabled = !matches.length;
-    status.textContent = matches.length ? '' : label('No se encontraron expedientes.', 'No cases found.');
+    status.textContent = matches.length ? '' : copy.empty;
   }
 
   panel.addEventListener('toggle', async () => {
     if (!panel.open) return;
     selector.disabled = true;
     query.disabled = true;
-    status.textContent = label('Cargando expedientes…', 'Loading cases…');
+    status.textContent = copy.loading;
     try {
-      const result = await call('darwin_case_choices', {});
+      const result = await call(tool, {});
       entries = result.items;
       render();
     } catch {
-      status.textContent = label('No se pudieron cargar los expedientes. Puedes escribir su referencia.', 'Could not load cases. You can enter the reference.');
+      entries = [];
+      selector.replaceChildren();
+      status.textContent = copy.error;
     } finally {
       query.disabled = false;
       if (panel.open) query.focus({ preventScroll: true });
@@ -434,7 +436,7 @@ function caseChooser(onChoose) {
     const selected = entries.find(item => item.ref.uri === selector.value);
     if (!selected) return;
     panel.open = false;
-    onChoose(selected.ref);
+    onChoose(selected);
   });
   return panel;
 }
@@ -448,7 +450,16 @@ function caseAction(item, updateVerdicts) {
   form.className = 'hypothesis-form';
   const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
   const caseRevision = field(form, label('Revisión del expediente', 'Case revision'));
-  form.prepend(caseChooser(ref => {
+  form.prepend(referenceChooser('darwin_case_choices', {
+    heading: label('Elegir expediente', 'Choose case'),
+    query: label('Buscar expediente por nombre', 'Search case by name'),
+    results: label('Expedientes disponibles', 'Available cases'),
+    placeholder: label('Selecciona el expediente', 'Select a case'),
+    empty: label('No se encontraron expedientes.', 'No cases found.'),
+    loading: label('Cargando expedientes…', 'Loading cases…'),
+    error: label('No se pudieron cargar los expedientes. Puedes escribir su referencia.',
+      'Could not load cases. You can enter the reference.'),
+  }, item => item.as_of, ({ ref }) => {
     caseAddress.value = address(ref);
     caseRevision.value = ref.revision;
     caseAddress.focus();
@@ -464,8 +475,29 @@ function caseAction(item, updateVerdicts) {
   scope.add(new Option(label('Trabajo', 'Work'), 'work'));
   scope.add(new Option(label('Por cuenta propia', 'Freelance'), 'freelance'));
   const sphere = item.scope?.sphere || 'personal';
-  if (!Array.from(scope.options).some(option => option.value === sphere)) scope.add(new Option(sphere, sphere));
-  scope.value = sphere;
+  const sphereName = sphere => Array.from(scope.options).find(option => option.value === sphere)?.text || sphere;
+  function setSphere(value) {
+    if (!Array.from(scope.options).some(option => option.value === value)) scope.add(new Option(value, value));
+    scope.value = value;
+  }
+  setSphere(sphere);
+  let selectedProject;
+  projectAddress.parentElement.before(referenceChooser('darwin_project_choices', {
+    heading: label('Elegir proyecto de Atlas', 'Choose Atlas project'),
+    query: label('Buscar proyecto por nombre', 'Search project by name'),
+    results: label('Proyectos disponibles', 'Available projects'),
+    placeholder: label('Selecciona el proyecto', 'Select a project'),
+    empty: label('No se encontraron proyectos.', 'No projects found.'),
+    loading: label('Cargando proyectos…', 'Loading projects…'),
+    error: label('No se pudieron cargar los proyectos. Puedes escribir su referencia.',
+      'Could not load projects. You can enter the reference.'),
+  }, project => sphereName(project.sphere), project => {
+    selectedProject = project;
+    projectAddress.value = address(project.ref);
+    projectRevision.value = project.ref.revision;
+    setSphere(project.sphere);
+    projectAddress.focus();
+  }));
   const send = button(label('Enviar al expediente', 'Send to case'), 'submit');
   const status = statusLine();
   form.append(send);
@@ -502,7 +534,11 @@ function caseAction(item, updateVerdicts) {
       idea_id: item.idea_id,
       case: asRef(caseAddress.value, caseRevision.value),
       project: asRef(projectAddress.value, projectRevision.value),
-      scope: { ...item.scope, sphere: scope.value },
+      scope: {
+        ...(selectedProject?.ref.uri === projectAddress.value.trim()
+          ? { project: selectedProject.project_id } : item.scope),
+        sphere: scope.value,
+      },
     }));
   });
 

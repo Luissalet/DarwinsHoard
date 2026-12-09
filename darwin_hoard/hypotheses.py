@@ -235,14 +235,14 @@ def receipt(store: Store, request_id: str) -> dict:
     return json.loads(row["response"]) if row else {"status": "missing", "request_id": request_id}
 
 
-def _coase_result(operation: str, arguments: dict, timeout: float = 15.0) -> dict | None:
-    response = family.call("coase", operation, arguments, timeout=timeout)
+def _family_result(app: str, operation: str, arguments: dict, timeout: float = 15.0) -> dict | None:
+    response = family.call(app, operation, arguments, timeout=timeout)
     result = response.get("result") if response.get("ok") else None
     return result if isinstance(result, dict) else None
 
 
 def _request_coase(operation: str, arguments: dict, request_id: str) -> dict:
-    result = _coase_result(operation, arguments)
+    result = _family_result("coase", operation, arguments)
     if isinstance(result, dict) and result.get("request_id") == request_id:
         status = result.get("status")
         if status == "done":
@@ -328,7 +328,7 @@ def record_verdict(store: Store, args: VerdictArgs) -> dict:
 
 
 def case_choices() -> dict:
-    response = _coase_result("coase_cases", {}, timeout=8.0)
+    response = _family_result("coase", "coase_cases", {}, timeout=8.0)
     if response is None:
         raise DarwinError("unavailable", "The case list could not be loaded.", status=503)
     choices = []
@@ -339,6 +339,17 @@ def case_choices() -> dict:
         choices.append({"name": case.get("name") or case_id, "as_of": case.get("as_of") or "",
                         "ref": {"uri": f"hoard://coase/case/{quote(case_id, safe='')}", "revision": revision}})
     return {"items": choices}
+
+
+def project_choices() -> dict:
+    response = _family_result("atlas", "atlas_projects", {}, timeout=8.0)
+    if response is None or response.get("ok") is False:
+        raise DarwinError("unavailable", "The project list could not be loaded.", status=503)
+    return {"items": [
+        {"name": project["name"], "sphere": project["sphere"], "project_id": project["id"],
+         "ref": {"uri": f"hoard://atlas/project/{quote(project['id'], safe='')}", "revision": str(project["created"])}}
+        for project in response.get("projects", [])
+    ]}
 
 
 def _proof(verdict: dict, evidence: dict) -> dict | None:
@@ -353,7 +364,7 @@ def _proof(verdict: dict, evidence: dict) -> dict | None:
         remaining = deadline - monotonic()
         if remaining <= 0:
             break
-        source = _coase_result("coase_source", {"source_id": source_id}, timeout=remaining)
+        source = _family_result("coase", "coase_source", {"source_id": source_id}, timeout=remaining)
         if not source or not source.get("sha256") or not isinstance(source.get("text"), str):
             continue
         matched = pattern.search(source["text"])
@@ -377,7 +388,7 @@ def case_review(store: Store, request_id: str) -> dict:
     hypothesis = fam_open.parse(origin["uri"])
     if not case or not hypothesis:
         return {"status": "unavailable"}
-    assessment = _coase_result("coase_hypotheses_list", {"case_id": case["id"]}, timeout=10.0)
+    assessment = _family_result("coase", "coase_hypotheses_list", {"case_id": case["id"]}, timeout=10.0)
     if assessment is None:
         return {"status": "unavailable"}
     remote = next((item for item in assessment.get("hypotheses", []) if item["id"] == hypothesis["id"]), {})

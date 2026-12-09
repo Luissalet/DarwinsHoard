@@ -596,3 +596,21 @@ def test_fork_hypothesis_reuses_attributed_citations_without_the_parents_verdict
     assert not variant["verdicts"] and not variant["deliveries"]
     assert tool("darwin_hypothesis", {"idea_id": parent_id})["verdicts"]
     assert tool("darwin_fork_hypothesis", args) == variant
+
+
+def test_project_choices_use_the_atlas_handoff_revision_and_sphere(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    def atlas(app, operation, arguments, **options):
+        assert (app, operation, arguments) == ("atlas", "atlas_projects", {})
+        return {"ok": True, "result": {"ok": True, "projects": [
+            {"id": "test-wind-study", "name": "Fictional wind study", "sphere": "work",
+             "created": 17.25, "state": "active", "goal": "Synthetic goal"},
+        ]}}
+
+    monkeypatch.setattr(family, "call", atlas)
+    result = client.post("/api/ui/call", json={"name": "darwin_project_choices", "arguments": {}})
+    assert result.raise_for_status().json()["items"] == [
+        {"name": "Fictional wind study", "sphere": "work", "project_id": "test-wind-study",
+         "ref": {"uri": "hoard://atlas/project/test-wind-study", "revision": "17.25"}},
+    ]

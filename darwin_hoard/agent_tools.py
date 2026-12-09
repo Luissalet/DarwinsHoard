@@ -730,6 +730,8 @@ TOOLS: list[Tool] = [
          HypothesisBriefArgs, ann(read_only=True), lambda s, a: brief.hypothesis_markdown(s.store, a.idea_id, a.language)),
     Tool("darwin_case_choices", _d("Find the native dossier references and revisions for a hypothesis delivery."),
          Empty, ann(read_only=True), lambda s, a: hypotheses.case_choices()),
+    Tool("darwin_project_choices", _d("List Atlas projects with their handoff references, revisions and spheres."),
+         Empty, ann(read_only=True), lambda s, a: hypotheses.project_choices()),
     Tool("darwin_check_case_verdict", _d("Refresh a hypothesis verdict from its confirmed case, with its exact proof when available."),
          hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.case_review(s.store, a.request_id), timeout_s=22),
     Tool("darwin_resume_hypothesis_delivery", _d("Refresh a saved hypothesis delivery or resume it with its original request."),
