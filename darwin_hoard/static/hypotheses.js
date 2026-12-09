@@ -1,5 +1,5 @@
 import '/api/family/uri-links.js';
-import { makeMarkdownBrief } from '/source-brief.js';
+import { makeAddressCopy, makeMarkdownBrief } from '/source-brief.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -93,7 +93,9 @@ function card(item) {
     label('Copiar hipótesis Markdown', 'Copy hypothesis as Markdown'));
   const actions = element('div');
   actions.className = 'inline-form';
-  actions.append(open, copy);
+  const share = makeAddressCopy(new URL(itemURL(item), location.href).href,
+    label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
+  actions.append(open, share, copy);
   const alternatives = comparison(item);
   view.append(verdicts, actions, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, values => drawVerdicts(verdicts, values), alternatives.refresh));

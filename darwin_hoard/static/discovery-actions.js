@@ -1,4 +1,4 @@
-import { makeSourceBrief } from '/source-brief.js';
+import { makeAddressCopy, makeSourceBrief } from '/source-brief.js';
 import { makeSourceReferences } from '/source-references.js';
 import { makeSourceEditor } from '/source-editor.js';
 import { rememberDiscovery } from '/recent-discovery.js';
@@ -46,32 +46,9 @@ function showDiscoveryActions() {
       publish.disabled = false;
     }
   });
-  const copy = document.createElement('button');
-  copy.type = 'button';
-  copy.className = 'btn small';
-  copy.textContent = label('Copiar dirección', 'Copy address');
-  const address = document.createElement('input');
-  address.className = 'discovery-address';
-  address.setAttribute('aria-label', label('Dirección del hallazgo', 'Discovery address'));
-  address.readOnly = true;
-  address.hidden = true;
-  address.value = `hoard://darwin/source/${sourceId}`;
-  const copied = document.createElement('span');
-  copied.className = 'meta';
-  copied.setAttribute('role', 'status');
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(address.value);
-      address.hidden = true;
-      copied.textContent = label('Dirección copiada.', 'Address copied.');
-    } catch {
-      address.hidden = false;
-      address.focus();
-      address.select();
-      copied.textContent = label('Dirección seleccionada para copiar.', 'Address selected for copying.');
-    }
-  });
-  actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, makeSourceBrief(sourceId), address, status, copied);
+  const copy = makeAddressCopy('hoard://darwin/source/' + sourceId,
+    label('Copiar dirección', 'Copy address'), label('Dirección del hallazgo', 'Discovery address'));
+  actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, makeSourceBrief(sourceId), status);
   if (detail.querySelector('.kv a[href^="http"]')) actions.append(makeReadingAction(sourceId));
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions, makeSourceEditor(sourceId), makeSourceReferences(sourceId, heading.textContent.trim().replace(/^📌 /, '')));

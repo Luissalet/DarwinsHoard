@@ -286,3 +286,45 @@ def test_back_to_working_hypotheses_restores_the_filters_at_mobile_width(server,
         sync_api.expect(state).to_have_value("unsent")
         sync_api.expect(index.get_by_role("link", name="Return to a fictional wind study")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_hypothesis_permalink_opens_the_exact_claim_and_works_without_clipboard(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async value => {
+            if (window.denyClipboard) throw new Error('Unavailable');
+            window.hypothesisPermalink = value;
+          } },
+        });""")
+        evidence = {"source": {"uri": "hoard://fixture/document/demo", "locator": "page:8", "revision": "r3"},
+                    "excerpt": "A fictional reading."}
+        claim = "Share the fictional wind hypothesis."
+        response = page.request.post(server + "/api/ui/call", data={
+            "name": "discovery_from_evidence",
+            "arguments": {
+                "v": 1, "request_id": "fictional-link-wind", "flow_id": "wind-study",
+                "origin": {"uri": "hoard://fixture/note/demo", "revision": "note-r1"},
+                "scope": {"sphere": "work"},
+                "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+                "payload": {"claim": claim, "evidence": [evidence]},
+            },
+        })
+        assert response.ok
+        idea_id = response.json()["result"]["uri"].rsplit("/", 1)[1]
+        link = server + f"/?item=idea:{idea_id}#history"
+        page.goto(link)
+        card = page.locator("[data-hypothesis-arrival]")
+        copy = card.get_by_role("button", name="Copy hypothesis link")
+        copy.click()
+        sync_api.expect(card.get_by_text("Address copied.")).to_be_visible()
+        assert page.evaluate("window.hypothesisPermalink") == link
+        page.evaluate("window.denyClipboard = true")
+        copy.click()
+        fallback = card.get_by_role("textbox", name="Direct hypothesis link")
+        sync_api.expect(fallback).to_be_focused()
+        sync_api.expect(fallback).to_have_value(link)
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        target = context.new_page()
+        target.goto(link)
+        sync_api.expect(target.locator("[data-hypothesis-arrival]").get_by_text(claim, exact=True)).to_be_visible()
