@@ -9,7 +9,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from . import backing, coverage, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
-from .canon import canonical_url, extract_refs, repo_of, source_key
+from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
 from .hoard_link.agentkit import Empty, Tool, ann
@@ -36,7 +36,7 @@ def _d(first: str, detail: str = "", synonyms: str = "") -> str:
 
 
 class FindArgs(BaseModel):
-    query: str = Field("", max_length=300, description="Text, owner/repo, URL or radar number (#123).")
+    query: str = Field("", max_length=300, description="Text, owner/repo, web URL, family address or radar number (#123).")
     state: str = Field("", max_length=30, description="Aggregate or proposal/implementation state to filter on.")
     target: str = Field("", max_length=60, description="App id (faustus, links, silver, hoardhub…).")
     channel: str = Field("", max_length=30, description="Capture channel: radar, radar-ideas, tracker, guide, agora, whatsapp, links, talos, agent, manual.")
@@ -416,7 +416,7 @@ def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
 
     pending = []
     for uri in addresses:
-        existing = s.store.source_by_key(f"family:{uri}")
+        existing = s.store.source_by_key(family_key(uri))
         if not existing or existing["title"] == uri:
             pending.append(uri)
     titles = {}
@@ -432,7 +432,7 @@ def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
         for item in (result.get("result") or {}).get("items", ()):
             if item.get("title"):
                 titles[item["uri"]] = item["title"]
-    refs.extend({"key": f"family:{uri}", "url": "", "raw": titles.get(uri, uri), "kind": "family",
+    refs.extend({"key": family_key(uri), "url": "", "raw": titles.get(uri, uri), "kind": "family",
                  "uri": uri, "address": address} for uri, address in addresses.items())
     return refs
 

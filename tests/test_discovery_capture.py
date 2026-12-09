@@ -45,3 +45,21 @@ def test_add_family_address_keeps_the_locator_and_fills_an_unavailable_title(cli
     assert repeated["source"]["title"] == "Synthetic document"
     assert repeated["source"]["summary"] == first["summary"]
     assert calls == [[uri], [uri]]
+
+
+def test_search_saved_family_address_returns_only_its_discovery(client, monkeypatch):
+    uri = "hoard://fixture/document/7"
+    second = "hoard://fixture/document/8"
+
+    def fixture_get(uris, **kwargs):
+        return {"ok": True, "result": {"items": [{"uri": item, "title": f"Invented {number}"} for number, item in enumerate(uris)]}}
+
+    monkeypatch.setattr(fam_know, "get", fixture_get)
+    saved = call(client, "darwin_add", text=f"{uri}#page:3 {second}")
+    ids = {row["source"]["meta"]["family_uri"]: row["source"]["id"] for row in saved["sources"]}
+    assert len(ids) == 2
+
+    found = client.get("/api/discoveries", params={"q": f"{uri}#page:4"}).raise_for_status().json()
+    assert [row["id"] for row in found["items"]] == [ids[uri]]
+    detail = call(client, "darwin_source", key=uri)
+    assert detail["source"]["id"] == ids[uri]

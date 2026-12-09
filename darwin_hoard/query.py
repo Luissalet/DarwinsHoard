@@ -6,7 +6,7 @@ import time
 from typing import Any, Optional
 
 from . import replies
-from .canon import canonical_url, repo_key, source_key
+from .canon import canonical_url, family_key, repo_key, source_key
 from .store import OPEN_GAP_SQL, Store
 
 ORDERS = {
@@ -120,7 +120,9 @@ def find(store: Store, *, query: str = "", state: str = "", target: str = "", ch
             where.append("(s.legacy_radar_no=? OR s.id IN (SELECT source_id FROM captures WHERE json_extract(provenance, '$.radar_no')=?))")
             args += [n, n]
             q = ""
-        key = (repo_key(q) or (("url:" + canonical_url(q)) if q.startswith("http") else "")) if q else ""
+        key = family_key(q)
+        if not key or not store.source_by_key(key):
+            key = repo_key(q) or ("url:" + canonical_url(q) if q.startswith("http") else "")
         if key:
             where.append("(s.key=? OR s.id IN (SELECT source_id FROM source_aliases WHERE alias=?))")
             args += [key, key]
@@ -186,9 +188,9 @@ def find(store: Store, *, query: str = "", state: str = "", target: str = "", ch
 
 
 def exact_lookup(text: str) -> bool:
-    """True when ``find`` reads ``text`` as an exact lookup (``#<radar>``, a repository, a URL) rather than words."""
+    """Keep identifier and address lookups near the source store."""
     q = (text or "").strip()
-    return bool(q) and (q.lstrip("#").isdigit() or bool(repo_key(q)) or q.startswith("http"))
+    return bool(q) and (q.lstrip("#").isdigit() or bool(family_key(q) or repo_key(q)) or q.startswith("http"))
 
 
 def _by_source(store: Store, sql: str, ids: list[int]) -> dict[int, list[dict[str, Any]]]:
@@ -222,8 +224,11 @@ def genealogy(store: Store, *, source_id: Optional[int] = None, key: str = "", r
     elif radar_no is not None:
         src = store.one("SELECT * FROM sources WHERE legacy_radar_no=? ORDER BY id LIMIT 1", (radar_no,))
     elif key:
-        k = key if ":" in key and not key.startswith("http") else (repo_key(key) or source_key(url=key) if key.startswith("http") or "/" in key else key)
-        src = store.source_by_key(k)
+        lookup = family_key(key)
+        if not lookup:
+            lookup = key if ":" in key and not key.startswith("http") else (
+                repo_key(key) or source_key(url=key) if key.startswith("http") or "/" in key else key)
+        src = store.source_by_key(lookup)
     if not src:
         return None
     sid = src["id"]

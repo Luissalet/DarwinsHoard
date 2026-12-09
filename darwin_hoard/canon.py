@@ -10,6 +10,8 @@ import hashlib
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from .hoard_link import fam_open
+
 TRACKING_PREFIXES = ("utm_", "mc_", "pk_")
 TRACKING_KEYS = {"fbclid", "gclid", "dclid", "msclkid", "igsh", "igshid", "si", "ref", "ref_src", "ref_url", "s", "t",
                  "source", "feature", "trk", "_hsenc", "_hsmi", "mkt_tok", "spm", "share_id", "tab"}
@@ -89,6 +91,12 @@ def repo_of(text: str) -> str | None:
 def repo_key(text: str) -> str | None:
     repo = repo_of(text)
     return f"repo:{repo.lower()}" if repo else None
+
+
+def family_key(value: str) -> str:
+    """Identify a family item regardless of the locator used to open it."""
+    address = fam_open.parse(value)
+    return f"family:{address['uri']}" if address and address["id"] else ""
 
 
 def source_key(*, url: str = "", repo: str = "", title: str = "") -> str:
