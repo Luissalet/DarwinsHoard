@@ -573,7 +573,7 @@ export function mountHypothesisArrival() {
 }
 
 
-function deliveriesView(container, deliveries, onResume, onReview) {
+function deliveriesView(container, deliveries, onResume, onReview, onReviewAll) {
   container.replaceChildren(...deliveries.map(({ case: destination, receipt }) => {
     const row = element('div');
     row.className = 'item';
@@ -583,7 +583,9 @@ function deliveriesView(container, deliveries, onResume, onReview) {
         element('span', label(' · Revisión ', ' · Revision ') + receipt.result.revision));
       const review = button(label('Consultar veredicto', 'Check verdict'));
       review.addEventListener('click', () => onReview(receipt.request_id, review));
-      row.append(' ', review);
+      const reviewAll = button(label('Actualizar veredictos del expediente', 'Refresh case verdicts'));
+      reviewAll.addEventListener('click', () => onReviewAll(receipt.request_id, reviewAll));
+      row.append(' ', review, ' ', reviewAll);
     } else {
       row.append(' · ', receipt.status === 'pending'
         ? label('Envío pendiente', 'Delivery pending')
@@ -659,7 +661,7 @@ function caseAction(item, updateVerdicts, refreshComparison) {
   const panel = element('details');
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
   const deliveries = element('div');
-  deliveriesView(deliveries, item.deliveries, resume, review);
+  deliveriesView(deliveries, item.deliveries, resume, review, reviewAll);
   const form = element('form');
   form.className = 'hypothesis-form';
   const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
@@ -738,6 +740,32 @@ function caseAction(item, updateVerdicts, refreshComparison) {
     }
   }
 
+  async function reviewAll(requestId, control) {
+    control.disabled = true;
+    status.textContent = label('Actualizando veredictos…', 'Refreshing verdicts…');
+    const unavailable = label('No se pudieron consultar los veredictos. Puedes reintentar.',
+      'Could not check the verdicts. You can retry.');
+    try {
+      const { items } = await call('darwin_check_case_verdicts', { request_id: requestId });
+      const received = items.filter(result => result.status === 'received').length;
+      if (received) {
+        const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
+        updateVerdicts(latest.verdicts);
+        void refreshComparison();
+        status.textContent = label(received + ' de ' + items.length + ' envíos con veredicto.',
+          received + ' of ' + items.length + ' deliveries have verdicts.');
+      } else {
+        status.textContent = items.some(result => result.status === 'awaiting')
+          ? label('El expediente aún no tiene veredictos.', 'The case has no verdicts yet.')
+          : unavailable;
+      }
+    } catch {
+      status.textContent = unavailable;
+    } finally {
+      control.disabled = false;
+    }
+  }
+
   function resume(requestId, control) {
     return applyDelivery(control, 'darwin_resume_hypothesis_delivery', () => ({ request_id: requestId }));
   }
@@ -762,7 +790,7 @@ function caseAction(item, updateVerdicts, refreshComparison) {
     try {
       const result = await call(tool, args());
       const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
-      deliveriesView(deliveries, latest.deliveries, resume, review);
+      deliveriesView(deliveries, latest.deliveries, resume, review, reviewAll);
       void refreshComparison();
       const messages = {
         done: label('Hipótesis incorporada al expediente.', 'Hypothesis added to case.'),

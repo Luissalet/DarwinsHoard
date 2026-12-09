@@ -746,3 +746,55 @@ def test_standalone_hypothesis_has_a_native_address_and_reuses_all_versioned_pas
     assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["evidence"] == args["evidence"]
     indexed, = tool("darwin_hypothesis_index", {})["items"]
     assert indexed["idea_id"] == item["idea_id"] and indexed["source_id"] is None
+
+
+def test_refresh_case_verdicts_uses_one_assessment_and_one_shared_source_for_alternative_hypotheses(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    operations = []
+    remote_items = []
+
+    def coase(app, operation, arguments, **options):
+        assert app == "coase"
+        operations.append(operation)
+        if operation == "case_attach_hypothesis":
+            number = str(len(remote_items) + 1)
+            outcome = "support" if number == "1" else "refute"
+            remote_items.append({"id": number, "verdict": {
+                "id": "review-" + number, "revision": 1, "verdict": outcome,
+                "quote": "The water rose", "quote_verified": True, "evidence_ids": ["proof"],
+            }})
+            result = {"status": "done", "request_id": arguments["request_id"],
+                      "result": {"uri": f"hoard://coase/hypothesis/{number}", "revision": "case-r1"}}
+        elif operation == "coase_hypotheses_list":
+            assert arguments == {"case_id": "estuary"}
+            result = {"hypotheses": remote_items, "evidence_index": {"proof": {"kind": "source"}}}
+        else:
+            assert operation == "coase_source" and arguments == {"source_id": "proof"}
+            result = {"text": "The water rose in the fictional estuary.", "sha256": "proof-version"}
+        return {"ok": True, "result": result}
+
+    monkeypatch.setattr(family, "call", coase)
+    arguments = {"claim": "Rainfall changed.", "evidence": [
+        {"source": {"uri": "hoard://fixture/document/estuary", "locator": "page:8", "revision": "r3"},
+         "excerpt": "A fictional reading."},
+    ]}
+    first = tool("darwin_create_hypothesis", arguments)
+    second = tool("darwin_create_hypothesis", {**arguments, "claim": "The tide changed."})
+    context = {"case": {"uri": "hoard://coase/case/estuary", "revision": "case-r1"},
+               "project": {"uri": "hoard://atlas/project/test", "revision": "p1"}}
+    delivery = tool("darwin_send_hypothesis", {**context, "idea_id": first["idea_id"]})
+    tool("darwin_send_hypothesis", {**context, "idea_id": second["idea_id"]})
+    reviews = tool("darwin_check_case_verdicts", {"request_id": delivery["request_id"]})["items"]
+    assert operations == ["case_attach_hypothesis", "case_attach_hypothesis", "coase_hypotheses_list", "coase_source"]
+    assert [row["idea_id"] for row in reviews] == [first["idea_id"], second["idea_id"]]
+    for row, outcome in zip(reviews, ("support", "refute")):
+        stored, = tool("darwin_hypothesis", {"idea_id": row["idea_id"]})["verdicts"]
+        assert row["status"] == "received" and stored == row["verdict"]
+        assert stored["verdict"] == outcome and stored["proof"] == {
+            "source": {"uri": "hoard://coase/source/proof", "locator": "chars:0-14", "revision": "proof-version"},
+            "excerpt": "The water rose",
+        }

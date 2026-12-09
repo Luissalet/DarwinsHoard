@@ -401,19 +401,20 @@ def project_choices() -> dict:
     ]}
 
 
-def _proof(verdict: dict, evidence: dict) -> dict | None:
+def _proof(verdict: dict, evidence: dict, sources: dict, deadline: float) -> dict | None:
     excerpt = verdict.get("quote", "")
     if not verdict.get("quote_verified") or not excerpt:
         return None
     pattern = re.compile(r"\s+".join(re.escape(word) for word in excerpt.split()), re.IGNORECASE)
-    deadline = monotonic() + 8.0
     for source_id in verdict.get("evidence_ids", []):
         if evidence.get(source_id, {}).get("kind") != "source":
             continue
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            break
-        source = _family_result("coase", "coase_source", {"source_id": source_id}, timeout=remaining)
+        if source_id not in sources:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                continue
+            sources[source_id] = _family_result("coase", "coase_source", {"source_id": source_id}, timeout=remaining)
+        source = sources[source_id]
         if not source or not source.get("sha256") or not isinstance(source.get("text"), str):
             continue
         matched = pattern.search(source["text"])
@@ -425,33 +426,64 @@ def _proof(verdict: dict, evidence: dict) -> dict | None:
     return None
 
 
-def case_review(store: Store, request_id: str) -> dict:
-    row = store.one("SELECT idea_id, target, response FROM hypothesis_dispatches WHERE request_id=?", (request_id,))
+def _delivery_for_review(store: Store, request_id: str) -> dict:
+    row = store.one("SELECT request_id, idea_id, target, response FROM hypothesis_dispatches WHERE request_id=?", (request_id,))
     if row is None:
         raise DarwinError("not_found", "No such hypothesis delivery.", status=404)
-    receipt = json.loads(row["response"])
-    if receipt["status"] != "done":
+    return row
+
+
+def case_review(store: Store, request_id: str) -> dict:
+    row = _delivery_for_review(store, request_id)
+    if json.loads(row["response"])["status"] != "done":
         return {"status": "awaiting"}
-    case = fam_open.parse(json.loads(row["target"])["uri"])
-    origin = receipt["result"]
-    hypothesis = fam_open.parse(origin["uri"])
-    if not case or not hypothesis:
-        return {"status": "unavailable"}
-    assessment = _family_result("coase", "coase_hypotheses_list", {"case_id": case["id"]}, timeout=10.0)
+    return _review_deliveries(store, json.loads(row["target"])["uri"], [row])[0]
+
+
+def case_reviews(store: Store, request_id: str) -> dict:
+    target = json.loads(_delivery_for_review(store, request_id)["target"])["uri"]
+    rows = store.q(
+        "SELECT request_id, idea_id, response FROM hypothesis_dispatches "
+        "WHERE json_extract(target, '$.uri')=? AND json_extract(response, '$.status')='done' ORDER BY idea_id",
+        (target,),
+    )
+    reviews = _review_deliveries(store, target, rows)
+    return {"items": [{"idea_id": row["idea_id"], "request_id": row["request_id"], **review}
+                      for row, review in zip(rows, reviews)]}
+
+
+def _review_deliveries(store: Store, target: str, rows: list[dict]) -> list[dict]:
+    case = fam_open.parse(target)
+    assessment = _family_result("coase", "coase_hypotheses_list", {"case_id": case["id"]}, timeout=10.0) if case and rows else None
     if assessment is None:
-        return {"status": "unavailable"}
-    remote = next((item for item in assessment.get("hypotheses", []) if item["id"] == hypothesis["id"]), {})
-    verdict = remote.get("verdict")
-    if not verdict:
-        return {"status": "awaiting"}
-    stale = bool(remote.get("stale"))
-    review = {"origin": {**origin, "revision": remote.get("updated_at") or origin["revision"]},
-              "verdict": verdict["verdict"], "rationale": verdict.get("rationale", ""),
-              "assessment_revision": str(verdict["revision"]), "stale": stale,
-              "proof": None if stale else _proof(verdict, assessment.get("evidence_index", {}))}
-    key = "case-review:" + _digest([request_id, verdict["id"], verdict["revision"]])
-    with store.tx() as connection:
-        connection.execute("INSERT INTO hypothesis_verdicts(request_id, idea_id, data) VALUES (?,?,?) "
-                           "ON CONFLICT(request_id) DO UPDATE SET data=excluded.data",
-                           (key, row["idea_id"], _json(review)))
-    return {"status": "received", "verdict": review}
+        return [{"status": "unavailable"} for row in rows]
+    remote_items = {item["id"]: item for item in assessment.get("hypotheses", [])}
+    evidence = assessment.get("evidence_index", {})
+    sources = {}
+    deadline = monotonic() + 8.0
+    results = []
+    writes = []
+    for row in rows:
+        origin = json.loads(row["response"])["result"]
+        hypothesis = fam_open.parse(origin["uri"])
+        if not hypothesis:
+            results.append({"status": "unavailable"})
+            continue
+        remote = remote_items.get(hypothesis["id"], {})
+        verdict = remote.get("verdict")
+        if not verdict:
+            results.append({"status": "awaiting"})
+            continue
+        stale = bool(remote.get("stale"))
+        review = {"origin": {**origin, "revision": remote.get("updated_at") or origin["revision"]},
+                  "verdict": verdict["verdict"], "rationale": verdict.get("rationale", ""),
+                  "assessment_revision": str(verdict["revision"]), "stale": stale,
+                  "proof": None if stale else _proof(verdict, evidence, sources, deadline)}
+        key = "case-review:" + _digest([row["request_id"], verdict["id"], verdict["revision"]])
+        writes.append((key, row["idea_id"], _json(review)))
+        results.append({"status": "received", "verdict": review})
+    if writes:
+        with store.tx() as connection:
+            connection.executemany("INSERT INTO hypothesis_verdicts(request_id, idea_id, data) VALUES (?,?,?) "
+                                   "ON CONFLICT(request_id) DO UPDATE SET data=excluded.data", writes)
+    return results

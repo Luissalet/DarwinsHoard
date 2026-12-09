@@ -734,6 +734,8 @@ TOOLS: list[Tool] = [
          Empty, ann(read_only=True), lambda s, a: hypotheses.project_choices()),
     Tool("darwin_check_case_verdict", _d("Refresh a hypothesis verdict from its confirmed case, with its exact proof when available."),
          hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.case_review(s.store, a.request_id), timeout_s=22),
+    Tool("darwin_check_case_verdicts", _d("Refresh all delivered hypothesis verdicts in the same case with one assessment lookup."),
+         hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.case_reviews(s.store, a.request_id), timeout_s=22),
     Tool("darwin_resume_hypothesis_delivery", _d("Refresh a saved hypothesis delivery or resume it with its original request."),
          hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.resume(s.store, a.request_id), timeout_s=35),
     Tool("darwin_send_hypothesis_to_saved_case", _d("Send a hypothesis using the case, project and scope of a confirmed delivery."),
