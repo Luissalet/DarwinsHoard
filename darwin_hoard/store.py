@@ -312,9 +312,13 @@ class Store:
     def source(self, source_id: int) -> Optional[dict[str, Any]]:
         return self.one("SELECT * FROM sources WHERE id=?", (source_id,))
 
-    def edit_source(self, source_id: int, *, title: str | None = None, summary: str | None = None) -> dict | None:
-        fields = {key: value.strip() for key, value in (("title", title), ("summary", summary)) if value is not None}
-        select = "SELECT id, title, summary FROM sources WHERE id=?"
+    def edit_source(self, source_id: int, *, title: str | None = None, summary: str | None = None,
+                    working_note: str | None = None) -> dict | None:
+        fields = {key: value.strip() for key, value in (
+            ("title", title), ("summary", summary), ("working_note", working_note),
+        ) if value is not None}
+        select = ("SELECT id, title, summary, COALESCE(json_extract(meta, '$.working_note'), '') AS working_note "
+                  "FROM sources WHERE id=?")
         if not fields:
             return self.one(select, (source_id,))
         with self.tx() as c:
@@ -323,7 +327,8 @@ class Store:
                 return None
             changed = {key: value for key, value in fields.items() if current[key] != value}
             if changed:
-                columns = ", ".join(f"{key}=?" for key in changed)
+                note_assignment = "meta=json_set(COALESCE(meta, '{}'), '$.working_note', ?)"
+                columns = ", ".join(note_assignment if key == "working_note" else f"{key}=?" for key in changed)
                 c.execute(f"UPDATE sources SET {columns}, updated=? WHERE id=?", (*changed.values(), time.time(), source_id))
             return {**dict(current), **changed}
 

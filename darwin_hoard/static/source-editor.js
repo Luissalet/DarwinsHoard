@@ -8,7 +8,12 @@ export function makeSourceEditor(sourceId) {
   title.setAttribute('aria-label', label('Título', 'Title'));
   const summary = document.createElement('textarea');
   summary.rows = 3;
-  title.readOnly = summary.readOnly = true;
+  const note = document.createElement('textarea');
+  note.rows = 3;
+  const noteLabel = document.createElement('label');
+  noteLabel.className = 'discovery-note-label';
+  noteLabel.append(label('Nota de trabajo', 'Working note'), note);
+  title.readOnly = summary.readOnly = note.readOnly = true;
   summary.setAttribute('aria-label', label('Resumen', 'Summary'));
   const save = document.createElement('button');
   save.className = 'btn primary';
@@ -17,29 +22,29 @@ export function makeSourceEditor(sourceId) {
   const status = document.createElement('span');
   status.className = 'meta';
   status.setAttribute('role', 'status');
-  form.append(title, summary, save, status);
+  form.append(title, summary, noteLabel, save, status);
   panel.append(trigger, form);
-  let loaded = false;
+  let current;
   let loading = false;
 
   panel.addEventListener('toggle', async () => {
-    if (!panel.open || loaded || loading) return;
+    if (!panel.open || current || loading) return;
     loading = true;
     save.disabled = true;
     status.textContent = label('Cargando hallazgo…', 'Loading discovery…');
     try {
-      const current = await call('darwin_edit_source', { source_id: sourceId });
+      current = await call('darwin_edit_source', { source_id: sourceId });
       title.value = current.title || '';
       summary.value = current.summary || '';
-      loaded = true;
-      title.readOnly = summary.readOnly = false;
+      note.value = current.working_note || '';
+      title.readOnly = summary.readOnly = note.readOnly = false;
       status.textContent = '';
       if (panel.open) title.focus();
     } catch {
       status.textContent = label('No se pudo cargar. Abre de nuevo para reintentar.', 'Could not load. Reopen to retry.');
     } finally {
       loading = false;
-      save.disabled = !loaded;
+      save.disabled = !current;
     }
   });
 
@@ -48,10 +53,20 @@ export function makeSourceEditor(sourceId) {
     save.disabled = true;
     status.textContent = label('Guardando…', 'Saving…');
     try {
-      await call('darwin_edit_source', { source_id: sourceId, title: title.value, summary: summary.value });
-      if (state.selected === sourceId) await openDetail(sourceId, { preserveDrafts: true });
-      void loadHistory();
-      toast(label('Hallazgo actualizado.', 'Discovery updated.'));
+      const inputs = { title, summary, working_note: note };
+      const values = Object.fromEntries(Object.entries(inputs).map(([field, input]) => [field, input.value]));
+      const changes = Object.fromEntries(Object.entries(values).filter(([field, value]) => value !== (current[field] ?? '')));
+      current = await call('darwin_edit_source', { source_id: sourceId, ...changes });
+      for (const [field, input] of Object.entries(inputs)) {
+        if (input.value === values[field]) input.value = current[field] ?? '';
+      }
+      if ('title' in changes || 'summary' in changes) {
+        if (state.selected === sourceId) await openDetail(sourceId, { preserveDrafts: true });
+        void loadHistory();
+        toast(label('Hallazgo actualizado.', 'Discovery updated.'));
+      } else {
+        status.textContent = label('Nota guardada.', 'Note saved.');
+      }
     } catch {
       status.textContent = label('No se pudo guardar. Puedes reintentar.', 'Could not save. You can retry.');
     } finally {

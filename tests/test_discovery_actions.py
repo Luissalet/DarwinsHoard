@@ -170,7 +170,7 @@ def test_edit_discovery_preserves_key_proposal_and_capture(client):
     proposal = services.store.upsert_proposal(key="fixture-edit", source_id=source, target="fiction")
     args = {"name": "darwin_edit_source", "arguments": {"source_id": source, "title": "Revised calendar", "summary": ""}}
     result = client.post("/api/ui/call", json=args).raise_for_status().json()
-    assert result == {"id": source, "title": "Revised calendar", "summary": ""}
+    assert result == {"id": source, "title": "Revised calendar", "summary": "", "working_note": ""}
     detail = client.get(f"/api/discoveries/{source}").raise_for_status().json()
     assert detail["source"]["key"] == key and detail["source"]["meta"]["pinned"]
     assert [row["id"] for row in detail["captures"]] == [capture]

@@ -56,3 +56,10 @@
 .source-brief textarea {
   flex-basis: 100%;
 }
+
+
+.discovery-note-label {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}

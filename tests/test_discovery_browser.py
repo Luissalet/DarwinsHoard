@@ -141,3 +141,19 @@ def test_clear_history_filters_preserves_named_searches_at_mobile_width(server, 
         page.locator("#f-saved").select_option("Synthetic")
         sync_api.expect(query).to_have_value("Invented")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_working_note_reopens_without_replacing_the_summary(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(server + "/?open=1#history")
+        page.get_by_text("Edit discovery", exact=True).click()
+        note = page.get_by_role("textbox", name="Working note")
+        note.fill("Compare the synthetic readings before drafting.")
+        page.get_by_role("button", name="Save changes").click()
+        sync_api.expect(page.get_by_text("Note saved.")).to_be_visible()
+        page.reload()
+        page.get_by_text("Edit discovery", exact=True).click()
+        sync_api.expect(note).to_have_value("Compare the synthetic readings before drafting.")
+        sync_api.expect(page.locator("#detail-summary")).to_contain_text("A made-up tool.")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
