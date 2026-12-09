@@ -75,3 +75,6 @@
   window.addEventListener('hashchange', () => { if (location.hash === '#research') void load(); });
   if (location.hash === '#research') void load();
 })();
+
+// Load the discovery controls from the existing deferred page script.
+void import('/discovery-actions.js');

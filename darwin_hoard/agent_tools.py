@@ -8,7 +8,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import backing, coverage, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
+from . import backing, coverage, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
@@ -134,6 +134,10 @@ class SkillImpactLinkArgs(BaseModel):
 
 class SkillImpactReadArgs(BaseModel):
     slug: str = Field(..., min_length=1, max_length=81)
+
+
+class PublishSourceArgs(BaseModel):
+    source_id: int
 
 
 class AddArgs(BaseModel):
@@ -610,6 +614,8 @@ TOOLS: list[Tool] = [
                            "historial, buscar repo, radar, qué hay de"), FindArgs, ann(read_only=True), _find),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
+    Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
+         PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
     Tool("darwin_propose", _d("Record (or update) a proposal: this discovery for this app, with reason and Ágora task."),
