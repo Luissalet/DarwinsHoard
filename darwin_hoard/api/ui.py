@@ -67,6 +67,26 @@ def discovery(request: Request, source_id: int):
     return tool(request, "darwin_source", {"id": source_id})
 
 
+# What an item of the family memory (hoard://darwin/<kind>/<id>) belongs to: the discovery whose page shows it.
+LOCATE_TABLES = {"capture": "captures", "idea": "ideas", "proposal": "proposals", "delivery": "deliveries"}
+
+
+@router.get("/api/locate/{kind}/{item_id}")
+def locate(request: Request, kind: str, item_id: int):
+    table = LOCATE_TABLES.get(kind)
+    if table is None:
+        raise HTTPException(404, f"Darwin cannot place a {kind[:40]}")
+    store = services(request).store
+    row = store.one(f"SELECT id, source_id FROM {table} WHERE id=?", (item_id,))
+    if row is None:
+        raise HTTPException(404, f"No {kind} {item_id}")
+    source_id = row["source_id"]
+    if source_id is None and kind == "capture":
+        linked = store.one("SELECT min(source_id) AS source_id FROM capture_sources WHERE capture_id=?", (item_id,))
+        source_id = linked["source_id"] if linked else None
+    return {"kind": kind, "id": item_id, "source_id": source_id}
+
+
 @router.get("/api/tree")
 def tree_get(request: Request, root: str = tree.ROOT, depth: int = 2, tools: bool = True):
     return tool(request, "darwin_tree", {"root": root, "depth": depth, "tools": tools})

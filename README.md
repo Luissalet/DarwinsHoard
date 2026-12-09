@@ -20,6 +20,7 @@ State axes are kept apart and never folded into one flag:
 What a document or a person declared is stored as declared; checks add evidence next to it without overwriting it. Every state change keeps the previous value in a history.
 
 Part of the Hoard family (Faustus copilot, Hoard Hub window, MCP bridge). The app id is `darwin`. The standalone web interface is primarily in Spanish, with some attribution and reply labels following the browser's language.
+- Open by URI: the manifest declares `x-family.open`, so the hub opens a discovery (`/?open=<id>#history`) and, through `?item=<kind>:<id>`, a capture, idea, proposal or delivery on its discovery's page and a gap in **Carencias**, marked (`GET /api/locate/<kind>/<id>` finds the discovery).
 
 ## What it does
 

@@ -80,3 +80,7 @@ When opened beside a Faustus chat, this page registers `darwin_open`, `darwin_fi
 ## Related across the family
 
 `openDetail(id)` in `darwin_hoard/static/app.js` ends the detail with `<hoard-related uri="hoard://darwin/source/<id>" title="<title or repo>" text-from="#detail-summary" lang="es">` (the summary paragraph carries `id="detail-summary"`); `index.html` loads `/api/family/related.js` as a module. `darwin_hoard/main.py` calls `fam_related.install_fastapi(app, scope=RELATED_SCOPE, exclude_app=APP_ID)` before `install_spa`; `RELATED_SCOPE` is `{sphere: "personal"}` (the importer's rule), so the page's `scope` is ignored. Agents do not need it: it is a view for people; agents ask the central memory directly. Tests: `tests/test_family_related.py`.
+
+## Open by URI
+
+`faustus-plugin.json` → `x-family.open` (7 patterns): `source/<id>` opens `/?open=<id>#history`; `capture`, `document/capture-<id>`, `idea`, `proposal` and `delivery` open `/?item=<kind>:<id>#history` (`app.js` `focusItem` asks `GET /api/locate/<kind>/<id>` for the discovery, opens it and marks `#<kind>-<id>`; an idea has no block of its own, so only its discovery opens) and `gap/<id>` opens `/?item=gap:<id>#gaps`. Without a page of their own: `entity` (tree nodes load lazily by key, not by id), `suit`, `history`, `import`, `watch` and every digest-keyed kind (aliases, capture-source links, flags, backing). Tests: `tests/test_open_uri.py` (runs the Hub's own resolver when the Hub repo sits next to this one).

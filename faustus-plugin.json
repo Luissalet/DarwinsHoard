@@ -33,7 +33,16 @@
       "data_env": "DARWIN_DATA_DIR",
       "port_env": "DARWIN_PORT"
     },
-    "copilot": true
+    "copilot": true,
+    "open": [
+      {"uri": "hoard://darwin/source/{id}", "path": "/?open={id}#history"},
+      {"uri": "hoard://darwin/capture/{id}", "path": "/?item=capture:{id}#history"},
+      {"uri": "hoard://darwin/document/capture-{id}", "path": "/?item=capture:{id}#history"},
+      {"uri": "hoard://darwin/idea/{id}", "path": "/?item=idea:{id}#history"},
+      {"uri": "hoard://darwin/proposal/{id}", "path": "/?item=proposal:{id}#history"},
+      {"uri": "hoard://darwin/delivery/{id}", "path": "/?item=delivery:{id}#history"},
+      {"uri": "hoard://darwin/gap/{id}", "path": "/?item=gap:{id}#gaps"}
+    ]
   },
   "placeholders": [
     "DARWIN_DIR",

@@ -72,7 +72,7 @@ function show(view) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   if (location.hash !== `#${view}`) history.replaceState(null, '', `${location.search}#${view}`);
-  ({ overview: loadOverview, history: loadHistory, proposals: loadProposals, inbox: loadInbox, tree: loadTree, changes: loadChanges, gaps: loadGaps,
+  return ({ overview: loadOverview, history: loadHistory, proposals: loadProposals, inbox: loadInbox, tree: loadTree, changes: loadChanges, gaps: loadGaps,
     research: loadResearch, suits: loadSuits, panel: loadPanel })[view]?.();
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.view)));
@@ -334,7 +334,7 @@ async function openDetail(id, { preserveDrafts = false } = {}) {
       ${meta.triage ? `<p class="meta">Triaje automático: ${meta.triage.app ? `propuesto para ${esc(appName(meta.triage.app))}` : (meta.triage.useful === false ? 'parece ruido' : 'ninguna app encaja')} — ${esc(meta.triage.reason || '')}${meta.triage.already_covered ? ` <span class="chip st-parcial" title="${esc(meta.triage.already_covered.join(', '))}">quizá ya cubierto</span>` : ''}</p>` : ''}
       ${g.comments && g.comments.length ? `<h4>Comentarios en el chat (${g.comments.length})</h4>${g.comments.map(commentCard).join('')}` : ''}
       <h4>Propuestas (${g.proposals.length})</h4>
-      ${g.proposals.map((p) => `<div class="item"><div class="head">${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}${chip(p.state)}
+      ${g.proposals.map((p) => `<div class="item" id="proposal-${p.id}" tabindex="-1"><div class="head">${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}${chip(p.state)}
           <span class="meta">${esc(CHANNEL_LABEL[p.origin] || p.origin || '')}${p.agora_task ? ` · Ágora ${esc(p.agora_space)} #${p.agora_task}` : ''}</span></div>
         ${p.reason ? `<div class="body">${esc(p.reason)}</div>` : ''}
         ${p.history.length ? `<div class="hist">${p.history.map((h) => `${whenFull(h.at)}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)}${h.note ? ` (${esc(h.note)})` : ''}`).join('<br>')}</div>` : ''}
@@ -346,13 +346,13 @@ async function openDetail(id, { preserveDrafts = false } = {}) {
       <div class="inline-form"><input id="fix-into" inputmode="numeric" aria-label="Número del hallazgo correcto" placeholder="Nº del hallazgo correcto"><button class="btn small" id="fix-source" type="button" title="Esta fuente es una mala lectura de otra: sus apariciones, propuestas y entregas pasan a la correcta">Es una corrección de…</button></div>
       ${Array.isArray(meta.corrections) && meta.corrections.length ? `<div class="hist">Corregido: ${meta.corrections.map((c) => `#${c.id} ${esc(c.key)}${c.note ? ` (${esc(c.note)})` : ''}`).join(' · ')}</div>` : ''}
       <h4>Entregas (${g.deliveries.length})</h4>
-      ${g.deliveries.map((d) => `<div class="item"><div class="head">${appChip(d.target)}${chip(d.implementation)}<span class="chip">${esc(VERIF_LABEL[d.verification] || d.verification)}</span>
+      ${g.deliveries.map((d) => `<div class="item" id="delivery-${d.id}" tabindex="-1"><div class="head">${appChip(d.target)}${chip(d.implementation)}<span class="chip">${esc(VERIF_LABEL[d.verification] || d.verification)}</span>
           <span class="meta">${esc(RELATION_LABEL[d.relation] || d.relation)}</span></div>
         <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : 'sin commit'}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
         ${ancestry(d)}
         ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}</div>`).join('') || '<div class="empty">Nada entregado todavía.</div>'}
       <h4>Apariciones (${g.captures.length})</h4>
-      ${g.captures.map((c) => `<div class="item"><div class="head"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span><span class="meta">${whenFull(c.at)}${c.author ? ' · ' + esc(c.author) : ''}</span></div>
+      ${g.captures.map((c) => `<div class="item" id="capture-${c.id}" tabindex="-1"><div class="head"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span><span class="meta">${whenFull(c.at)}${c.author ? ' · ' + esc(c.author) : ''}</span></div>
         <div class="body">${esc((c.text || '').slice(0, 600))}</div>${c.reply ? quoteBlock(c.reply) : ''}
         <div class="prov">${c.provenance?.file ? `${esc(c.provenance.file)}:${c.provenance.line}` : ''}${c.provenance?.task ? `Ágora ${esc(c.provenance.space)} #${c.provenance.task}` : ''}${c.provenance?.file_sha256 ? ` · sha256 ${esc(c.provenance.file_sha256.slice(0, 12))}…` : ''}</div></div>`).join('')}
       <div class="related-wrap"><hoard-related uri="hoard://darwin/source/${id}" title="${esc(s.title || s.repo || '')}" text-from="#detail-summary" lang="es" limit="6"></hoard-related></div>`;
@@ -599,7 +599,7 @@ async function loadGaps() {
       <p class="hint" style="margin:0">${r.open} carencias abiertas${fromLogs ? `, ${fromLogs} salidas de los diarios de objetivos` : ''}. Una carencia que el árbol ya cubre queda «posiblemente obsoleta» y no se cierra sola.</p></div>
       ${stale.length ? `<div class="card"><div class="card-head"><h3>Posiblemente obsoletas (${stale.length})</h3></div>
       <p class="hint">Una capacidad con prueba parece cubrir estas carencias, por su nombre o por su significado. Siguen abiertas hasta que las confirmes; no cuentan como pendientes.</p>
-      ${stale.map((g) => `<div class="item"><div class="head"><b>${esc(g.title)}</b><span class="chip st-parcial">posiblemente obsoleta</span>${g.possibly_stale.reason === 'semantic' ? '<span class="chip">por significado</span>' : ''}</div>
+      ${stale.map((g) => `<div class="item" id="gap-${g.id}" tabindex="-1"><div class="head"><b>${esc(g.title)}</b><span class="chip st-parcial">posiblemente obsoleta</span>${g.possibly_stale.reason === 'semantic' ? '<span class="chip">por significado</span>' : ''}</div>
         <div class="body">Capacidad: <code>${esc(g.possibly_stale.capability_name)}</code> ${evidenceHtml(g.possibly_stale.evidence)}${g.possibly_stale.matched?.[0] && g.possibly_stale.reason === 'semantic' ? `<div class="meta">${esc(g.possibly_stale.matched[0])}</div>` : ''}</div>
         <div class="actions"><button class="btn small" data-confirm="${g.id}" type="button">Confirmar: ya está resuelta</button><button class="btn small ghost" data-dismiss="${g.id}" type="button">No es lo mismo</button></div></div>`).join('')}</div>` : ''}`;
     $('gaps-recheck')?.addEventListener('click', async () => { try { const x = await call('darwin_gaps_reconcile', {}); toast(`${x.stale_count} posiblemente obsoletas, ${x.open} abiertas.`); loadGaps(); } catch (e) { fail(e); } });
@@ -618,7 +618,7 @@ async function loadGaps() {
     document.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { confirm_ids: [+b.dataset.confirm] }); loadGaps(); } catch (e) { fail(e); } }));
     document.querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { dismiss_ids: [+b.dataset.dismiss] }); loadGaps(); } catch (e) { fail(e); } }));
     $('gaps-badge').hidden = !stale.length; $('gaps-badge').textContent = stale.length;
-    $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card"><div class="card-head"><h3 style="text-transform:none;font-size:15px;color:var(--hoard-text)">${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
+    $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3 style="text-transform:none;font-size:15px;color:var(--hoard-text)">${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
       ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta">${g.target ? 'Para ' + esc(appName(g.target)) + ' · ' : ''}${whenFull(g.created)}${g.watch?.condition ? ' · Se podrá cuando: ' + esc(g.watch.condition) : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
   } catch (e) { fail(e); }
 }
@@ -697,9 +697,36 @@ if (EMBED) document.body.classList.add('embed');
 else api('/api/watches').then((r) => { $('research-badge').hidden = !r.with_news; $('research-badge').textContent = r.with_news; }).catch(() => {});
 loadNames().catch(fail).finally(() => {
   if (PAGE.get('app')) { $('f-target').value = PAGE.get('app'); $('p-target').value = PAGE.get('app'); }
+  // ?item= shows its own view (a second load of the same view would redraw it over the marked item)
+  if (!EMBED && PAGE.get('item') && !+PAGE.get('open')) { updateBadge(); focusItem(PAGE.get('item')); return; }
   show(EMBED ? 'panel' : (location.hash || '#overview').slice(1)); updateBadge();
   if (!EMBED && +PAGE.get('open')) { show('history'); openDetail(+PAGE.get('open')); }
 });
+
+// ?item=<kind>:<id> (what a hoard://darwin/<kind>/<id> URI of the family memory opens): the page that shows the item, with the item marked.
+function markItem(elementId) {
+  const el = document.getElementById(elementId);
+  if (!el) return false;
+  document.querySelectorAll('.item-focus').forEach((x) => { x.classList.remove('item-focus'); x.removeAttribute('aria-current'); });
+  el.classList.add('item-focus');
+  el.setAttribute('aria-current', 'true');
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  return true;
+}
+async function focusItem(item) {
+  const [kind, raw] = String(item).split(':');
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) return;
+  try {
+    if (kind === 'gap') { await show('gaps'); if (!markItem(`gap-${id}`)) toast('Esa carencia ya no está.'); return; }
+    const where = await api(`/api/locate/${encodeURIComponent(kind)}/${id}`);
+    if (!where.source_id) { toast('Ese elemento no pertenece a ningún hallazgo.'); return; }
+    show('history');
+    await openDetail(where.source_id);
+    if (kind !== 'idea') markItem(`${kind}-${id}`);
+  } catch (e) { fail(e); }
+}
 if (!store('darwin.lastVisit')) store('darwin.lastVisit', String(Date.now() / 1000));
 
 

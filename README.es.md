@@ -20,6 +20,7 @@ Los ejes de estado se mantienen separados y nunca se funden en una sola marca:
 Lo que declara un documento o una persona se guarda tal cual; las comprobaciones añaden evidencia al lado sin sobrescribirlo. Cada cambio de estado conserva el valor anterior en un historial.
 
 Forma parte de la familia Hoard (copiloto de Faustus, ventana del Hoard Hub, puente MCP). El id de la app es `darwin`. La interfaz web independiente está principalmente en castellano, con algunas etiquetas de autoría y respuestas que siguen el idioma del navegador.
+- Abrir por URI: el manifiesto declara `x-family.open`, así que el hub abre un hallazgo (`/?open=<id>#history`) y, con `?item=<tipo>:<id>`, una aparición, idea, propuesta o entrega en la ficha de su hallazgo y una carencia en **Carencias**, marcadas (`GET /api/locate/<tipo>/<id>` encuentra el hallazgo).
 
 ## Qué hace
 
