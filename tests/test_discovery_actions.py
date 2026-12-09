@@ -388,3 +388,27 @@ def test_sending_a_hypothesis_resumes_the_pending_receipt_and_keeps_the_proof_li
         ("family_delivery_get", {"request_id": done["request_id"]}),
     ]
     assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["deliveries"] == [{"case": case, "receipt": done}]
+
+
+def test_receiving_a_verdict_keeps_the_original_claim_and_opens_its_exact_proof(client):
+    source = client.app.state.services.store.upsert_source(title="Synthetic tide study")
+    evidence = [{"source": {"uri": "hoard://fixture/document/93", "locator": "page:8", "revision": "sample-r2"},
+                 "excerpt": "The water rose after dawn."}]
+    proof = {"source": {"uri": "hoard://fixture/document/94", "locator": "section:Evidence", "revision": "proof-r3"},
+             "excerpt": "The wind changed before the rise."}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    item = tool("darwin_create_hypothesis", {"source_id": source, "claim": "A change in wind.", "evidence": evidence})
+    origin = {"uri": "hoard://coase/hypothesis/synthetic", "locator": "section:Verdict", "revision": "case-r2"}
+    args = {"v": 1, "request_id": "fictional-verdict", "flow_id": "fictional-study", "origin": origin,
+            "scope": {"sphere": "work"}, "project": {"uri": "hoard://atlas/project/demo", "revision": "p1"},
+            "payload": {"hypothesis": item["ref"], "verdict": "Supported by the evidence.", "proof": proof}}
+    result = tool("hypothesis_verdict_from_case", args)
+    assert result["result"] == item["ref"]
+    assert tool("hypothesis_verdict_from_case", args) == result
+    assert tool("family_delivery_get", {"request_id": args["request_id"]}) == result
+    updated = tool("darwin_hypothesis", {"idea_id": item["idea_id"]})
+    assert updated["claim"] == item["claim"] and updated["evidence"] == evidence
+    assert updated["verdicts"] == [{"origin": origin, **args["payload"]}]

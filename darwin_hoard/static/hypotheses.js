@@ -75,7 +75,23 @@ function card(item) {
     origin.append(familyLink(item.origin), element('span', label(' · Revisión ', ' · Revision ') + item.origin.revision));
     view.append(origin);
   }
-  view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations, open, caseAction(item));
+  view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
+  if (item.verdicts.length) {
+    const verdicts = element('section');
+    verdicts.className = 'hypothesis-verdicts';
+    verdicts.append(element('h4', label('Veredictos recibidos', 'Received verdicts')));
+    for (const verdict of item.verdicts) {
+      const row = element('div');
+      row.className = 'item';
+      row.append(element('p', verdict.verdict), familyLink(verdict.origin, label('Abrir veredicto de origen', 'Open original verdict')),
+        element('blockquote', verdict.proof.excerpt),
+        familyLink(verdict.proof.source, label('Abrir prueba', 'Open proof')),
+        element('span', label(' · Revisión ', ' · Revision ') + verdict.proof.source.revision));
+      verdicts.append(row);
+    }
+    view.append(verdicts);
+  }
+  view.append(open, caseAction(item));
   return view;
 }
 

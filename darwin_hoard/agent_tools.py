@@ -718,6 +718,8 @@ TOOLS: list[Tool] = [
          DiscoveryBriefArgs, ann(read_only=True), lambda s, a: brief.markdown(s.store, a.source_id, a.language)),
     Tool("discovery_from_evidence", _d("Receive cited passages and create a native idea under the family handoff contract."),
          hypotheses.EvidenceArgs, ann(idempotent=True), lambda s, a: hypotheses.receive(s.store, a)),
+    Tool("hypothesis_verdict_from_case", _d("Record a case verdict and its proof alongside the original Darwin hypothesis."),
+         hypotheses.VerdictArgs, ann(idempotent=True), lambda s, a: hypotheses.record_verdict(s.store, a)),
     Tool("family_delivery_get", _d("Recover the confirmed result of an evidence handoff by request id."),
          hypotheses.ReceiptArgs, ann(read_only=True), lambda s, a: hypotheses.receipt(s.store, a.request_id)),
     Tool("darwin_send_hypothesis", _d("Attach a Darwin hypothesis and its passages to a Coase case via the family handoff."),

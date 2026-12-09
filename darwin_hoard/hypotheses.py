@@ -10,7 +10,7 @@ from typing import Annotated, Generic, Literal, TypeVar
 from pydantic import BaseModel, Field
 
 from .errors import DarwinError
-from .hoard_link import family
+from .hoard_link import fam_open, family
 from .store import Store
 
 Text = Annotated[str, Field(min_length=1)]
@@ -54,6 +54,15 @@ class Envelope(BaseModel, Generic[Payload]):
 EvidenceArgs = Envelope[Claim]
 
 
+class Verdict(BaseModel):
+    hypothesis: Ref
+    verdict: Text
+    proof: Quote
+
+
+VerdictArgs = Envelope[Verdict]
+
+
 class SendArgs(BaseModel):
     idea_id: int
     case: Ref
@@ -92,12 +101,13 @@ def _ref(idea_id: int, revision: str) -> dict:
 def _item(row: dict) -> dict:
     return {"idea_id": row["idea_id"], "source_id": row["source_id"],
             "ref": _ref(row["idea_id"], row["revision"]), "deliveries": json.loads(row["deliveries"]),
-            **json.loads(row["data"])}
+            "verdicts": json.loads(row["verdicts"]), **json.loads(row["data"])}
 
 
 _SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id, "
            "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response))) "
-           "FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id) AS deliveries "
+           "FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id) AS deliveries, "
+           "(SELECT json_group_array(json(v.data)) FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdicts "
            "FROM hypotheses h JOIN ideas i ON i.id=h.idea_id")
 
 
@@ -216,3 +226,24 @@ def send(store: Store, args: SendArgs) -> dict:
         )
         saved = connection.execute("SELECT response FROM hypothesis_dispatches WHERE request_id=?", (request_id,)).fetchone()
         return json.loads(saved["response"])
+
+
+def record_verdict(store: Store, args: VerdictArgs) -> dict:
+    def apply(connection, data):
+        target = args.payload.hypothesis
+        parsed = fam_open.parse(target.uri)
+        if not parsed or (parsed["app"], parsed["kind"]) != ("darwin", "idea"):
+            return _failed(args.request_id, "hypothesis_not_found")
+        row = connection.execute(
+            "SELECT idea_id, revision FROM hypotheses WHERE idea_id=CAST(? AS INTEGER)", (parsed["id"],),
+        ).fetchone()
+        if row is None or parsed["id"] != str(row["idea_id"]):
+            return _failed(args.request_id, "hypothesis_not_found")
+        if row["revision"] != target.revision:
+            return _failed(args.request_id, "revision_unavailable")
+        verdict = {"origin": data["origin"], **data["payload"]}
+        connection.execute("INSERT INTO hypothesis_verdicts(request_id, idea_id, data) VALUES (?,?,?)",
+                           (args.request_id, row["idea_id"], _json(verdict)))
+        return _ref(row["idea_id"], row["revision"])
+
+    return _receipt(store, args, "hypothesis_verdict_from_case", apply)
