@@ -15,7 +15,7 @@ from . import APP_ID, SERVICE, __version__
 from .api import ROUTERS
 from .config import Config
 from .errors import DarwinError
-from .hoard_link import fam_related, family
+from .hoard_link import fam_open, fam_related, family
 from .hoard_link.agentkit import format_issues, issues_of
 from .hoard_link.guard import install_guard
 from .hoard_link.service import health_router, install_error_handlers, install_pwa, install_spa
@@ -66,6 +66,8 @@ def create_app(config: Config | None = None, services: Services | None = None, b
     # Related across the family (the discovery detail): every discovery lives in the personal sphere (the memory
     # importer's rule), so the scope is fixed here whatever the page sends; Darwin itself is left out.
     fam_related.install_fastapi(app, scope=RELATED_SCOPE, exclude_app=APP_ID)
+    # Family links: hoard://app/type/id written in a discovery (summary, captures, proposals) open the exact place in its app.
+    fam_open.install_fastapi(app)
     install_spa(app, STATIC_DIR)
     return app
 

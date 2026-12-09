@@ -70,6 +70,7 @@ function show(view) {
   if (!VIEWS.includes(view)) view = 'overview';
   state.view = view;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
+  document.querySelector('.tab.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   if (location.hash !== `#${view}`) history.replaceState(null, '', `${location.search}#${view}`);
   return ({ overview: loadOverview, history: loadHistory, proposals: loadProposals, inbox: loadInbox, tree: loadTree, changes: loadChanges, gaps: loadGaps,
@@ -693,6 +694,10 @@ loadWaSettings();
 api('/api/inbox?limit=1').then((r) => { $('inbox-badge').hidden = !r.total; $('inbox-badge').textContent = r.total; }).catch(() => {});
 call('darwin_gaps').then((r) => { const n = r.possibly_stale; $('gaps-badge').hidden = !n; $('gaps-badge').textContent = n; }).catch(() => {});
 loadSavedFilters();
+// Family links: every hoard://app/type/id in a discovery's detail (summary, captures, proposals, deliveries) becomes a link
+// «app · title» that opens the exact place in the app that owns it. The script is the shared one, served by this app's
+// own server; it keeps linking what the detail draws later (the detail is rebuilt with innerHTML, which is safe).
+import('/api/family/uri-links.js').then((links) => { if (links && links.enhance) links.enhance($('detail'), { lang: english ? 'en' : 'es' }); }).catch(() => {});
 if (EMBED) document.body.classList.add('embed');
 else api('/api/watches').then((r) => { $('research-badge').hidden = !r.with_news; $('research-badge').textContent = r.with_news; }).catch(() => {});
 loadNames().catch(fail).finally(() => {
