@@ -402,11 +402,14 @@ def _source(s: Services, a: SourceArgs) -> dict[str, Any]:
 
 
 def _add(s: Services, a: AddArgs) -> dict[str, Any]:
-    """One capture for the whole text; one source per URL/repository found (bare owner/name only as a candidate)."""
+    """One capture and a discovery for each reference, or one discovery for a standalone note."""
     refs = extract_refs(a.text)
     text = a.text.strip()
     if not refs and (repo_of(text) or text.startswith("http")):
         refs = [{"key": source_key(url=text if text.startswith("http") else "", repo=repo_of(text) or ""), "url": canonical_url(text) if text.startswith("http") else f"https://github.com/{repo_of(text)}", "kind": "url"}]
+    if not refs:
+        title = text[:200]
+        refs = [{"key": source_key(title=title), "url": "", "raw": title, "kind": "idea"}]
     capture_key = f"{a.channel}:{source_key(title=text)[5:]}"
     actor_role = "owner" if _caller.get() == "ui" else "agent"
     actor = _actor(s)
@@ -417,20 +420,17 @@ def _add(s: Services, a: AddArgs) -> dict[str, Any]:
     results = []
     for ref in refs:
         existed = s.store.source_by_key(ref["key"])
-        sid = s.store.upsert_source(url=ref["url"], title=ref.get("raw", ""), summary=a.note,
-                                    meta={"candidate": True} if ref.get("kind") == "candidate" else None)
+        candidate = ref["kind"] == "candidate"
+        sid = s.store.upsert_source(key=ref["key"], url=ref["url"], title=ref.get("raw", ""), summary=a.note,
+                                    meta={"candidate": True} if candidate else None)
         s.store.link_capture(cid, sid)
         if a.target:
             src = s.store.source(sid)
-            s.store.upsert_proposal(key=f"{src['key']}->{a.target}", source_id=sid, target=a.target, state="pendiente",
+            s.store.upsert_proposal(key=f"{src['key']}->{a.target}", source_id=sid, target=a.target, state=None,
                                     origin=(f"owner:{actor}" if actor_role == "owner" else "agent") if a.channel == "manual" else a.channel, reason=a.note, by=actor)
         g = query.genealogy(s.store, source_id=sid)
-        results.append({"existing": bool(existed), "candidate": ref.get("kind") == "candidate", "source": g["source"],
+        results.append({"existing": bool(existed), "candidate": candidate, "source": g["source"],
                         "state": g["state"], "proposals": g["proposals"], "deliveries": g["deliveries"]})
-    if not refs:
-        sid = s.store.upsert_source(title=text[:200], kind="idea", summary=a.note)
-        s.store.link_capture(cid, sid)
-        results.append({"existing": False, "candidate": False, "source": s.store.source(sid), "state": "sin_propuesta"})
     return {"capture_id": cid, "capture_created": created, "sources": results}
 
 

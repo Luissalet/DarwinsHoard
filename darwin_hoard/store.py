@@ -379,13 +379,14 @@ class Store:
             return int(c.execute("INSERT INTO ideas(key, source_id, title, benefit, created, updated) VALUES (?,?,?,?,?,?)",
                                  (key, source_id, title, benefit, now, now)).lastrowid)
 
-    def upsert_proposal(self, *, key: str, source_id: Optional[int], target: str = "", state: str = "pendiente", reason: str = "",
+    def upsert_proposal(self, *, key: str, source_id: Optional[int], target: str = "", state: Optional[str] = "pendiente", reason: str = "",
                         origin: str = "", idea_id: Optional[int] = None, capability_key: str = "", agora_space: str = "",
                         agora_task: Optional[int] = None, agora_thread: Optional[int] = None, declared: Optional[dict] = None,
                         by: str = "import") -> int:
         """Create a proposal, or fill the blanks of an existing one. A *different* state for an existing proposal goes
-        through :meth:`set_state` (history) and only when ``origin`` ranks at least as high as the stored one."""
-        if state not in PROPOSAL_STATES:
+        through :meth:`set_state` (history) and only when ``origin`` ranks at least as high as the stored one.
+        Pass ``None`` to keep the current state and start a new proposal as pending."""
+        if state is not None and state not in PROPOSAL_STATES:
             raise ValueError(f"Unknown proposal state: {state}")
         now = time.time()
         with self.tx() as c:
@@ -394,7 +395,7 @@ class Store:
                 return int(c.execute(
                     "INSERT INTO proposals(key, source_id, idea_id, target, capability_key, state, reason, origin, agora_space, agora_task, "
                     "agora_thread, declared, created, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (key, source_id, idea_id, target or None, capability_key or None, state, reason, origin, agora_space or None, agora_task,
+                    (key, source_id, idea_id, target or None, capability_key or None, state or "pendiente", reason, origin, agora_space or None, agora_task,
                      agora_thread, _j(declared or {}), now, now)).lastrowid)
             pid = int(row["id"])
             fields = {"idea_id": idea_id, "target": target, "capability_key": capability_key, "reason": reason,
@@ -407,7 +408,7 @@ class Store:
             if updates:
                 updates["updated"] = now
                 c.execute(f"UPDATE proposals SET {', '.join(f'{k}=?' for k in updates)} WHERE id=?", (*updates.values(), pid))
-            if row["state"] != state and _ORIGIN_RANK.get(self.origin_role(origin), 1) >= self._proposal_rank(c, row):
+            if state is not None and row["state"] != state and _ORIGIN_RANK.get(self.origin_role(origin), 1) >= self._proposal_rank(c, row):
                 self._write_state(c, "proposals", pid, "state", row["state"], state, by, origin)
                 c.execute("UPDATE proposals SET origin=? WHERE id=?", (origin, pid))
         return pid
