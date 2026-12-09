@@ -63,3 +63,28 @@ def test_back_to_mobile_results_restores_focus_and_the_search(server, browser):
         page.get_by_role("button", name="Back to results").click()
         sync_api.expect(result).to_be_focused()
         sync_api.expect(query).to_have_value("Invented tide")
+
+
+def test_history_link_restores_filters_in_another_tab(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async value => { window.historyLink = value; } },
+        });""")
+        page.goto(server + "/#history")
+        page.locator("#f-q").fill("Invented tide")
+        page.locator("#f-order").select_option("oldest")
+        page.locator("#f-pinned").check()
+        page.get_by_role("button", name="Copy search link").click()
+        sync_api.expect(page.get_by_text("Link copied.")).to_be_visible()
+        address = page.evaluate("window.historyLink")
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(address)
+        sync_api.expect(page.locator("#view-history")).to_be_visible()
+        sync_api.expect(page.locator("#f-q")).to_have_value("Invented tide")
+        sync_api.expect(page.locator("#f-order")).to_have_value("oldest")
+        sync_api.expect(page.locator("#f-pinned")).to_be_checked()
+        page.locator(".tab[data-view=inbox]").click()
+        page.reload()
+        sync_api.expect(page.locator("#view-inbox")).to_be_visible()
