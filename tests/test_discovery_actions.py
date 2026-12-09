@@ -293,3 +293,13 @@ def test_sending_a_discovery_for_reading_keeps_one_exact_library_reference(clien
     assert first["fetch_status"] == "pending" and again["existing"]
     assert calls == [("links", "save_link", {"url": web_url, "note": f"hoard://darwin/source/{source_id}"})] * 2
     assert services.store.source_references(source_id) == [{"address": address, "title": "Synthetic calendar"}]
+
+
+def test_markdown_brief_includes_reference_names_and_exact_family_locators(client):
+    store = client.app.state.services.store
+    source = store.upsert_source(title="Tidal calendar")
+    address = "hoard://fixture/document/93#section:Field%20notes"
+    store.source_references(source, address=address, title="Synthetic field notes")
+    payload = {"name": "darwin_discovery_brief", "arguments": {"source_id": source, "language": "es"}}
+    brief = client.post("/api/ui/call", json=payload).raise_for_status().json()["markdown"]
+    assert f"## Referencias de familia\n\n- Synthetic field notes · <{address}>" in brief

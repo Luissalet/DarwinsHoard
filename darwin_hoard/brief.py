@@ -45,6 +45,15 @@ def markdown(store: Store, source_id: int, language: str) -> dict:
     if origin := _origin(source):
         links.append(f"- {'Source' if english else 'Origen'} · <{origin}>")
     sections.append("\n".join(links))
+    references = (source.get("meta") or {}).get("family_references", [])
+    if references:
+        lines = ["## Family references" if english else "## Referencias de familia", ""]
+        for reference in references:
+            address = reference["address"]
+            name = " ".join(reference["title"].splitlines())
+            text = f"{name} · " if name and name != address else ""
+            lines.append(f"- {text}<{address}>")
+        sections.append("\n".join(lines))
     no_app = "No app" if english else "Sin app"
     if item["proposals"]:
         lines = ["## Proposals" if english else "## Propuestas", ""]
