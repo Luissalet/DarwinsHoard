@@ -175,3 +175,24 @@ def test_family_search_shortcut_opens_and_focuses_the_query(server, browser):
         page.goto(server + target)
         sync_api.expect(query).to_be_focused()
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_recent_discoveries_restore_the_legacy_entry_and_order_new_visits(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(server + "/")
+        page.evaluate("""localStorage.setItem('darwin.last-discovery',
+                        JSON.stringify({id: 2, title: 'Invented private tool'}))""")
+        page.reload()
+        panel = page.locator(".resume-discovery")
+        sync_api.expect(panel.get_by_role("link", name="Invented private tool")).to_be_visible()
+
+        page.goto(server + "/?open=1#history")
+        sync_api.expect(page.get_by_role("button", name="Copy address")).to_be_visible()
+        page.goto(server + "/?open=2#history")
+        sync_api.expect(page.get_by_role("button", name="Copy address")).to_be_visible()
+        page.goto(server + "/")
+        sync_api.expect(panel.get_by_role("link")).to_have_text(["Invented private tool", "Invented tide tool"])
+        panel.get_by_role("link", name="Invented tide tool").click()
+        sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
