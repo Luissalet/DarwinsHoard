@@ -141,6 +141,12 @@ class SkillImpactReadArgs(BaseModel):
     slug: str = Field(..., min_length=1, max_length=81)
 
 
+class EditSourceArgs(BaseModel):
+    source_id: int
+    title: Optional[str] = None
+    summary: Optional[str] = None
+
+
 class SourcePinArgs(BaseModel):
     source_id: int
     pinned: Optional[bool] = None
@@ -418,6 +424,13 @@ def _filters(s: Services, a: FiltersArgs) -> dict[str, Any]:
     return {"filters": views.saved_filters(s.store)}
 
 
+def _edit_source(s: Services, a: EditSourceArgs) -> dict:
+    item = s.store.edit_source(a.source_id, title=a.title, summary=a.summary)
+    if not item:
+        raise DarwinError("not_found", "No such discovery.")
+    return item
+
+
 def _source_pin(s: Services, a: SourcePinArgs) -> dict[str, Any]:
     pinned = s.store.source_pin(a.source_id, a.pinned)
     if pinned is None:
@@ -666,6 +679,8 @@ TOOLS: list[Tool] = [
          FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(a.query, a.sphere)),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
+    Tool("darwin_edit_source", _d("Read or edit a discovery's title and summary while keeping its identity."),
+         EditSourceArgs, ann(idempotent=True), _edit_source),
     Tool("darwin_pin_source", _d("Read a discovery's pin, or set it for the pinned history filter."),
          SourcePinArgs, ann(idempotent=True), _source_pin),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),

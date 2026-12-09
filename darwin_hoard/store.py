@@ -312,6 +312,21 @@ class Store:
     def source(self, source_id: int) -> Optional[dict[str, Any]]:
         return self.one("SELECT * FROM sources WHERE id=?", (source_id,))
 
+    def edit_source(self, source_id: int, *, title: str | None = None, summary: str | None = None) -> dict | None:
+        fields = {key: value.strip() for key, value in (("title", title), ("summary", summary)) if value is not None}
+        select = "SELECT id, title, summary FROM sources WHERE id=?"
+        if not fields:
+            return self.one(select, (source_id,))
+        with self.tx() as c:
+            current = c.execute(select, (source_id,)).fetchone()
+            if current is None:
+                return None
+            changed = {key: value for key, value in fields.items() if current[key] != value}
+            if changed:
+                columns = ", ".join(f"{key}=?" for key in changed)
+                c.execute(f"UPDATE sources SET {columns}, updated=? WHERE id=?", (*changed.values(), time.time(), source_id))
+            return {**dict(current), **changed}
+
     def source_pin(self, source_id: int, pinned: bool | None = None) -> bool | None:
         if pinned is None:
             row = self.one("SELECT json_extract(meta, '$.pinned') AS pinned FROM sources WHERE id=?", (source_id,))

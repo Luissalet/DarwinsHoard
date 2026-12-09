@@ -18,3 +18,22 @@
     min-block-size: 44px;
   }
 }
+
+.source-editor {
+  margin-block: 8px;
+}
+
+.source-editor > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.source-editor > form {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.source-editor button {
+  justify-self: start;
+}

@@ -1,3 +1,5 @@
+import { makeSourceEditor } from '/source-editor.js';
+
 const detail = document.getElementById('detail');
 
 function showDiscoveryActions() {
@@ -63,7 +65,7 @@ function showDiscoveryActions() {
   });
   actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
-  titleRow.after(actions);
+  titleRow.after(actions, makeSourceEditor(sourceId));
 }
 
 function makeBackButton(sourceId) {

@@ -158,3 +158,20 @@ def test_family_search_across_scopes_can_save_a_work_result(client, monkeypatch)
     args = {"name": "darwin_add", "arguments": {"text": hit["address"], "family_scope": hit["scope"]}}
     saved = client.post("/api/ui/call", json=args).raise_for_status().json()["sources"][0]["source"]
     assert saved["title"] == "Synthetic plan"
+
+
+def test_edit_discovery_preserves_key_proposal_and_capture(client):
+    services = client.app.state.services
+    source = services.store.upsert_source(title="Original calendar", summary="Synthetic summary", meta={"pinned": True})
+    key = services.store.source(source)["key"]
+    capture, _ = services.store.add_capture(
+        capture_key="original-fixture", channel="manual", text="Original text", source_id=source,
+    )
+    proposal = services.store.upsert_proposal(key="fixture-edit", source_id=source, target="fiction")
+    args = {"name": "darwin_edit_source", "arguments": {"source_id": source, "title": "Revised calendar", "summary": ""}}
+    result = client.post("/api/ui/call", json=args).raise_for_status().json()
+    assert result == {"id": source, "title": "Revised calendar", "summary": ""}
+    detail = client.get(f"/api/discoveries/{source}").raise_for_status().json()
+    assert detail["source"]["key"] == key and detail["source"]["meta"]["pinned"]
+    assert [row["id"] for row in detail["captures"]] == [capture]
+    assert [row["id"] for row in detail["proposals"]] == [proposal]
