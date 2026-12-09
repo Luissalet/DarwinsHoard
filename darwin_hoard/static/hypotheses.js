@@ -91,8 +91,37 @@ function card(item) {
     }
     view.append(verdicts);
   }
-  view.append(open, caseAction(item));
+  view.append(open, comparison(item.idea_id), caseAction(item));
   return view;
+}
+
+function comparison(ideaId) {
+  const panel = element('details');
+  const heading = element('summary', label('Otras hipótesis con las mismas citas', 'Other hypotheses with the same citations'));
+  const list = element('ul');
+  const status = statusLine();
+  panel.append(heading, list, status);
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    status.textContent = label('Buscando hipótesis…', 'Looking for hypotheses…');
+    try {
+      const { items } = await call('darwin_compare_hypotheses', { idea_id: ideaId });
+      list.replaceChildren(...items.map(item => {
+        const row = element('li');
+        const link = element('a', item.claim);
+        link.href = itemURL(item);
+        row.append(link);
+        const quotes = element('ul');
+        quotes.append(...item.shared.map(showQuote));
+        row.append(quotes);
+        return row;
+      }));
+      status.textContent = items.length ? '' : label('Ninguna otra hipótesis cita esa versión del pasaje.', 'No other hypothesis cites that version of the passage.');
+    } catch {
+      status.textContent = label('No se pudo comparar. Vuelve a abrir la sección.', 'Could not compare. Reopen this section.');
+    }
+  });
+  return panel;
 }
 
 function showItems(container, items) {

@@ -124,6 +124,31 @@ def listing(store: Store, source_id: int | None = None) -> dict:
     return {"items": [_item(row) for row in rows]}
 
 
+def comparison(store: Store, idea_id: int) -> dict:
+    item = get(store, idea_id)
+    rows = store.q(
+        """
+        WITH citation AS (
+          SELECT json_extract(value, '$.source.uri') AS uri,
+                 json_extract(value, '$.source.locator') AS locator,
+                 json_extract(value, '$.source.revision') AS revision
+          FROM json_each(?)
+        )
+        SELECT h.idea_id, h.revision, i.title AS claim, json_group_array(json(q.value)) AS shared
+        FROM hypotheses h JOIN ideas i ON i.id=h.idea_id JOIN json_each(h.data, '$.evidence') q
+        WHERE h.idea_id<>? AND EXISTS (
+          SELECT 1 FROM citation c WHERE c.uri=json_extract(q.value, '$.source.uri')
+          AND c.locator IS json_extract(q.value, '$.source.locator')
+          AND c.revision=json_extract(q.value, '$.source.revision')
+        )
+        GROUP BY h.idea_id ORDER BY h.idea_id
+        """,
+        (_json(item["evidence"]), idea_id),
+    )
+    return {"items": [{"idea_id": row["idea_id"], "ref": _ref(row["idea_id"], row["revision"]),
+                       "claim": row["claim"], "shared": json.loads(row["shared"])} for row in rows]}
+
+
 def _write(store: Store, connection, key: str, source_id: int | None, data: dict) -> tuple[int, str]:
     revision = _digest(data)
     idea_id = store.write_idea(connection, key=key, source_id=source_id, title=data["claim"], now=time())

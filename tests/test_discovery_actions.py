@@ -454,3 +454,23 @@ def test_resume_hypothesis_delivery_replays_the_saved_envelope_after_a_lost_repl
     assert done["result"] == target
     assert calls[0] == calls[2] and calls[1] == ("family_delivery_get", {"request_id": key})
     assert tool("darwin_resume_hypothesis_delivery", {"request_id": key}) == done and len(calls) == 3
+
+
+def test_compare_hypotheses_matches_the_locator_and_revision_of_shared_passages(client):
+    source = client.app.state.services.store.upsert_source(title="Fictional wind study")
+    ref = {"uri": "hoard://fixture/document/93", "locator": "page:8", "revision": "r3"}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    def create(claim, reference):
+        return tool("darwin_create_hypothesis", {"source_id": source, "claim": claim,
+                                                 "evidence": [{"source": reference, "excerpt": "A fictional reading."}]})
+
+    item = create("The tide caused the rise.", ref)
+    peer = create("The wind caused the rise.", ref)
+    create("The table from the earlier revision.", {**ref, "revision": "r2"})
+    create("The table on a different page.", {**ref, "locator": "page:9"})
+    compared = tool("darwin_compare_hypotheses", {"idea_id": item["idea_id"]})
+    assert compared["items"] == [{"idea_id": peer["idea_id"], "ref": peer["ref"], "claim": peer["claim"],
+                                  "shared": peer["evidence"]}]
