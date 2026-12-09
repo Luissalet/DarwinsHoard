@@ -63,3 +63,19 @@
   gap: 4px;
   min-inline-size: 0;
 }
+
+
+.family-preview {
+  margin-block-start: 8px;
+}
+
+.family-preview > summary {
+  cursor: pointer;
+  inline-size: fit-content;
+}
+
+.family-preview > p {
+  margin-block: 4px;
+  max-inline-size: 65ch;
+  overflow-wrap: anywhere;
+}

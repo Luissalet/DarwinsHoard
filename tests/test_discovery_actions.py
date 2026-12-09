@@ -216,3 +216,18 @@ def test_family_search_links_the_discovery_saved_from_another_locator(client, mo
     result = client.post("/api/ui/call", json=search).raise_for_status().json()["items"][0]
     assert result == {**original, "discovery_id": saved["id"]}
     assert result["address"] == f"{address}#page:8"
+
+
+def test_family_search_returns_only_available_excerpts_with_their_locators(client, monkeypatch):
+    address = "hoard://fixture/document/72"
+    monkeypatch.setattr(fam_know, "recall", lambda *args, **kwargs: {
+        "ok": True, "result": {"hits": [
+            {"uri": address, "locator": "page:8", "snippet": "  A synthetic\n reading.  "},
+            {"uri": "hoard://fixture/document/73", "snippet": " "},
+        ]},
+    })
+    payload = {"name": "darwin_search_family", "arguments": {"query": "synthetic field notes"}}
+    excerpt, title_only = client.post("/api/ui/call", json=payload).raise_for_status().json()["items"]
+    assert excerpt["snippet"] == "A synthetic reading."
+    assert excerpt["address"] == f"{address}#page:8"
+    assert "snippet" not in title_only

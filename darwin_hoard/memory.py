@@ -61,6 +61,9 @@ def search(store: Store, text: str, sphere: str = "") -> dict:
         locator = hit.get("locator") or parsed["locator"]
         address = f"{uri}#{quote(locator, safe=':')}" if isinstance(locator, str) and locator else uri
         item = {"title": hit.get("title") or uri, "address": address, "app": parsed["app"]}
+        snippet = hit.get("snippet")
+        if isinstance(snippet, str) and (excerpt := " ".join(snippet.split())):
+            item["snippet"] = excerpt
         if isinstance(hit.get("scope"), dict):
             item["scope"] = hit["scope"]
         if parsed["app"] != "darwin" and (local := store.source_by_key(family_key(uri))):

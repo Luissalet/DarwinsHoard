@@ -98,6 +98,17 @@ function createResult(item, status) {
     });
     row.append(save);
   }
+  if (item.snippet) {
+    const preview = document.createElement('details');
+    preview.className = 'family-preview';
+    const heading = document.createElement('summary');
+    heading.textContent = label('Vista previa', 'Preview');
+    heading.setAttribute('aria-label', label(`Vista previa de ${item.title}`, `Preview of ${item.title}`));
+    const excerpt = document.createElement('p');
+    excerpt.textContent = item.snippet;
+    preview.append(heading, excerpt);
+    row.append(preview);
+  }
   return row;
 }
 
