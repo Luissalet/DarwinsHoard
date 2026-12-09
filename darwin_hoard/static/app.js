@@ -328,7 +328,7 @@ async function openDetail(id, { preserveDrafts = false } = {}) {
         <dt>Primera vez</dt><dd>${whenFull(s.first_seen)}</dd><dt>Última vez</dt><dd>${whenFull(s.last_seen)}</dd>
         <dt>Clave</dt><dd class="mono">${esc(s.key)}</dd>${g.aliases.length ? `<dt>Alias</dt><dd class="mono">${g.aliases.map(esc).join(', ')}</dd>` : ''}
       </dl>
-      ${s.summary ? `<p class="t-sub" style="-webkit-line-clamp:unset">${esc(plain(s.summary))}</p>` : ''}
+      ${s.summary ? `<p class="t-sub" id="detail-summary" style="-webkit-line-clamp:unset">${esc(plain(s.summary))}</p>` : ''}
       ${g.fitness && g.fitness.score ? `<p class="meta">Puntuación ${g.fitness.score}/100: ${esc(g.fitness.reasons.join(' · '))}</p>` : ''}
       <div class="coverage"><button class="btn small" id="cov-btn" type="button" title="Compara sus palabras con el árbol de capacidades">¿Ya lo cubre alguna app?</button><div id="cov-out"></div></div>
       ${meta.triage ? `<p class="meta">Triaje automático: ${meta.triage.app ? `propuesto para ${esc(appName(meta.triage.app))}` : (meta.triage.useful === false ? 'parece ruido' : 'ninguna app encaja')} — ${esc(meta.triage.reason || '')}${meta.triage.already_covered ? ` <span class="chip st-parcial" title="${esc(meta.triage.already_covered.join(', '))}">quizá ya cubierto</span>` : ''}</p>` : ''}
@@ -354,7 +354,8 @@ async function openDetail(id, { preserveDrafts = false } = {}) {
       <h4>Apariciones (${g.captures.length})</h4>
       ${g.captures.map((c) => `<div class="item"><div class="head"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span><span class="meta">${whenFull(c.at)}${c.author ? ' · ' + esc(c.author) : ''}</span></div>
         <div class="body">${esc((c.text || '').slice(0, 600))}</div>${c.reply ? quoteBlock(c.reply) : ''}
-        <div class="prov">${c.provenance?.file ? `${esc(c.provenance.file)}:${c.provenance.line}` : ''}${c.provenance?.task ? `Ágora ${esc(c.provenance.space)} #${c.provenance.task}` : ''}${c.provenance?.file_sha256 ? ` · sha256 ${esc(c.provenance.file_sha256.slice(0, 12))}…` : ''}</div></div>`).join('')}`;
+        <div class="prov">${c.provenance?.file ? `${esc(c.provenance.file)}:${c.provenance.line}` : ''}${c.provenance?.task ? `Ágora ${esc(c.provenance.space)} #${c.provenance.task}` : ''}${c.provenance?.file_sha256 ? ` · sha256 ${esc(c.provenance.file_sha256.slice(0, 12))}…` : ''}</div></div>`).join('')}
+      <div class="related-wrap"><hoard-related uri="hoard://darwin/source/${id}" title="${esc(s.title || s.repo || '')}" text-from="#detail-summary" lang="es" limit="6"></hoard-related></div>`;
     el.querySelectorAll('[data-discuss]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.discuss, true)));
     el.querySelectorAll('[data-thread]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.thread, false)));
     el.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', async () => {

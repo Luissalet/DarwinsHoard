@@ -74,6 +74,8 @@ table.list { width: 100%; border-collapse: collapse; }
 .pager { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; color: var(--hoard-text-dim); }
 .detail h2 { margin: 0 0 4px; font-family: var(--hoard-font-serif); font-size: 20px; }
 .detail h4 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--hoard-text-muted); }
+/* «Relacionado en la familia» at the end of a discovery (the shared <hoard-related> element) */
+.detail .related-wrap { margin-top: 18px; }
 .kv { display: grid; grid-template-columns: 110px 1fr; gap: 3px 10px; font-size: 13px; } .kv dt { color: var(--hoard-text-dim); } .kv dd { margin: 0; word-break: break-word; }
 .item { border: 1px solid var(--hoard-border); border-radius: var(--hoard-radius); padding: 8px 10px; margin: 6px 0; background: var(--hoard-deep); }
 .item .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

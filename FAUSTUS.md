@@ -76,3 +76,7 @@ This app carries procedures from the skill library of the family's workspace for
 When opened beside a Faustus chat, this page registers `darwin_open`, `darwin_filter`, `darwin_view` through `window.HoardApp`. These tools resolve records by id or unique name, apply the app's filters and switch sections. Ambiguous names return candidates. The current section, selected discovery or capability, and history filters are reported. Discovery lookup uses the existing read API.
 
 `dock/changed` refreshes the mounted views without a page reload. Existing pending form fields are retained by the app's refresh handlers. The standalone interface continues to use its normal routes and controls. The Dock tools are exposed through the host's `app_view` and `app_act`; the existing backend tool catalogue is unchanged.
+
+## Related across the family
+
+`openDetail(id)` in `darwin_hoard/static/app.js` ends the detail with `<hoard-related uri="hoard://darwin/source/<id>" title="<title or repo>" text-from="#detail-summary" lang="es">` (the summary paragraph carries `id="detail-summary"`); `index.html` loads `/api/family/related.js` as a module. `darwin_hoard/main.py` calls `fam_related.install_fastapi(app, scope=RELATED_SCOPE, exclude_app=APP_ID)` before `install_spa`; `RELATED_SCOPE` is `{sphere: "personal"}` (the importer's rule), so the page's `scope` is ignored. Agents do not need it: it is a view for people; agents ask the central memory directly. Tests: `tests/test_family_related.py`.
