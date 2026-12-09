@@ -61,6 +61,12 @@ function showQuote(quote) {
   return row;
 }
 
+function attribution(ref) {
+  const origin = element('p', label('Aportada desde ', 'Received from '));
+  origin.append(familyLink(ref), element('span', label(' · Revisión ', ' · Revision ') + ref.revision));
+  return origin;
+}
+
 function card(item) {
   const view = element('article');
   view.className = 'item hypothesis-card';
@@ -71,11 +77,7 @@ function card(item) {
   const open = element('a', label('Abrir hipótesis', 'Open hypothesis'));
   open.href = itemURL(item);
   view.append(heading, truth);
-  if (item.origin) {
-    const origin = element('p', label('Aportada desde ', 'Received from '));
-    origin.append(familyLink(item.origin), element('span', label(' · Revisión ', ' · Revision ') + item.origin.revision));
-    view.append(origin);
-  }
+  if (item.origin) view.append(attribution(item.origin));
   if (item.derived_from) {
     const parent = element('p');
     const original = element('a', label('Hipótesis de partida', 'Starting hypothesis'));
@@ -97,19 +99,23 @@ function card(item) {
   return view;
 }
 
-function drawVerdicts(container, values) {
-  container.replaceChildren();
-  if (!values.length) return;
-  container.append(element('h4', label('Veredictos recibidos', 'Received verdicts')));
+function verdictLabel(value) {
   const labels = {
     support: label('Respaldada', 'Supported'),
     refute: label('Refutada', 'Refuted'),
     inconclusive: label('Sin concluir', 'Inconclusive'),
   };
+  return labels[value] || value;
+}
+
+function drawVerdicts(container, values) {
+  container.replaceChildren();
+  if (!values.length) return;
+  container.append(element('h4', label('Veredictos recibidos', 'Received verdicts')));
   for (const verdict of values) {
     const row = element('div');
     row.className = 'item';
-    row.append(element('p', labels[verdict.verdict] || verdict.verdict));
+    row.append(element('p', verdictLabel(verdict.verdict)));
     if (verdict.rationale) row.append(element('p', verdict.rationale));
     row.append(familyLink(verdict.origin, label('Abrir veredicto de origen', 'Open original verdict')));
     if (verdict.stale) row.append(element('p', label('El expediente cambió después de la evaluación.', 'The case changed after assessment.')));
@@ -172,6 +178,18 @@ function comparison(ideaId) {
         const link = element('a', item.claim);
         link.href = itemURL(item);
         row.append(link);
+        if (item.origin) row.append(attribution(item.origin));
+        if (item.verdicts.length) {
+          const reviews = element('details');
+          const outcomes = [...new Set(item.verdicts.map(review => verdictLabel(review.verdict)))];
+          const heading = element('summary', outcomes.join(' · '));
+          const verdicts = element('div');
+          drawVerdicts(verdicts, item.verdicts);
+          reviews.append(heading, verdicts);
+          row.append(reviews);
+        } else {
+          row.append(element('p', label('Sin veredicto recibido', 'No verdict received')));
+        }
         const quotes = element('ul');
         quotes.append(...item.shared.map(showQuote));
         row.append(quotes);

@@ -471,9 +471,18 @@ def test_compare_hypotheses_matches_the_locator_and_revision_of_shared_passages(
     peer = create("The wind caused the rise.", ref)
     create("The table from the earlier revision.", {**ref, "revision": "r2"})
     create("The table on a different page.", {**ref, "locator": "page:9"})
+    proof = {"source": {"uri": "hoard://coase/source/demo", "locator": "chars:12-19", "revision": "proof-r1"},
+             "excerpt": "A fictional proof."}
+    case_origin = {"uri": "hoard://coase/hypothesis/demo", "revision": "case-r2"}
+    verdict = {"hypothesis": peer["ref"], "verdict": "support", "proof": proof}
+    tool("hypothesis_verdict_from_case", {"v": 1, "request_id": "compare-fixture-verdict", "flow_id": "wind-study",
+         "origin": case_origin, "scope": {"sphere": "work"},
+         "project": {"uri": "hoard://atlas/project/demo", "revision": "p1"}, "payload": verdict})
+
     compared = tool("darwin_compare_hypotheses", {"idea_id": item["idea_id"]})
     assert compared["items"] == [{"idea_id": peer["idea_id"], "ref": peer["ref"], "claim": peer["claim"],
-                                  "shared": peer["evidence"]}]
+                                  "shared": peer["evidence"], "origin": None,
+                                  "verdicts": [{"origin": case_origin, **verdict}]}]
 
 
 def test_check_case_verdict_links_only_the_verified_source_revision_and_passage(client, monkeypatch):

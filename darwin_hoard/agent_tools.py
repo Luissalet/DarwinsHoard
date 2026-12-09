@@ -744,7 +744,7 @@ TOOLS: list[Tool] = [
          hypotheses.VariantArgs, ann(idempotent=True), lambda s, a: hypotheses.variant(s.store, a)),
     Tool("darwin_hypothesis_index", _d("List hypothesis titles and delivery or verdict states for quick navigation."),
          Empty, ann(read_only=True), lambda s, a: hypotheses.index(s.store)),
-    Tool("darwin_compare_hypotheses", _d("Find other hypotheses citing the same passages at the same revision."),
+    Tool("darwin_compare_hypotheses", _d("Compare hypotheses citing the same passage revisions, their attributions and verdicts."),
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.comparison(s.store, a.idea_id)),
     Tool("darwin_hypothesis", _d("Read a hypothesis by its native idea id, with its cited passages."),
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.get(s.store, a.idea_id)),

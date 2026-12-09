@@ -154,7 +154,9 @@ def comparison(store: Store, idea_id: int) -> dict:
                  json_extract(value, '$.source.revision') AS revision
           FROM json_each(?)
         )
-        SELECT h.idea_id, h.revision, i.title AS claim, json_group_array(json(q.value)) AS shared
+        SELECT h.idea_id, h.revision, i.title AS claim, json_group_array(json(q.value)) AS shared,
+          (SELECT json_group_array(json(v.data)) FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdicts,
+          json_extract(h.data, '$.origin') AS origin
         FROM hypotheses h JOIN ideas i ON i.id=h.idea_id JOIN json_each(h.data, '$.evidence') q
         WHERE h.idea_id<>? AND EXISTS (
           SELECT 1 FROM citation c WHERE c.uri=json_extract(q.value, '$.source.uri')
@@ -166,7 +168,9 @@ def comparison(store: Store, idea_id: int) -> dict:
         (_json(item["evidence"]), idea_id),
     )
     return {"items": [{"idea_id": row["idea_id"], "ref": _ref(row["idea_id"], row["revision"]),
-                       "claim": row["claim"], "shared": json.loads(row["shared"])} for row in rows]}
+                       "claim": row["claim"], "shared": json.loads(row["shared"]),
+                       "verdicts": json.loads(row["verdicts"]), "origin": json.loads(row["origin"]) if row["origin"] else None}
+                      for row in rows]}
 
 
 def _write(store: Store, connection, key: str, source_id: int | None, data: dict) -> tuple[int, str]:
