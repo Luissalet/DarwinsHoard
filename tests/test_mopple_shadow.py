@@ -100,6 +100,7 @@ def test_shadow_returns_exactly_the_local_answer_and_records_a_comparison(client
     assert row["overlap_at_k"] == 1.0 and row["missing_in_mopple"] == [] and row["missing_in_local"] == [] and row["error"] == ""
     assert row["unmapped_mopple_uris"] == [] and row["local_ms"] >= 0 and row["mopple_ms"] >= 0
     assert len(fake.calls) == 1 and fake.calls[0]["timeout_s"] > 0 and fake.calls[0]["query"] == "memory"
+    assert fake.calls[0]["match"] == "all" and fake.calls[0]["order"] == "recent" and "offset" not in fake.calls[0]
     summary = knowledge(client)
     assert summary["effective"] == "shadow" and summary["comparisons"] == 1 and summary["mean_overlap"] == 1.0
     assert summary["errors"] == 0 and summary["mopple_reachable"] is True
@@ -185,9 +186,32 @@ def test_the_log_holds_ids_and_numbers_never_text(client):
     assert svc_of(client).shadow.drain()
     raw = (svc_of(client).config.data_dir / LOG_NAME).read_text(encoding="utf-8")
     (row,) = log_rows(client)
-    assert set(row) == {"ts", "query_sha", "query_len", "filtered", "local_ids", "mopple_ids", "overlap_at_k", "k", "missing_in_mopple",
-                        "missing_in_local", "unmapped_mopple_uris", "local_ms", "mopple_ms", "error"}
+    assert set(row) == {"ts", "query_sha", "query_len", "filtered", "lane", "local_ids", "mopple_ids", "overlap_at_k", "local_recall", "k",
+                        "missing_in_mopple", "missing_in_local", "unmapped_mopple_uris", "local_ms", "mopple_ms", "error"}
+    assert row["lane"] == "text"
     assert "acme" not in raw and "github" not in raw and "memory" not in raw
+
+
+@pytest.mark.parametrize("extra,lane", [({}, "text"), ({"state": "nuevo"}, "filtered"), ({"order": "fitness"}, "ordered"),
+                                        ({"query": "https://github.com/acme/memory"}, "lookup")])
+def test_each_row_names_its_lane(client, extra, lane):
+    use(client, FakeMopple())
+    find(client, **extra)
+    assert svc_of(client).shadow.drain()
+    assert log_rows(client)[-1]["lane"] == lane
+
+
+def test_local_recall_is_the_share_of_the_local_page_found(client):
+    ids = local_ids(find(client))
+    assert len(ids) == 2
+    use(client, FakeMopple(hits=[{"uri": expected_uri(ids[0].split(":")[1]), "kind": "source"}]))
+    find(client)
+    assert svc_of(client).shadow.drain()
+    use(client, FakeMopple(envelope={"ok": False, "kind": "timeout"}))
+    find(client)
+    assert svc_of(client).shadow.drain()
+    found, failed = log_rows(client)
+    assert found["local_recall"] == 0.5 and failed["local_recall"] is None and failed["error"] == "timeout"
 
 
 def test_the_log_is_capped(tmp_path):

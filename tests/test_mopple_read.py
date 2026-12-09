@@ -106,7 +106,7 @@ def test_strict_gives_the_local_answer_whatever_mopples_order(client):
     fake = FakeMopple([source_uri(i) for i in ids_of(local)][::-1])
     use(client, fake)
     assert find(client) == local                                                    # same rows, local order, same total and paging
-    assert fake.calls == [{"query": "memory", "limit": 100, "timeout_s": fake.calls[0]["timeout_s"], "offset": 0, "match": "all", "order": "recent"}]
+    assert fake.calls == [{"query": "memory", "limit": 500, "timeout_s": fake.calls[0]["timeout_s"], "offset": 0, "match": "all", "order": "recent"}]
     k = knowledge(client)
     assert k["effective"] == "mopple" and k["match"] == "strict" and k["served_by_mopple"] == 1 and k["fallbacks"] == 0
     assert k["last_mopple_calls"] == 1 and k["routed_local"] == 0
@@ -296,7 +296,7 @@ def test_local_and_shadow_never_use_the_reader(client):
     assert svc_of(client).shadow.drain()
     k = knowledge(client)
     assert k["served_by_mopple"] == k["fallbacks"] == k["local_only"] == 0
-    assert len(fake.calls) == 1 and "match" not in fake.calls[0]                    # the one shadow comparison, classic recall
+    assert len(fake.calls) == 1 and "offset" not in fake.calls[0]                   # the one shadow comparison (first page, no paging)
 
 
 def test_shadow_maps_captures_to_sources(client):
@@ -309,13 +309,21 @@ def test_shadow_maps_captures_to_sources(client):
     assert knowledge(client)["mean_local_recall"] == 0.5                             # one of the two local hits
 
 
-def test_default_recall_sends_the_paged_options(monkeypatch):
+def test_default_recall_sends_the_paged_options_through_the_public_client(monkeypatch):
     from darwin_hoard import mopple_shadow
     from darwin_hoard.hoard_link import fam_know
     sent = []
-    monkeypatch.setattr(fam_know, "_read", lambda op, args, timeout_s: sent.append((op, args)) or {"ok": True, "result": {"hits": []}}, raising=False)
+    monkeypatch.setattr(fam_know, "_read", lambda *a, **k: (_ for _ in ()).throw(AssertionError("private reader used")))
+    monkeypatch.setattr(fam_know, "recall", lambda *a, **k: (sent.append((a, k)), {"ok": True, "result": {"hits": []}})[1])
     mopple_shadow._default_recall("memory", 100, 1.0, match="all", order="recent", offset=200)
     mopple_shadow._default_recall("memory", 50, 1.0)
-    assert sent[0][1] == {"query": "memory", "scope": {"sphere": "personal"}, "kinds": ["source", "capture"], "limit": 100, "source_app": "darwin",
-                          "match": "all", "order": "recent", "offset": 200}
-    assert not {"match", "order", "offset"} & set(sent[1][1])
+    mopple_shadow._default_recall("memory", 50, 1.0, match="all", order="recent", order_by="meta.last_seen")
+    assert sent[0] == (("memory", {"sphere": "personal"}, ["source", "capture"]),
+                       {"limit": 100, "source_app": "darwin", "match": "all", "order": "recent", "offset": 200, "options": None, "timeout_s": 1.0})
+    assert sent[1][1] == {"limit": 50, "source_app": "darwin", "options": None, "timeout_s": 1.0}
+    assert sent[2][1]["options"] == {"order_by": "meta.last_seen"}
+
+
+def test_strict_reads_pages_of_500_one_call_for_most_searches():
+    from darwin_hoard import mopple_read
+    assert mopple_read.PAGE == 500 and mopple_read.MAX_ITEMS == 1000

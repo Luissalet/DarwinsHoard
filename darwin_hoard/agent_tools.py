@@ -359,8 +359,9 @@ def _shadow_find(s: Services, args: dict[str, Any], result: dict[str, Any], loca
     if not text or args.get("offset"):          # only text searches from the first page are comparable
         return
     others = ("state", "target", "channel", "kind", "pinned", "commented", "radar_from", "radar_to")
+    filtered = any(args.get(k) not in (None, "") for k in others)
     s.shadow.submit(text, [mopple_shadow.hit_id(i["id"]) for i in result["items"]], local_ms,
-                    filtered=any(args.get(k) not in (None, "") for k in others), limit=int(args.get("limit") or 50))
+                    filtered=filtered, limit=int(args.get("limit") or 50), lane=mopple_shadow.lane_of(args, filtered))
 
 
 def _coverage(s: Services, a: CoverageArgs) -> dict[str, Any]:

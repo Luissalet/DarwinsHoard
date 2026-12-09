@@ -5,7 +5,14 @@ is asked to Mopple in a background worker, only to compare) or ``mopple`` (Moppl
 ``darwin_find`` returns sources, so a hit is identified as ``"sources:<id>"`` and compared with Mopple's items of origin app ``darwin``:
 a ``source`` item maps by its id; a ``capture`` item (the local search also matches capture text, which Mopple keeps on the capture,
 not on the source) maps to the sources it belongs to through the local database.
-The comparison log holds ids, counts and timings only, never text."""
+The comparison log holds ids, counts and timings only, never text.
+
+The comparison asks the paged recall the way the ``mopple`` read does (``match: all``, ``order: recent``, newest recorded
+first), the first ``k`` hits: measured 2026-12-09 on 24 queries it is three times cheaper than the classic recall (p50 48 ms
+against 135 ms) and its top ``k`` is comparable with the local page (mean overlap 0.83 against 0.07, local recall 0.83 against
+0.84). ``order_by: meta.last_seen`` (the local order) was measured too and did worse (0.81): only sources carry ``last_seen``,
+so the captures fall to the end. Each row names its ``lane`` (``text``, ``filtered``, ``lookup``, ``ordered``; see
+``lane_of``) and its ``local_recall`` (share of the local page the central answer also lists)."""
 
 from __future__ import annotations
 
@@ -34,6 +41,9 @@ QUEUE_SIZE = 16
 TIMEOUT_S = 5.0
 MAX_LINES = 2000
 FETCH_MAX = 50                              # most hits asked of Mopple per comparison
+SCOPE = {"sphere": "personal"}
+COMPARE = {"match": "all", "order": "recent"}   # the paged recall the shadow asks (see the module note)
+LANES = ("text", "filtered", "lookup", "ordered")
 
 def query_digest(query: str) -> str:
     """A short stable mark of a query: the log never keeps what was asked."""
@@ -116,18 +126,27 @@ def effective(backend: str) -> str:
 PAGED_OPTIONS = ("match", "order", "offset")   # Mopple's paged recall (match any|all|text, order relevance|recent, offset >= 0)
 
 
+def lane_of(args: dict[str, Any], filtered: bool) -> str:
+    """The kind of ``darwin_find`` search a comparison is: ``lookup`` (an exact ``#radar``, repository or URL lookup, which
+    the ``mopple`` read leaves local), ``filtered`` (a filter besides the text), ``ordered`` (an order other than ``recent``)
+    or ``text``."""
+    from . import query as local_query
+    if local_query.exact_lookup(str(args.get("query") or "").strip()):
+        return "lookup"
+    if filtered:
+        return "filtered"
+    return "ordered" if (args.get("order") or "recent") != "recent" else "text"
+
+
 def _default_recall(query: str, limit: int, timeout_s: float, **options: Any) -> dict:
-    """Mopple's recall of Darwin's sources and captures. ``options`` (``match``, ``order``, ``offset``) ask for the paged
-    answer, which adds ``total`` and ``has_more``; without them the answer is the classic one."""
+    """Mopple's recall of Darwin's sources and captures through the shared client. ``match``, ``order`` and ``offset`` ask
+    for the paged answer (adds ``total`` and ``has_more``); any other option (``order_by``, ...) goes through ``options``.
+    Without them the answer is the classic one."""
     from .hoard_link import fam_know
-    scope = {"sphere": "personal"}
-    paged = {k: options[k] for k in PAGED_OPTIONS if options.get(k) is not None}
-    read = getattr(fam_know, "_read", None)
-    if read is not None:            # same client and transport as recall(), plus the tool's origin-app filter (recall() does not expose it)
-        return read("recall", {"query": query, "scope": scope, "kinds": list(KINDS), "limit": limit, "source_app": "darwin", **paged}, timeout_s)
-    if paged:                       # recall() cannot send them: the caller falls back to the local answer
-        return {"ok": False, "kind": "unsupported", "error": "paged recall needs the family client's read call", "via": "mopple"}
-    return fam_know.recall(query, scope=scope, kinds=list(KINDS), limit=min(100, limit * 3), timeout_s=timeout_s)
+    named = {k: options.pop(k) for k in PAGED_OPTIONS if k in options}
+    extra = {k: v for k, v in options.items() if v is not None}
+    return fam_know.recall(query, dict(SCOPE), list(KINDS), limit=limit, source_app="darwin", **named,
+                           options=extra or None, timeout_s=timeout_s)
 
 
 def _hits(envelope: Any) -> list[dict]:
@@ -151,9 +170,10 @@ class Shadow:
                        "recall_sum": 0.0, "recall_n": 0}
 
     # ------------------------------------------------------------------ request side (never blocks, never raises)
-    def submit(self, query: str, local_ids: list[str], local_ms: float, filtered: bool = False, limit: int = 10) -> bool:
+    def submit(self, query: str, local_ids: list[str], local_ms: float, filtered: bool = False, limit: int = 10, lane: str = "") -> bool:
         try:
-            job = {"query": query, "local": list(local_ids), "local_ms": round(local_ms, 1), "filtered": bool(filtered), "k": max(1, int(limit)), "ts": self._clock()}
+            job = {"query": query, "local": list(local_ids), "local_ms": round(local_ms, 1), "filtered": bool(filtered), "k": max(1, int(limit)), "ts": self._clock(),
+                   "lane": lane if lane in LANES else ("filtered" if filtered else "text")}
             self._queue.put_nowait(job)
         except queue.Full:
             with self._lock:
@@ -209,7 +229,7 @@ class Shadow:
         mopple: list[str] = []
         unmapped: list[str] = []
         try:
-            envelope = self._recall(job["query"], min(FETCH_MAX, k), self._timeout_s)
+            envelope = self._recall(job["query"], min(FETCH_MAX, k), self._timeout_s, **COMPARE)
         except Exception as exc:  # noqa: BLE001
             envelope = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         mopple_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -220,12 +240,14 @@ class Shadow:
         else:
             found, unmapped = resolve([hit.get("uri") for hit in _hits(envelope)], self._captures)
             mopple = [hit_id(i) for i in found][:k]
-        overlap = None
+        overlap = local_recall = None
         if not error:
             union = max(len(local), len(mopple))
             overlap = 1.0 if union == 0 else round(len(set(local) & set(mopple)) / union, 4)
-        row = {"ts": round(job["ts"], 3), "query_sha": query_digest(job["query"]), "query_len": len(job["query"]), "filtered": job["filtered"], "local_ids": local, "mopple_ids": mopple,
-               "overlap_at_k": overlap, "k": k, "missing_in_mopple": [i for i in local if i not in mopple] if not error else [],
+            if local:
+                local_recall = round(len(set(local) & set(mopple)) / len(local), 4)
+        row = {"ts": round(job["ts"], 3), "query_sha": query_digest(job["query"]), "query_len": len(job["query"]), "filtered": job["filtered"],
+               "lane": job.get("lane") or "text", "local_ids": local, "mopple_ids": mopple, "overlap_at_k": overlap, "local_recall": local_recall, "k": k, "missing_in_mopple": [i for i in local if i not in mopple] if not error else [],
                "missing_in_local": [i for i in mopple if i not in local], "unmapped_mopple_uris": unmapped,
                "local_ms": job["local_ms"], "mopple_ms": mopple_ms, "error": error}
         self._append(row)

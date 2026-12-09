@@ -30,7 +30,11 @@ In both modes the local answer is served instead, and counted as a fallback, whe
 ``timeout_s`` (all the calls of one search together) or finds nothing where the local search finds something. Exact lookups
 (``#<radar>``, a repository, a URL), searches without text and any order other than the default (``recent``) stay local and
 are counted as ``local_only``. The local search runs only when it is needed (a local answer, a fallback, an empty answer to
-check). Nothing here writes."""
+check). Nothing here writes.
+
+Mopple's ``limit: 0`` (the count alone) is not used to plan the pages: measured 2026-12-09 it costs about as much as a page
+of 500 (p50 47 against 54 ms) and the largest list of 24 queries was 381 hits, so a first page of 500 is the count and
+usually the whole answer in one call."""
 
 from __future__ import annotations
 
@@ -50,8 +54,8 @@ SETTING = "knowledge.match"
 MATCHES = ("strict", "semantic")
 TIMEOUT_S = 2.0                 # longer than this (all the calls of one search) and the local answer is served
 WINDOW = 100                    # semantic: hits asked of Mopple per search (its maximum); a fixed window keeps the order stable across pages
-PAGE = 100                      # strict: hits per Mopple call (its maximum)
-MAX_ITEMS = 1000                # strict: longest hit list read (10 calls); a longer one is answered locally
+PAGE = 500                      # strict: hits per Mopple call (the paged recall's maximum; 100 before: p95 131 -> 92 ms, 1.12 -> 1 call)
+MAX_ITEMS = 1000                # strict: longest hit list read (2 calls); a longer one is answered locally
 FRESH_S = 48 * 3600             # strict: rows changed this recently are searched locally too (Mopple imports Darwin every 24 h)
 VOCAB_TTL_S = 600               # strict: the word list is rebuilt when the data changes or after this long
 WORKERS = 4
