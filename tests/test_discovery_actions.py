@@ -662,3 +662,33 @@ def test_send_alternative_reuses_the_confirmed_case_and_its_project_context(clie
     assert envelopes[1]["payload"] == {"case": case, "claim": second["claim"], "evidence": evidence}
     assert tool("darwin_send_hypothesis_to_saved_case", args) == alternative
     assert len(envelopes) == 2
+
+
+def test_link_received_hypothesis_to_a_discovery_preserves_its_address_evidence_and_verdict(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    source_id = client.app.state.services.store.upsert_source(title="Fictional estuary investigation")
+    evidence = [{"source": {"uri": "hoard://fixture/document/estuary", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}]
+    handoff = {
+        "v": 1, "request_id": "estuary-received", "flow_id": "estuary-study",
+        "origin": {"uri": "hoard://fixture/note/estuary", "revision": "d2"},
+        "scope": {"sphere": "work"},
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "payload": {"claim": "The water level increased.", "evidence": evidence},
+    }
+    receipt = tool("discovery_from_evidence", handoff)
+    ref = receipt["result"]
+    idea_id = int(ref["uri"].rsplit("/", 1)[1])
+    tool("hypothesis_verdict_from_case", {**handoff, "request_id": "estuary-verdict",
+         "payload": {"hypothesis": ref, "verdict": "support", "proof": evidence[0]}})
+    before = tool("darwin_hypothesis", {"idea_id": idea_id})
+    args = {"idea_id": idea_id, "source_id": source_id}
+    linked = tool("darwin_link_hypothesis", args)
+    assert linked == {**before, "source_id": source_id}
+    assert tool("darwin_link_hypothesis", args) == linked
+    assert tool("darwin_hypotheses", {"source_id": source_id})["items"] == [linked]
+    assert tool("discovery_from_evidence", handoff) == receipt
+    assert tool("darwin_link_hypothesis", {**args, "source_id": None}) == before
+    assert tool("darwin_hypotheses", {"source_id": source_id})["items"] == []

@@ -427,6 +427,81 @@ function hypothesisStates(item) {
   return values.length ? values : ['unsent'];
 }
 
+function discoveryAssociation(item) {
+  const section = element('section');
+  const current = element('div');
+  current.className = 'inline-form';
+  const unlink = button(label('Desvincular hallazgo', 'Unlink discovery'));
+  unlink.addEventListener('click', () => saveLink(null, unlink));
+  const panel = element('details');
+  const heading = element('summary', label('Vincular a un hallazgo', 'Link to a discovery'));
+  const search = element('form');
+  search.className = 'inline-form';
+  const query = field(search, label('Buscar hallazgo', 'Search discoveries'));
+  query.type = 'search';
+  query.required = false;
+  const find = button(label('Buscar', 'Search'), 'submit');
+  search.append(find);
+  const results = element('ul');
+  const feedback = statusLine();
+  const status = statusLine();
+  panel.append(heading, search, feedback, results);
+  section.append(current, panel, status);
+  showLink(item.source_id);
+
+  function showLink(sourceId) {
+    current.replaceChildren();
+    if (sourceId) {
+      const open = element('a', label('Abrir hallazgo vinculado', 'Open linked discovery'));
+      open.href = '/?open=' + sourceId + '#history';
+      current.append(open, unlink);
+    }
+  }
+
+  panel.addEventListener('toggle', () => { if (panel.open) query.focus(); });
+  search.addEventListener('submit', async event => {
+    event.preventDefault();
+    find.disabled = true;
+    results.replaceChildren();
+    feedback.textContent = label('Buscando hallazgos…', 'Looking for discoveries…');
+    try {
+      const { items } = await call('darwin_find', { query: query.value.trim(), limit: 12 });
+      for (const result of items) {
+        const row = element('li');
+        const choose = button(label('Vincular', 'Link'));
+        choose.setAttribute('aria-label', label('Vincular ' + result.title, 'Link ' + result.title));
+        choose.addEventListener('click', () => saveLink(result.id, choose));
+        row.append(element('span', result.title), ' ', choose);
+        results.append(row);
+      }
+      feedback.textContent = items.length ? '' : label('No se encontraron hallazgos.', 'No discoveries found.');
+    } catch {
+      feedback.textContent = label('No se pudo buscar. Puedes reintentar.', 'Could not search. You can retry.');
+    } finally {
+      find.disabled = false;
+    }
+  });
+
+  async function saveLink(sourceId, control) {
+    control.disabled = true;
+    status.textContent = label('Guardando vínculo…', 'Saving link…');
+    try {
+      const updated = await call('darwin_link_hypothesis', { idea_id: item.idea_id, source_id: sourceId });
+      showLink(updated.source_id);
+      panel.open = false;
+      status.textContent = sourceId
+        ? label('Hipótesis vinculada al hallazgo.', 'Hypothesis linked to the discovery.')
+        : label('Vínculo retirado.', 'Link removed.');
+      (current.querySelector('a') || heading).focus();
+    } catch {
+      status.textContent = label('No se pudo guardar el vínculo. Puedes reintentar.', 'Could not save the link. You can retry.');
+    } finally {
+      control.disabled = false;
+    }
+  }
+  return section;
+}
+
 export function mountHypothesisArrival() {
   if (!EMBED) mountHypothesisIndex();
   const match = /^idea:([1-9][0-9]*)$/.exec(PAGE.get('item') || '');
@@ -438,6 +513,7 @@ export function mountHypothesisArrival() {
       const back = element('a', label('Volver a hipótesis de trabajo', 'Back to working hypotheses'));
       back.href = '/?hypotheses=1#overview';
       view.prepend(back);
+      view.append(discoveryAssociation(item));
     }
     document.getElementById('filters').before(view);
   }).catch(error => {

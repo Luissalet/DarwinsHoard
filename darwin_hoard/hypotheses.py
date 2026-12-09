@@ -88,6 +88,10 @@ class VariantArgs(IdeaArgs):
     claim: Text
 
 
+class DiscoveryLinkArgs(IdeaArgs):
+    source_id: int | None
+
+
 class SavedCaseArgs(IdeaArgs):
     request_id: Text
 
@@ -211,6 +215,19 @@ def variant(store: Store, args: VariantArgs) -> dict:
     with store.tx() as connection:
         idea_id, _ = _write(store, connection, key, parent["source_id"], data)
     return get(store, idea_id)
+
+
+def link_discovery(store: Store, args: DiscoveryLinkArgs) -> dict:
+    with store.tx() as connection:
+        if not connection.execute("SELECT idea_id FROM hypotheses WHERE idea_id=?", (args.idea_id,)).fetchone():
+            raise DarwinError("not_found", "No such hypothesis.", status=404)
+        if args.source_id is not None and not connection.execute(
+            "SELECT id FROM sources WHERE id=?", (args.source_id,),
+        ).fetchone():
+            raise DarwinError("not_found", "No such discovery.", status=404)
+        connection.execute("UPDATE ideas SET source_id=?, updated=? WHERE id=? AND source_id IS NOT ?",
+                           (args.source_id, time(), args.idea_id, args.source_id))
+    return get(store, args.idea_id)
 
 
 def _failed(request_id: str, code: str, *, retryable: bool = False) -> dict:
