@@ -191,8 +191,8 @@ class Store:
 
     def upsert_source(self, *, url: str = "", repo: str = "", title: str = "", kind: str = "", summary: str = "",
                       license: str = "", stars: str = "", legacy_radar_no: Optional[int] = None, github_id: Optional[int] = None,
-                      seen_at: Optional[float] = None, meta: Optional[dict] = None, key: str = "") -> int:
-        """Create or enrich a source. Existing non-empty fields are kept; empty ones are filled. Returns its id."""
+                      seen_at: Optional[float] = None, meta: Optional[dict] = None, key: str = "", fallback_title: str = "") -> int:
+        """Create or enrich a source, filling blanks and replacing a temporary title with a known one."""
         repo = repo or (repo_of(url) or "")
         key = key or source_key(url=url, repo=repo, title=title)
         alias_id = self._alias(key)
@@ -215,6 +215,8 @@ class Store:
             fields = {"url": url, "repo": repo, "github_id": github_id, "title": title, "summary": summary, "license": license,
                       "stars": stars, "legacy_radar_no": legacy_radar_no}
             updates = {k: v for k, v in fields.items() if v not in (None, "") and row[k] in (None, "")}
+            if title and fallback_title and row["title"] == fallback_title:
+                updates["title"] = title
             if row["key"] != key:
                 c.execute("INSERT OR IGNORE INTO source_aliases(alias, source_id) VALUES (?,?)", (key, sid))
             first = min(row["first_seen"] or seen, seen)

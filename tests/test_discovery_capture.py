@@ -20,3 +20,28 @@ def test_add_note_creates_a_proposal_without_resetting_it(client):
     assert repeated["sources"][0]["existing"]
     proposals = repeated["sources"][0]["proposals"]
     assert [(row["id"], row["state"]) for row in proposals] == [(proposal["id"], "aceptada")]
+
+
+def test_add_family_address_keeps_the_locator_and_fills_an_unavailable_title(client, monkeypatch):
+    uri = "hoard://fixture/document/7"
+    calls = []
+
+    def fixture_get(uris, **kwargs):
+        calls.append(uris)
+        if len(calls) == 1:
+            return {"ok": False, "kind": "timeout"}
+        return {"ok": True, "result": {"items": [{"uri": uri, "title": "Synthetic document"}]}}
+
+    monkeypatch.setattr(fam_know, "get", fixture_get)
+    address = f"{uri}#page:3"
+    first = call(client, "darwin_add", text=address, note="Invented context")["sources"][0]["source"]
+    assert first["title"] == uri
+    assert first["summary"] == f"Invented context\n\n{address}"
+    assert first["meta"]["family_uri"] == uri
+
+    repeated = call(client, "darwin_add", text=f"{uri}#page:4")["sources"][0]
+    assert repeated["existing"]
+    assert repeated["source"]["id"] == first["id"]
+    assert repeated["source"]["title"] == "Synthetic document"
+    assert repeated["source"]["summary"] == first["summary"]
+    assert calls == [[uri], [uri]]

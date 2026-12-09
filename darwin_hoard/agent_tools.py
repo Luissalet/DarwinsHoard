@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from . import backing, coverage, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, repo_of, source_key
 from .errors import DarwinError
+from .hoard_link import fam_know, fam_open
 from .hoard_link.agentkit import Empty, Tool, ann
 from .hoard_link.agentkit import call_tool as _call_tool
 from .hoard_link.agentkit import tool_catalog as _catalog
@@ -136,7 +137,7 @@ class SkillImpactReadArgs(BaseModel):
 
 
 class AddArgs(BaseModel):
-    text: str = Field(..., min_length=1, max_length=8000, description="URL, owner/repo or free text (a message, an OCR'd screenshot).")
+    text: str = Field(..., min_length=1, max_length=8000, description="Web URL, hoard:// address, owner/repo or free text (a message, an OCR'd screenshot).")
     note: str = Field("", max_length=2000, description="Why it matters / what to look at.")
     target: str = Field("", max_length=60, description="App it is proposed for, if known.")
     channel: Literal["agent", "manual", "links", "talos", "whatsapp"] = "agent"
@@ -401,10 +402,45 @@ def _source(s: Services, a: SourceArgs) -> dict[str, Any]:
     return g
 
 
+def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
+    addresses: dict[str, str] = {}
+    text_parts = []
+    end = 0
+    for match in fam_open.find_uris(text):
+        text_parts.append(text[end:match["start"]])
+        end = match["end"]
+        addresses.setdefault(match["uri"], text[match["start"]:end])
+    refs = extract_refs(" ".join([*text_parts, text[end:]]))
+    if not addresses:
+        return refs
+
+    pending = []
+    for uri in addresses:
+        existing = s.store.source_by_key(f"family:{uri}")
+        if not existing or existing["title"] == uri:
+            pending.append(uri)
+    titles = {}
+    deadline = time.monotonic() + 2.0
+    for offset in range(0, len(pending), fam_know.GET_MAX):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        batch = pending[offset:offset + fam_know.GET_MAX]
+        result = fam_know.get(batch, timeout_s=remaining)
+        if not result.get("ok"):
+            break
+        for item in (result.get("result") or {}).get("items", ()):
+            if item.get("title"):
+                titles[item["uri"]] = item["title"]
+    refs.extend({"key": f"family:{uri}", "url": "", "raw": titles.get(uri, uri), "kind": "family",
+                 "uri": uri, "address": address} for uri, address in addresses.items())
+    return refs
+
+
 def _add(s: Services, a: AddArgs) -> dict[str, Any]:
     """One capture and a discovery for each reference, or one discovery for a standalone note."""
-    refs = extract_refs(a.text)
     text = a.text.strip()
+    refs = _add_refs(s, text)
     if not refs and (repo_of(text) or text.startswith("http")):
         refs = [{"key": source_key(url=text if text.startswith("http") else "", repo=repo_of(text) or ""), "url": canonical_url(text) if text.startswith("http") else f"https://github.com/{repo_of(text)}", "kind": "url"}]
     if not refs:
@@ -421,8 +457,12 @@ def _add(s: Services, a: AddArgs) -> dict[str, Any]:
     for ref in refs:
         existed = s.store.source_by_key(ref["key"])
         candidate = ref["kind"] == "candidate"
-        sid = s.store.upsert_source(key=ref["key"], url=ref["url"], title=ref.get("raw", ""), summary=a.note,
-                                    meta={"candidate": True} if candidate else None)
+        uri = ref.get("uri", "")
+        address = ref.get("address", "")
+        meta = {"family_uri": uri} if uri else {"candidate": True} if candidate else None
+        summary = "\n\n".join(filter(None, (a.note, address)))
+        sid = s.store.upsert_source(key=ref["key"], url=ref["url"], title=ref.get("raw", ""), summary=summary,
+                                    meta=meta, fallback_title=uri)
         s.store.link_capture(cid, sid)
         if a.target:
             src = s.store.source(sid)
@@ -570,7 +610,7 @@ TOOLS: list[Tool] = [
                            "historial, buscar repo, radar, qué hay de"), FindArgs, ann(read_only=True), _find),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
-    Tool("darwin_add", _d("Add a discovery (URL, owner/repo or text) or get the existing one with its states, so nobody analyses it twice.",
+    Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
     Tool("darwin_propose", _d("Record (or update) a proposal: this discovery for this app, with reason and Ágora task."),
          ProposeArgs, ann(idempotent=True), _propose),
