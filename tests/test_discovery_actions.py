@@ -623,3 +623,40 @@ def test_project_choices_use_the_atlas_handoff_revision_and_sphere(client, monke
         {"name": "Fictional wind study", "sphere": "work", "project_id": "test-wind-study",
          "ref": {"uri": "hoard://atlas/project/test-wind-study", "revision": "17.25"}},
     ]
+
+
+def test_send_alternative_reuses_the_confirmed_case_and_its_project_context(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    envelopes = []
+
+    def coase(app, operation, arguments, **options):
+        assert (app, operation) == ("coase", "case_attach_hypothesis")
+        envelopes.append(arguments)
+        return {"ok": True, "result": {"status": "done", "request_id": arguments["request_id"],
+                                       "result": {"uri": f"hoard://coase/hypothesis/test-{len(envelopes)}",
+                                                  "revision": "case-hypothesis-r1"}}}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    monkeypatch.setattr(family, "call", coase)
+    source = client.app.state.services.store.upsert_source(title="Fictional wind study")
+    evidence = [{"source": {"uri": "hoard://fixture/document/demo", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}]
+    first = tool("darwin_create_hypothesis", {"source_id": source, "claim": "The wind changed.", "evidence": evidence})
+    second = tool("darwin_fork_hypothesis", {"idea_id": first["idea_id"], "claim": "The weather station moved."})
+    case = {"uri": "hoard://coase/case/test", "revision": "case-r2"}
+    scope = {"sphere": "work", "project": "test"}
+    project = {"uri": "hoard://atlas/project/test", "revision": "project-r3"}
+    delivery = tool("darwin_send_hypothesis", {"idea_id": first["idea_id"], "case": case,
+                                               "scope": scope, "project": project})
+    args = {"idea_id": second["idea_id"], "request_id": delivery["request_id"]}
+    alternative = tool("darwin_send_hypothesis_to_saved_case", args)
+    assert delivery["result"] != alternative["result"]
+    assert delivery["request_id"] != alternative["request_id"]
+    assert envelopes[1]["origin"] == second["ref"]
+    assert envelopes[1]["scope"] == scope and envelopes[1]["project"] == project
+    assert envelopes[1]["payload"] == {"case": case, "claim": second["claim"], "evidence": evidence}
+    assert tool("darwin_send_hypothesis_to_saved_case", args) == alternative
+    assert len(envelopes) == 2

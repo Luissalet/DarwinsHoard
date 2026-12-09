@@ -736,6 +736,8 @@ TOOLS: list[Tool] = [
          hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.case_review(s.store, a.request_id), timeout_s=22),
     Tool("darwin_resume_hypothesis_delivery", _d("Refresh a saved hypothesis delivery or resume it with its original request."),
          hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.resume(s.store, a.request_id), timeout_s=35),
+    Tool("darwin_send_hypothesis_to_saved_case", _d("Send a hypothesis using the case, project and scope of a confirmed delivery."),
+         hypotheses.SavedCaseArgs, ann(idempotent=True), lambda s, a: hypotheses.send_to_saved_case(s.store, a), timeout_s=35),
     Tool("darwin_send_hypothesis", _d("Attach a Darwin hypothesis and its passages to a Coase case via the family handoff."),
          hypotheses.SendArgs, ann(idempotent=True), lambda s, a: hypotheses.send(s.store, a), timeout_s=35),
     Tool("darwin_create_hypothesis", _d("Record a testable claim for a discovery, backed by identified passages."),

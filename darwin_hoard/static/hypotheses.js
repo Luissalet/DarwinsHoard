@@ -94,8 +94,9 @@ function card(item) {
   const actions = element('div');
   actions.className = 'inline-form';
   actions.append(open, copy);
-  view.append(verdicts, actions, variantForm(item.idea_id), comparison(item.idea_id),
-    caseAction(item, values => drawVerdicts(verdicts, values)));
+  const alternatives = comparison(item);
+  view.append(verdicts, actions, variantForm(item.idea_id), alternatives.panel,
+    caseAction(item, values => drawVerdicts(verdicts, values), alternatives.refresh));
   return view;
 }
 
@@ -162,42 +163,84 @@ function variantForm(ideaId) {
 }
 
 
-function comparison(ideaId) {
+function comparison(item) {
   const panel = element('details');
   const heading = element('summary', label('Otras hipótesis con las mismas citas', 'Other hypotheses with the same citations'));
   const list = element('ul');
   const status = statusLine();
   panel.append(heading, list, status);
-  panel.addEventListener('toggle', async () => {
+  async function refresh() {
     if (!panel.open) return;
     status.textContent = label('Buscando hipótesis…', 'Looking for hypotheses…');
     try {
-      const { items } = await call('darwin_compare_hypotheses', { idea_id: ideaId });
-      list.replaceChildren(...items.map(item => {
+      const { items } = await call('darwin_compare_hypotheses', { idea_id: item.idea_id });
+      const saved = item.deliveries.filter(({ receipt, can_reuse }) => receipt.status === 'done' && can_reuse);
+      list.replaceChildren(...items.map(peer => {
         const row = element('li');
-        const link = element('a', item.claim);
-        link.href = itemURL(item);
+        const link = element('a', peer.claim);
+        link.href = itemURL(peer);
         row.append(link);
-        if (item.origin) row.append(attribution(item.origin));
-        if (item.verdicts.length) {
+        if (peer.origin) row.append(attribution(peer.origin));
+        if (peer.verdicts.length) {
           const reviews = element('details');
-          const outcomes = [...new Set(item.verdicts.map(review => verdictLabel(review.verdict)))];
+          const outcomes = [...new Set(peer.verdicts.map(review => verdictLabel(review.verdict)))];
           const heading = element('summary', outcomes.join(' · '));
           const verdicts = element('div');
-          drawVerdicts(verdicts, item.verdicts);
+          drawVerdicts(verdicts, peer.verdicts);
           reviews.append(heading, verdicts);
           row.append(reviews);
         } else {
           row.append(element('p', label('Sin veredicto recibido', 'No verdict received')));
         }
         const quotes = element('ul');
-        quotes.append(...item.shared.map(showQuote));
+        quotes.append(...peer.shared.map(showQuote));
         row.append(quotes);
+        if (saved.length) row.append(savedCaseAction(peer.idea_id, saved));
         return row;
       }));
       status.textContent = items.length ? '' : label('Ninguna otra hipótesis cita esa versión del pasaje.', 'No other hypothesis cites that version of the passage.');
     } catch {
       status.textContent = label('No se pudo comparar. Vuelve a abrir la sección.', 'Could not compare. Reopen this section.');
+    }
+  }
+  panel.addEventListener('toggle', refresh);
+  return { panel, refresh };
+}
+
+function savedCaseAction(ideaId, deliveries) {
+  const panel = element('details');
+  const heading = element('summary', label('Enviar a un expediente ya usado', 'Send to a previously used case'));
+  const form = element('form');
+  form.className = 'hypothesis-form';
+  const cases = field(form, label('Expediente de la hipótesis inicial', 'Case of the original hypothesis'), 'select');
+  for (const { case: destination, receipt } of deliveries) {
+    cases.add(new Option(address(destination) + ' · ' + destination.revision, receipt.request_id));
+  }
+  const send = button(label('Enviar esta hipótesis', 'Send this hypothesis'), 'submit');
+  const status = statusLine();
+  form.append(send, status);
+  panel.append(heading, form);
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    cases.disabled = true;
+    send.disabled = true;
+    status.textContent = label('Enviando hipótesis…', 'Sending hypothesis…');
+    try {
+      const receipt = await call('darwin_send_hypothesis_to_saved_case', { idea_id: ideaId, request_id: cases.value });
+      if (receipt.status === 'done') {
+        status.replaceChildren(label('Hipótesis incorporada al expediente. ', 'Hypothesis added to case. '),
+          familyLink(receipt.result, label('Abrir hipótesis en el expediente', 'Open hypothesis in case')));
+      } else {
+        status.textContent = receipt.status === 'pending'
+          ? label('Envío pendiente. Vuelve a pulsar para consultar.', 'Delivery pending. Press again to check.')
+          : label('El expediente no confirmó el envío. Puedes reintentar.', 'The case did not confirm delivery. You can retry.');
+      }
+    } catch {
+      status.textContent = label('No se pudo enviar. Puedes reintentar.', 'Could not send. You can retry.');
+    } finally {
+      cases.disabled = false;
+      send.disabled = false;
     }
   });
   return panel;
@@ -484,7 +527,7 @@ function referenceChooser(tool, copy, caption, onChoose) {
   return panel;
 }
 
-function caseAction(item, updateVerdicts) {
+function caseAction(item, updateVerdicts, refreshComparison) {
   const panel = element('details');
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
   const deliveries = element('div');
@@ -591,7 +634,9 @@ function caseAction(item, updateVerdicts) {
     try {
       const result = await call(tool, args());
       const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
+      item.deliveries = latest.deliveries;
       deliveriesView(deliveries, latest.deliveries, resume, review);
+      void refreshComparison();
       const messages = {
         done: label('Hipótesis incorporada al expediente.', 'Hypothesis added to case.'),
         pending: label('Envío pendiente. Vuelve a pulsar para consultar.', 'Delivery pending. Press again to check.'),

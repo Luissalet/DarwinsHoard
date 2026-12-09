@@ -88,6 +88,10 @@ class VariantArgs(IdeaArgs):
     claim: Text
 
 
+class SavedCaseArgs(IdeaArgs):
+    request_id: Text
+
+
 class ListArgs(BaseModel):
     source_id: int | None = None
 
@@ -111,7 +115,8 @@ def _item(row: dict) -> dict:
 
 
 _SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id, "
-           "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response))) "
+           "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response), "
+           "'can_reuse', EXISTS(SELECT 1 FROM hypothesis_dispatch_inputs i WHERE i.request_id=d.request_id))) "
            "FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id) AS deliveries, "
            "(SELECT json_group_array(json(v.data)) FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdicts "
            "FROM hypotheses h JOIN ideas i ON i.id=h.idea_id")
@@ -282,6 +287,19 @@ def send(store: Store, args: SendArgs) -> dict:
     if not inserted:
         return resume(store, request_id)
     return _save_response(store, request_id, _request_coase("case_attach_hypothesis", envelope, request_id))
+
+
+def send_to_saved_case(store: Store, args: SavedCaseArgs) -> dict:
+    row = store.one(
+        "SELECT i.envelope FROM hypothesis_dispatches d JOIN hypothesis_dispatch_inputs i USING(request_id) "
+        "WHERE d.request_id=? AND json_extract(d.response, '$.status')='done'",
+        (args.request_id,),
+    )
+    if not row:
+        raise DarwinError("not_found", "No confirmed hypothesis delivery with saved case context.", status=404)
+    envelope = json.loads(row["envelope"])
+    return send(store, SendArgs(idea_id=args.idea_id, case=envelope["payload"]["case"],
+                               project=envelope["project"], scope=envelope["scope"]))
 
 
 def resume(store: Store, request_id: str) -> dict:
