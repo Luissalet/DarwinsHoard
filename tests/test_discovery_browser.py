@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 import pytest
 
 from tests.test_browser_page import browser, server, sync_api
@@ -20,3 +22,18 @@ def test_mobile_header_opens_capture_and_links_to_the_saved_discovery(server, br
         page.locator("#add-result").get_by_role("link", name="Synthetic field notebook").click()
         sync_api.expect(page.locator("#detail h2")).to_have_text("Synthetic field notebook")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_family_capture_link_prefills_the_existing_form(server, browser):
+    reference = "hoard://fixture/document/72#page:3"
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(server + "/?" + urlencode({"capture": reference}))
+        sync_api.expect(page.locator("#add-full")).to_have_value(reference)
+        assert page.evaluate("!new URL(location.href).searchParams.has('capture')")
+        with page.expect_response(lambda response: response.url.endswith("/api/ui/call") and
+                                  response.request.post_data_json["name"] == "darwin_add") as saved:
+            page.locator("#add-save").click()
+        item = saved.value.json()["sources"][0]["source"]
+        assert item["summary"] == reference
+        assert item["meta"]["family_uri"] == "hoard://fixture/document/72"

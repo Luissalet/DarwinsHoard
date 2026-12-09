@@ -65,4 +65,13 @@ if (quickAdd && captureText && !EMBED) {
   narrow.addEventListener('change', showMobileAdd);
   showMobileAdd();
   document.querySelector('.top .brand').after(mobileAdd);
+
+  const incoming = new URL(location.href);
+  const reference = incoming.searchParams.get('capture');
+  if (reference?.trim()) {
+    document.getElementById('add-text').value = reference;
+    openCapture();
+    incoming.searchParams.delete('capture');
+    history.replaceState(history.state, '', incoming);
+  }
 }
