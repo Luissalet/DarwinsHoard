@@ -103,3 +103,21 @@ def test_resume_last_discovery_from_overview_at_mobile_width(server, browser):
         panel.get_by_role("link", name="Invented tide tool").click()
         sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_copy_markdown_brief_from_discovery_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async value => { window.discoveryBrief = value; } },
+        });""")
+        page.goto(server + "/?open=1#history")
+        page.get_by_role("button", name="Copy Markdown brief").click()
+        sync_api.expect(page.get_by_text("Brief copied.")).to_be_visible()
+        brief = page.evaluate("window.discoveryBrief")
+        assert brief.startswith("# Invented tide tool\n")
+        assert "https://example.test/invented-tide-tool" in brief
+        assert "<hoard://darwin/source/1>" in brief
+        assert "## Proposals" in brief and "Invented proposal" in brief
+        assert "## Deliveries" in brief and "hoard://darwin/delivery/1" in brief
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

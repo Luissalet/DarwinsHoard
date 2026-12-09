@@ -44,3 +44,15 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+
+.source-brief {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-inline-size: 100%;
+}
+
+.source-brief textarea {
+  flex-basis: 100%;
+}

@@ -8,7 +8,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import backing, coverage, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
+from . import backing, brief, coverage, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
@@ -150,6 +150,11 @@ class EditSourceArgs(BaseModel):
 class SourcePinArgs(BaseModel):
     source_id: int
     pinned: Optional[bool] = None
+
+
+class DiscoveryBriefArgs(BaseModel):
+    source_id: int
+    language: Literal["es", "en"] = "es"
 
 
 class PublishSourceArgs(BaseModel):
@@ -684,6 +689,8 @@ TOOLS: list[Tool] = [
          EditSourceArgs, ann(idempotent=True), _edit_source),
     Tool("darwin_pin_source", _d("Read a discovery's pin, or set it for the pinned history filter."),
          SourcePinArgs, ann(idempotent=True), _source_pin),
+    Tool("darwin_discovery_brief", _d("Read a discovery brief in Markdown with its source, proposals and deliveries."),
+         DiscoveryBriefArgs, ann(read_only=True), lambda s, a: brief.markdown(s.store, a.source_id, a.language)),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",

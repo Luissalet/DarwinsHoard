@@ -1,3 +1,4 @@
+import { makeSourceBrief } from '/source-brief.js';
 import { makeSourceEditor } from '/source-editor.js';
 import { rememberDiscovery } from '/recent-discovery.js';
 
@@ -65,7 +66,7 @@ function showDiscoveryActions() {
       copied.textContent = label('Dirección seleccionada para copiar.', 'Address selected for copying.');
     }
   });
-  actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, address, status, copied);
+  actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, makeSourceBrief(sourceId), address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions, makeSourceEditor(sourceId));
 }
