@@ -91,7 +91,8 @@ function card(item) {
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
   const verdicts = element('section');
   verdicts.className = 'hypothesis-verdicts';
-  const editing = revisionForm(item);
+  const revisions = revisionHistory(item.idea_id);
+  const editing = revisionForm(item, revisions.refresh);
   const updateVerdicts = values => drawVerdicts(verdicts, values, editing.useProof);
   updateVerdicts(item.verdicts);
   const copy = makeMarkdownBrief('darwin_hypothesis_brief', { idea_id: item.idea_id },
@@ -102,7 +103,7 @@ function card(item) {
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy, publishHypothesis(item.idea_id));
   const alternatives = comparison(item.idea_id);
-  view.append(verdicts, actions, editing.panel, variantForm(item.idea_id), alternatives.panel,
+  view.append(verdicts, actions, editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, updateVerdicts, alternatives.refresh));
   return view;
 }
@@ -284,10 +285,47 @@ function showItems(container, items) {
   container.replaceChildren(...items.map(card));
 }
 
-function revisionForm(item) {
+function revisionHistory(ideaId) {
+  const panel = element('details');
+  const list = element('ul');
+  const status = statusLine();
+  let request = 0;
+  panel.append(element('summary', label('Revisiones de esta hipótesis', 'Revisions of this hypothesis')), status, list);
+
+  async function refresh() {
+    if (!panel.open) return;
+    const pending = ++request;
+    status.textContent = label('Cargando revisiones…', 'Loading revisions…');
+    try {
+      const { items } = await call('darwin_hypothesis_revisions', { idea_id: ideaId });
+      if (pending !== request) return;
+      list.replaceChildren(...items.map(item => {
+        const row = element('li');
+        const link = element('a', item.claim);
+        link.href = itemURL(item);
+        row.append(link);
+        return row;
+      }));
+      status.textContent = items.length ? '' : label('Aún no hay revisiones.', 'No revisions yet.');
+    } catch {
+      if (pending === request) {
+        status.textContent = label('No se pudieron cargar las revisiones. Vuelve a abrir la sección.',
+          'Could not load revisions. Reopen this section.');
+      }
+    }
+  }
+
+  panel.addEventListener('toggle', refresh);
+  return { panel, refresh };
+}
+
+function revisionForm(item, onSaved) {
   const panel = element('details');
   const feedback = statusLine();
-  const { form, claim, includeQuote } = hypothesisForm(null, () => { feedback.textContent = ''; }, item);
+  const { form, claim, includeQuote } = hypothesisForm(null, () => {
+    feedback.textContent = '';
+    void onSaved();
+  }, item);
   panel.append(element('summary', label('Revisar afirmación y pasajes', 'Revise claim and passages')), form, feedback);
   panel.addEventListener('toggle', () => {
     if (panel.open && !form.contains(document.activeElement)) claim.focus();

@@ -234,6 +234,18 @@ def revise(store: Store, args: RevisionArgs) -> dict:
     return _derive(store, parent, {**data, "derivation": "revision"}, "revision")
 
 
+def revisions(store: Store, idea_id: int) -> dict:
+    parent = get(store, idea_id)["ref"]
+    rows = store.q(
+        "SELECT h.idea_id, h.revision, i.title AS claim FROM hypotheses h JOIN ideas i ON i.id=h.idea_id "
+        "WHERE json_extract(h.data, '$.derivation')='revision' AND json_extract(h.data, '$.derived_from.uri')=? "
+        "AND json_extract(h.data, '$.derived_from.revision')=? ORDER BY h.idea_id DESC",
+        (parent["uri"], parent["revision"]),
+    )
+    return {"items": [{"idea_id": row["idea_id"], "claim": row["claim"], "ref": _ref(row["idea_id"], row["revision"])}
+                      for row in rows]}
+
+
 def link_discovery(store: Store, args: DiscoveryLinkArgs) -> dict:
     with store.tx() as connection:
         if not connection.execute("SELECT idea_id FROM hypotheses WHERE idea_id=?", (args.idea_id,)).fetchone():

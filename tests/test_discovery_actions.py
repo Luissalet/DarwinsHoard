@@ -828,3 +828,22 @@ def test_revise_hypothesis_stores_amended_evidence_without_changing_the_previous
     assert amended["verdicts"] == [] and amended["deliveries"] == []
     assert tool("darwin_revise_hypothesis", args) == amended
     assert tool("darwin_hypothesis", {"idea_id": original["idea_id"]}) == before
+
+
+def test_revision_history_opens_revisions_even_when_all_citations_changed(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    old_quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}
+    new_quote = {"source": {"uri": "hoard://fixture/document/log", "locator": "section:Spring", "revision": "r9"},
+                 "excerpt": "Another fictional reading."}
+    original = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": [old_quote]})
+    args = {"idea_id": original["idea_id"]}
+    tool("darwin_fork_hypothesis", {**args, "claim": "An alternative explanation."})
+    earlier = tool("darwin_revise_hypothesis", {**args, "claim": "It rose in the morning.", "evidence": [new_quote]})
+    later = tool("darwin_revise_hypothesis", {**args, "claim": "It rose at dawn.", "evidence": [new_quote]})
+    history = tool("darwin_hypothesis_revisions", args)["items"]
+    assert history == [{key: item[key] for key in ("idea_id", "claim", "ref")} for item in (later, earlier)]
+    opened = tool("darwin_hypothesis", {"idea_id": history[0]["idea_id"]})
+    assert opened["derived_from"] == original["ref"] and opened["evidence"] == [new_quote]
