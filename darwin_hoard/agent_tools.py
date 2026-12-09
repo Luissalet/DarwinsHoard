@@ -165,6 +165,11 @@ class SourceReferencesArgs(BaseModel):
     remove: bool = False
 
 
+class PublishReferenceArgs(BaseModel):
+    source_id: int
+    address: str = Field(..., description="Exact family address saved on the discovery.")
+
+
 class PublishSourceArgs(BaseModel):
     source_id: int
 
@@ -712,6 +717,8 @@ TOOLS: list[Tool] = [
          DiscoveryBriefArgs, ann(read_only=True), lambda s, a: brief.markdown(s.store, a.source_id, a.language)),
     Tool("darwin_source_references", _d("List, add or remove family references for a discovery, keeping their locators."),
          SourceReferencesArgs, ann(idempotent=True), _source_references),
+    Tool("darwin_publish_reference", _d("Publish a discovery and one of its saved references as a relation in central memory."),
+         PublishReferenceArgs, ann(idempotent=True), lambda s, a: memory.publish_reference(s.store, a.source_id, a.address)),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",

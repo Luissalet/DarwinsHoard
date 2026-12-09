@@ -248,3 +248,26 @@ def test_family_references_can_be_updated_and_removed_without_losing_the_locator
     assert references() == [{"address": address, "title": "Field notes"}]
     assert references(address=address, remove=True) == []
     assert store.source(source)["meta"]["pinned"]
+
+
+def test_publishing_a_reference_keeps_its_locator_locally_and_retries_the_same_edge(client, monkeypatch):
+    store = client.app.state.services.store
+    source = store.upsert_source(title="Tidal calendar")
+    target = "hoard://fixture/document/72"
+    address = f"{target}#page:3"
+    store.source_references(source, address=address, title="Field notes")
+    monkeypatch.setattr(fam_know, "remember", lambda item, **kwargs: {"ok": True})
+    attempts = []
+
+    def relate(a, b, rel, *, idempotency_key, timeout_s):
+        attempts.append((a, b, rel, idempotency_key))
+        return {"ok": len(attempts) == 2, "queued": len(attempts) == 1}
+
+    monkeypatch.setattr(fam_know, "relate", relate)
+    payload = {"name": "darwin_publish_reference", "arguments": {"source_id": source, "address": address}}
+    first = client.post("/api/ui/call", json=payload).raise_for_status().json()
+    second = client.post("/api/ui/call", json=payload).raise_for_status().json()
+    assert first["status"] == "queued" and second["status"] == "linked"
+    assert attempts[0] == attempts[1]
+    assert attempts[0][:3] == (f"hoard://darwin/source/{source}", target, "references")
+    assert store.source_references(source) == [{"address": address, "title": "Field notes"}]

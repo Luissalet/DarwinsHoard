@@ -18,8 +18,39 @@ def publish(store: Store, source_id: int) -> dict:
     source = store.source(source_id)
     if not source:
         raise DarwinError("not_found", "No such discovery.")
+    receipt = _remember(source)
+    origin = (source["meta"] or {}).get("family_uri")
+    if receipt["status"] == "published" and isinstance(origin, str) and origin and origin != receipt["uri"]:
+        receipt["relation"] = _relate(receipt["uri"], origin)
+    return receipt
+
+
+def publish_reference(store: Store, source_id: int, address: str) -> dict:
+    source = store.source(source_id)
+    if not source:
+        raise DarwinError("not_found", "No such discovery.")
+    references = (source["meta"] or {}).get("family_references", [])
+    if not any(reference["address"] == address for reference in references):
+        raise DarwinError("not_found", "No such reference on this discovery.")
+    target = fam_open.parse(address)["uri"]
+    receipt = _remember(source)
+    uri = receipt["uri"]
+    status = _relate(uri, target) if receipt["status"] == "published" else "source_queued"
+    return {"uri": uri, "target": target, "status": status}
+
+
+def _relate(uri: str, target: str) -> str:
+    key = hashlib.sha256(f"{uri} references {target}".encode()).hexdigest()
+    result = fam_know.relate(uri, target, "references", idempotency_key=key, timeout_s=4)
+    if result.get("ok"):
+        return "linked"
+    return "queued" if result.get("queued") else "failed"
+
+
+def _remember(source: dict) -> dict:
+    source_id = source["id"]
     uri = f"hoard://darwin/source/{source_id}"
-    family_uri = (source.get("meta") or {}).get("family_uri")
+    family_uri = (source["meta"] or {}).get("family_uri")
     item = {
         "uri": uri,
         "kind": "source",
@@ -32,12 +63,7 @@ def publish(store: Store, source_id: int) -> dict:
     version = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
     result = fam_know.remember(item, idempotency_key=f"{uri}:{version}", timeout_s=4)
     if result.get("ok"):
-        receipt = {"uri": uri, "status": "published"}
-        if isinstance(family_uri, str) and family_uri and family_uri != uri:
-            key = hashlib.sha256(f"{uri} references {family_uri}".encode()).hexdigest()
-            edge = fam_know.relate(uri, family_uri, "references", idempotency_key=key, timeout_s=4)
-            receipt["relation"] = "linked" if edge.get("ok") else "queued" if edge.get("queued") else "failed"
-        return receipt
+        return {"uri": uri, "status": "published"}
     if result.get("queued"):
         return {"uri": uri, "status": "queued"}
     raise DarwinError("memory_unavailable", result.get("error") or "Memory could not save the discovery.", status=503)

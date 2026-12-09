@@ -44,7 +44,8 @@ export function makeSourceReferences(sourceId) {
         if (await request({ address: reference.address, remove: true },
           label('Referencia retirada de la ficha.', 'Reference removed from discovery.'))) address.focus();
       });
-      row.append(link, remove);
+      const publish = makeReferencePublisher(sourceId, reference.address);
+      row.append(link, publish, remove);
       return row;
     }));
   }
@@ -89,5 +90,38 @@ export function makeSourceReferences(sourceId) {
       address.focus();
     }
   });
+  return panel;
+}
+
+
+function makeReferencePublisher(sourceId, address) {
+  const panel = document.createElement('span');
+  panel.className = 'inline-form';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn small';
+  button.textContent = label('Publicar vínculo', 'Publish relation');
+  const status = document.createElement('span');
+  status.className = 'meta';
+  status.setAttribute('role', 'status');
+  const messages = {
+    linked: label('Vínculo publicado.', 'Relation published.'),
+    queued: label('Vínculo pendiente de envío.', 'Relation queued.'),
+    source_queued: label('Ficha pendiente de envío. Reintenta el vínculo.', 'Discovery queued. Retry the relation.'),
+    failed: label('La memoria no guardó el vínculo. Puedes reintentar.', 'Central memory did not save the relation. You can retry.'),
+  };
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = label('Publicando vínculo…', 'Publishing relation…');
+    try {
+      const result = await call('darwin_publish_reference', { source_id: sourceId, address });
+      status.textContent = messages[result.status];
+    } catch {
+      status.textContent = messages.failed;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  panel.append(button, status);
   return panel;
 }
