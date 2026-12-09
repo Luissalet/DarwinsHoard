@@ -76,6 +76,13 @@ function card(item) {
     origin.append(familyLink(item.origin), element('span', label(' · Revisión ', ' · Revision ') + item.origin.revision));
     view.append(origin);
   }
+  if (item.derived_from) {
+    const parent = element('p');
+    const original = element('a', label('Hipótesis de partida', 'Starting hypothesis'));
+    original.href = itemURL({ idea_id: item.derived_from.uri.split('/').at(-1) });
+    parent.append(original, element('span', label(' · Revisión ', ' · Revision ') + item.derived_from.revision));
+    view.append(parent);
+  }
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
   const verdicts = element('section');
   verdicts.className = 'hypothesis-verdicts';
@@ -85,7 +92,8 @@ function card(item) {
   const actions = element('div');
   actions.className = 'inline-form';
   actions.append(open, copy);
-  view.append(verdicts, actions, comparison(item.idea_id), caseAction(item, values => drawVerdicts(verdicts, values)));
+  view.append(verdicts, actions, variantForm(item.idea_id), comparison(item.idea_id),
+    caseAction(item, values => drawVerdicts(verdicts, values)));
   return view;
 }
 
@@ -115,6 +123,38 @@ function drawVerdicts(container, values) {
     container.append(row);
   }
 }
+
+function variantForm(ideaId) {
+  const panel = element('details');
+  const heading = element('summary', label('Formular otra hipótesis con las mismas citas', 'Form another hypothesis with the same citations'));
+  const form = element('form');
+  form.className = 'hypothesis-form';
+  const claim = field(form, label('Nueva afirmación', 'New claim'), 'textarea');
+  const save = button(label('Guardar nueva hipótesis', 'Save new hypothesis'), 'submit');
+  const status = statusLine();
+  form.append(save, status);
+  panel.append(heading, form);
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    save.disabled = true;
+    status.textContent = label('Guardando hipótesis…', 'Saving hypothesis…');
+    try {
+      const item = await call('darwin_fork_hypothesis', { idea_id: ideaId, claim: claim.value.trim() });
+      const link = element('a', label('Abrir nueva hipótesis', 'Open new hypothesis'));
+      link.href = itemURL(item);
+      status.replaceChildren(link);
+      form.reset();
+    } catch {
+      status.textContent = label('No se pudo guardar la nueva hipótesis. Puedes reintentar.',
+        'Could not save the new hypothesis. You can retry.');
+    } finally {
+      save.disabled = false;
+    }
+  });
+  return panel;
+}
+
 
 function comparison(ideaId) {
   const panel = element('details');

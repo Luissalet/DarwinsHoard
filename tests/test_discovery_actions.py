@@ -565,3 +565,34 @@ def test_hypothesis_brief_keeps_exact_citations_and_verdict_proof(client):
     assert "<hoard://fixture/document/93#section:Wind%20notes> · Revisión r3" in result["markdown"]
     assert "## Veredictos recibidos" in result["markdown"]
     assert "<hoard://fixture/document/94#page:8> · Revisión proof-r2" in result["markdown"]
+
+
+def test_fork_hypothesis_reuses_attributed_citations_without_the_parents_verdict(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    evidence = [{"source": {"uri": "hoard://fixture/document/wind", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}]
+    handoff = {
+        "v": 1, "request_id": "variant-seed", "flow_id": "wind-study",
+        "origin": {"uri": "hoard://fixture/evidence/wind", "revision": "d2"},
+        "scope": {"sphere": "work", "project": "test"},
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "payload": {"claim": "The wind changed.", "evidence": evidence},
+    }
+    original = tool("discovery_from_evidence", handoff)["result"]
+    parent_id = int(original["uri"].rsplit("/", 1)[1])
+    tool("hypothesis_verdict_from_case", {**handoff, "request_id": "variant-verdict",
+         "payload": {"hypothesis": original, "verdict": "support", "proof": evidence[0]}})
+    args = {"idea_id": parent_id, "claim": "The measuring station moved."}
+    variant = tool("darwin_fork_hypothesis", args)
+    assert variant["ref"] != original
+    assert variant["derived_from"] == original
+    assert variant["claim"] == args["claim"]
+    assert variant["evidence"] == evidence
+    assert {key: variant[key] for key in ("scope", "project", "flow_id")} == {
+        key: handoff[key] for key in ("scope", "project", "flow_id")
+    }
+    assert not variant["verdicts"] and not variant["deliveries"]
+    assert tool("darwin_hypothesis", {"idea_id": parent_id})["verdicts"]
+    assert tool("darwin_fork_hypothesis", args) == variant

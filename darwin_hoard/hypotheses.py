@@ -84,6 +84,10 @@ class IdeaArgs(BaseModel):
     idea_id: int
 
 
+class VariantArgs(IdeaArgs):
+    claim: Text
+
+
 class ListArgs(BaseModel):
     source_id: int | None = None
 
@@ -180,6 +184,16 @@ def draft(store: Store, args: DraftArgs) -> dict:
         if not connection.execute("SELECT id FROM sources WHERE id=?", (args.source_id,)).fetchone():
             raise DarwinError("not_found", "No such discovery.", status=404)
         idea_id, _ = _write(store, connection, key, args.source_id, data)
+    return get(store, idea_id)
+
+
+def variant(store: Store, args: VariantArgs) -> dict:
+    parent = get(store, args.idea_id)
+    context = {key: parent[key] for key in ("flow_id", "scope", "project") if key in parent}
+    data = {"claim": args.claim, "evidence": parent["evidence"], "derived_from": parent["ref"], **context}
+    key = f"hypothesis-variant:{args.idea_id}:{_digest(data)}"
+    with store.tx() as connection:
+        idea_id, _ = _write(store, connection, key, parent["source_id"], data)
     return get(store, idea_id)
 
 
