@@ -1,4 +1,5 @@
 import '/api/family/uri-links.js';
+import { makeMarkdownBrief } from '/source-brief.js';
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -79,7 +80,12 @@ function card(item) {
   const verdicts = element('section');
   verdicts.className = 'hypothesis-verdicts';
   drawVerdicts(verdicts, item.verdicts);
-  view.append(verdicts, open, comparison(item.idea_id), caseAction(item, values => drawVerdicts(verdicts, values)));
+  const copy = makeMarkdownBrief('darwin_hypothesis_brief', { idea_id: item.idea_id },
+    label('Copiar hipótesis Markdown', 'Copy hypothesis as Markdown'));
+  const actions = element('div');
+  actions.className = 'inline-form';
+  actions.append(open, copy);
+  view.append(verdicts, actions, comparison(item.idea_id), caseAction(item, values => drawVerdicts(verdicts, values)));
   return view;
 }
 

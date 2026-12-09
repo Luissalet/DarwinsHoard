@@ -159,6 +159,10 @@ class DiscoveryBriefArgs(BaseModel):
     language: Literal["es", "en"] = "es"
 
 
+class HypothesisBriefArgs(hypotheses.IdeaArgs):
+    language: Literal["es", "en"] = "es"
+
+
 class SourceReferencesArgs(BaseModel):
     source_id: int
     address: str = Field("", description="Family address to add or remove, with its optional locator.")
@@ -722,6 +726,8 @@ TOOLS: list[Tool] = [
          hypotheses.VerdictArgs, ann(idempotent=True), lambda s, a: hypotheses.record_verdict(s.store, a)),
     Tool("family_delivery_get", _d("Recover the confirmed result of an evidence handoff by request id."),
          hypotheses.ReceiptArgs, ann(read_only=True), lambda s, a: hypotheses.receipt(s.store, a.request_id)),
+    Tool("darwin_hypothesis_brief", _d("Read a hypothesis as Markdown with versioned citations, cases and verdict proofs."),
+         HypothesisBriefArgs, ann(read_only=True), lambda s, a: brief.hypothesis_markdown(s.store, a.idea_id, a.language)),
     Tool("darwin_case_choices", _d("Find the native dossier references and revisions for a hypothesis delivery."),
          Empty, ann(read_only=True), lambda s, a: hypotheses.case_choices()),
     Tool("darwin_check_case_verdict", _d("Refresh a hypothesis verdict from its confirmed case, with its exact proof when available."),

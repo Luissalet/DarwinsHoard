@@ -542,3 +542,26 @@ def test_case_choices_keep_native_case_addresses_and_revisions(client, monkeypat
          "ref": {"uri": "hoard://coase/case/fictional%2Fcase", "revision": "case-r2"}},
         {"name": "Other study", "as_of": "", "ref": {"uri": "hoard://coase/case/second", "revision": "created-r1"}},
     ]
+
+
+def test_hypothesis_brief_keeps_exact_citations_and_verdict_proof(client):
+    source = client.app.state.services.store.upsert_source(title="Fictional wind study")
+    evidence = {"source": {"uri": "hoard://fixture/document/93", "locator": "section:Wind notes", "revision": "r3"},
+                "excerpt": "A fictional\nreading."}
+    proof = {"source": {"uri": "hoard://fixture/document/94", "locator": "page:8", "revision": "proof-r2"},
+             "excerpt": "A fictional proof."}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    item = tool("darwin_create_hypothesis", {"source_id": source, "claim": "A change in wind.", "evidence": [evidence]})
+    tool("hypothesis_verdict_from_case", {"v": 1, "request_id": "fictional-brief-verdict", "flow_id": "fictional-study",
+         "origin": {"uri": "hoard://coase/hypothesis/synthetic", "revision": "case-r2"},
+         "scope": {"sphere": "work"}, "project": {"uri": "hoard://atlas/project/demo", "revision": "p1"},
+         "payload": {"hypothesis": item["ref"], "verdict": "Supported by the evidence.", "proof": proof}})
+    result = tool("darwin_hypothesis_brief", {"idea_id": item["idea_id"], "language": "es"})
+    assert result["uri"] == item["ref"]["uri"]
+    assert "> A fictional\n> reading." in result["markdown"]
+    assert "<hoard://fixture/document/93#section:Wind%20notes> · Revisión r3" in result["markdown"]
+    assert "## Veredictos recibidos" in result["markdown"]
+    assert "<hoard://fixture/document/94#page:8> · Revisión proof-r2" in result["markdown"]

@@ -1,10 +1,14 @@
 export function makeSourceBrief(sourceId) {
+  return makeMarkdownBrief('darwin_discovery_brief', { source_id: sourceId }, label('Copiar ficha Markdown', 'Copy Markdown brief'));
+}
+
+export function makeMarkdownBrief(tool, args, caption) {
   const panel = document.createElement('span');
   panel.className = 'source-brief';
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn small';
-  button.textContent = label('Copiar ficha Markdown', 'Copy Markdown brief');
+  button.textContent = caption;
   const status = document.createElement('span');
   status.className = 'meta';
   status.setAttribute('role', 'status');
@@ -21,7 +25,7 @@ export function makeSourceBrief(sourceId) {
     fallback.hidden = true;
     status.textContent = label('Preparando ficha…', 'Preparing brief…');
     try {
-      const { markdown } = await call('darwin_discovery_brief', { source_id: sourceId, language: label('es', 'en') });
+      const { markdown } = await call(tool, { ...args, language: label('es', 'en') });
       try {
         await navigator.clipboard.writeText(markdown);
         status.textContent = label('Ficha copiada.', 'Brief copied.');

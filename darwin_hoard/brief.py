@@ -1,6 +1,8 @@
 """Build a portable Markdown brief from a discovery."""
 
-from . import query
+from urllib.parse import quote
+
+from . import hypotheses, query
 from .errors import DarwinError
 from .hoard_link import fam_open
 from .store import Store
@@ -76,3 +78,50 @@ def markdown(store: Store, source_id: int, language: str) -> dict:
             lines.append(line)
         sections.append("\n".join(lines))
     return {"uri": uri, "markdown": "\n\n".join(sections) + "\n"}
+
+
+def _markdown_ref(ref: dict, revision: str) -> str:
+    locator = ref.get("locator")
+    address = ref["uri"] + ("#" + quote(locator, safe=":") if locator else "")
+    return f"<{address}> · {revision} {ref['revision']}"
+
+
+def _markdown_quote(citation: dict, revision: str) -> str:
+    excerpt = "\n".join("> " + line for line in citation["excerpt"].splitlines())
+    return f"{excerpt}\n\n- {_markdown_ref(citation['source'], revision)}"
+
+
+def hypothesis_markdown(store: Store, idea_id: int, language: str) -> dict:
+    item = hypotheses.get(store, idea_id)
+    english = language == "en"
+    revision = "Revision" if english else "Revisión"
+    sections = ["# " + " ".join(item["claim"].splitlines()), "- " + _markdown_ref(item["ref"], revision)]
+    if item.get("origin"):
+        origin = "Origin" if english else "Origen"
+        sections[-1] += f"\n- {origin} · {_markdown_ref(item['origin'], revision)}"
+    sections.append("## Quoted passages" if english else "## Pasajes citados")
+    sections.extend(_markdown_quote(citation, revision) for citation in item["evidence"])
+    if item["deliveries"]:
+        sections.append("## Case files" if english else "## Expedientes")
+        lines = []
+        for delivery in item["deliveries"]:
+            receipt = delivery["receipt"]
+            target = _markdown_ref(delivery["case"], revision)
+            state = (" · " + _markdown_ref(receipt["result"], revision) if receipt["status"] == "done"
+                     else " · Delivery incomplete" if english else " · Envío por completar")
+            lines.append("- " + target + state)
+        sections.append("\n".join(lines))
+    if item["verdicts"]:
+        sections.append("## Received verdicts" if english else "## Veredictos recibidos")
+        labels = ({"support": "Supported", "refute": "Refuted", "inconclusive": "Inconclusive"} if english
+                  else {"support": "Respaldada", "refute": "Refutada", "inconclusive": "Sin concluir"})
+        for verdict in item["verdicts"]:
+            sections.append(labels.get(verdict["verdict"], verdict["verdict"]))
+            if verdict.get("rationale"):
+                sections.append(verdict["rationale"])
+            if verdict.get("stale"):
+                sections.append("The case changed after assessment." if english else "El expediente cambió después de la evaluación.")
+            sections.append("- " + _markdown_ref(verdict["origin"], revision))
+            if verdict.get("proof"):
+                sections.append(_markdown_quote(verdict["proof"], revision))
+    return {"uri": item["ref"]["uri"], "markdown": "\n\n".join(sections) + "\n"}
