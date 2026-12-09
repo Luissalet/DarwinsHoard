@@ -1,5 +1,12 @@
 import { enhance } from '/api/family/uri-links.js';
 
+const spheres = {
+  all: label('Todos los ámbitos', 'All scopes'),
+  personal: label('Personal', 'Personal'),
+  work: label('Trabajo', 'Work'),
+  freelance: label('Por cuenta propia', 'Freelance'),
+};
+
 const filters = document.getElementById('filters');
 if (filters) mountFamilySearch(filters);
 
@@ -21,7 +28,11 @@ function mountFamilySearch(filters) {
   status.className = 'meta';
   status.setAttribute('role', 'status');
   const results = document.createElement('div');
-  form.append(query, search);
+  const sphere = document.createElement('select');
+  sphere.setAttribute('aria-label', label('Ámbito de búsqueda', 'Search scope'));
+  for (const [value, text] of Object.entries(spheres)) sphere.add(new Option(text, value));
+  sphere.value = 'personal';
+  form.append(query, sphere, search);
   panel.append(heading, form, status, results);
   filters.before(panel);
   const links = enhance(results, { describe: false, fallback: 'tab' });
@@ -36,7 +47,7 @@ function mountFamilySearch(filters) {
     if (!text) return;
     status.textContent = label('Buscando en la memoria…', 'Searching central memory…');
     try {
-      const answer = await call('darwin_search_family', { query: text });
+      const answer = await call('darwin_search_family', { query: text, sphere: sphere.value });
       if (next !== revision) return;
       for (const item of answer.items) results.append(createResult(item, status));
       links.refresh();
@@ -57,7 +68,8 @@ function createResult(item, status) {
   link.textContent = item.title;
   const app = document.createElement('p');
   app.className = 'meta';
-  app.textContent = appName(item.app);
+  const scope = item.scope || {};
+  app.textContent = [appName(item.app), spheres[scope.sphere] || scope.sphere, scope.project, scope.world].filter(Boolean).join(' · ');
   row.append(link, app);
 
   if (item.app !== 'darwin') {
@@ -69,7 +81,7 @@ function createResult(item, status) {
       save.disabled = true;
       status.textContent = label('Guardando el hallazgo…', 'Saving discovery…');
       try {
-        const result = await call('darwin_add', { text: item.address, channel: 'manual' });
+        const result = await call('darwin_add', { text: item.address, channel: 'manual', family_scope: item.scope });
         const source = result.sources[0].source;
         if (await openDetail(source.id)) {
           const detail = document.getElementById('detail');

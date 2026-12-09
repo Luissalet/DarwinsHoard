@@ -114,6 +114,7 @@ class PanelArgs(BaseModel):
 
 class FamilySearchArgs(BaseModel):
     query: str
+    sphere: Literal["", "all", "personal", "work", "freelance"] = ""
 
 
 class SourceArgs(BaseModel):
@@ -155,6 +156,7 @@ class AddArgs(BaseModel):
     target: str = Field("", max_length=60, description="App it is proposed for, if known.")
     channel: Literal["agent", "manual", "links", "talos", "whatsapp"] = "agent"
     author: str = Field("", max_length=60)
+    family_scope: Optional[dict[str, Any]] = None
 
 
 class ProposeArgs(BaseModel):
@@ -431,7 +433,7 @@ def _source(s: Services, a: SourceArgs) -> dict[str, Any]:
     return g
 
 
-def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
+def _add_refs(s: Services, text: str, scope: dict | None = None) -> list[dict[str, str]]:
     addresses: dict[str, str] = {}
     text_parts = []
     end = 0
@@ -455,7 +457,7 @@ def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
         if remaining <= 0:
             break
         batch = pending[offset:offset + fam_know.GET_MAX]
-        result = fam_know.get(batch, timeout_s=remaining)
+        result = fam_know.get(batch, scope=scope, timeout_s=remaining)
         if not result.get("ok"):
             break
         for item in (result.get("result") or {}).get("items", ()):
@@ -466,8 +468,8 @@ def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
     return refs
 
 
-def _discovery_refs(s: Services, text: str) -> list[dict[str, str]]:
-    refs = _add_refs(s, text)
+def _discovery_refs(s: Services, text: str, scope: dict | None = None) -> list[dict[str, str]]:
+    refs = _add_refs(s, text, scope)
     if not refs and (repo_of(text) or text.startswith("http")):
         refs = [{"key": source_key(url=text if text.startswith("http") else "", repo=repo_of(text) or ""), "url": canonical_url(text) if text.startswith("http") else f"https://github.com/{repo_of(text)}", "kind": "url"}]
     if not refs:
@@ -479,7 +481,7 @@ def _discovery_refs(s: Services, text: str) -> list[dict[str, str]]:
 def _add(s: Services, a: AddArgs) -> dict[str, Any]:
     """One capture and a discovery for each reference, or one discovery for a standalone note."""
     text = a.text.strip()
-    refs = _discovery_refs(s, text)
+    refs = _discovery_refs(s, text, a.family_scope)
     capture_key = f"{a.channel}:{source_key(title=text)[5:]}"
     actor_role = "owner" if _caller.get() == "ui" else "agent"
     actor = _actor(s)
@@ -661,7 +663,7 @@ TOOLS: list[Tool] = [
     Tool("darwin_find", _d("Search the discovery history with filters and order.", "Each result has its aggregate state, target apps, proposals and deliveries.",
                            "historial, buscar repo, radar, qué hay de"), FindArgs, ann(read_only=True), _find),
     Tool("darwin_search_family", _d("Find items in central memory with family addresses, including their locator when available."),
-         FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(a.query)),
+         FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(a.query, a.sphere)),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
     Tool("darwin_pin_source", _d("Read a discovery's pin, or set it for the pinned history filter."),

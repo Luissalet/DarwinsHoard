@@ -41,12 +41,14 @@ def publish(store: Store, source_id: int) -> dict:
         return {"uri": uri, "status": "queued"}
     raise DarwinError("memory_unavailable", result.get("error") or "Memory could not save the discovery.", status=503)
 
-def search(text: str) -> dict:
+def search(text: str, sphere: str = "") -> dict:
     text = text.strip()
     if not text:
         return {"items": [], "cached": False}
 
-    answer = fam_know.recall(text, scope=SCOPE, limit=12, timeout_s=5)
+    scope = None if sphere == "all" else {"sphere": sphere} if sphere else SCOPE
+    options = {"scope_mode": "all" if sphere == "all" else "sphere"} if sphere else None
+    answer = fam_know.recall(text, scope=scope, limit=12, options=options, timeout_s=5)
     if not answer.get("ok"):
         raise DarwinError("unavailable", answer.get("error") or "Central memory could not search.")
     items = []
@@ -57,5 +59,8 @@ def search(text: str) -> dict:
         uri = parsed["uri"]
         locator = hit.get("locator") or parsed["locator"]
         address = f"{uri}#{quote(locator, safe=':')}" if isinstance(locator, str) and locator else uri
-        items.append({"title": hit.get("title") or uri, "address": address, "app": parsed["app"]})
+        item = {"title": hit.get("title") or uri, "address": address, "app": parsed["app"]}
+        if isinstance(hit.get("scope"), dict):
+            item["scope"] = hit["scope"]
+        items.append(item)
     return {"items": items, "cached": bool(answer.get("cached"))}

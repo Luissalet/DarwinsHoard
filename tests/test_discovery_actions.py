@@ -132,3 +132,29 @@ def test_promote_inbox_capture_keeps_the_original_record(client):
     assert (original["id"], original["attachment"], original["at"]) == (capture_id, "fixture.png", 12345)
     assert original["provenance"] == {"message_id": "synthetic-entry"}
     assert store.one("SELECT count(*) AS total FROM captures")["total"] == 1
+
+
+def test_family_search_across_scopes_can_save_a_work_result(client, monkeypatch):
+    uri = "hoard://fixture/document/88"
+    scope = {"sphere": "work", "project": "fixture-planning", "world": None}
+
+    def recall(text, **options):
+        expected = {"scope_mode": "all"} if options["scope"] is None else {"scope_mode": "sphere"}
+        assert options["options"] == expected
+        if options["scope"] is not None:
+            assert options["scope"] == {"sphere": "work"}
+        return {"ok": True, "result": {"hits": [{"uri": uri, "title": "Synthetic plan", "scope": scope}]}}
+
+    def get(uris, *, scope=None, timeout_s):
+        assert uris == [uri] and scope == {"sphere": "work", "project": "fixture-planning", "world": None}
+        return {"ok": True, "result": {"items": [{"uri": uri, "title": "Synthetic plan"}]}}
+
+    monkeypatch.setattr(fam_know, "recall", recall)
+    monkeypatch.setattr(fam_know, "get", get)
+    for sphere in ("all", "work"):
+        payload = {"name": "darwin_search_family", "arguments": {"query": "planning", "sphere": sphere}}
+        hit, = client.post("/api/ui/call", json=payload).raise_for_status().json()["items"]
+        assert hit["scope"] == scope
+    args = {"name": "darwin_add", "arguments": {"text": hit["address"], "family_scope": hit["scope"]}}
+    saved = client.post("/api/ui/call", json=args).raise_for_status().json()["sources"][0]["source"]
+    assert saved["title"] == "Synthetic plan"
