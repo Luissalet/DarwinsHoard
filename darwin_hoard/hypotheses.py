@@ -207,23 +207,41 @@ def send(store: Store, args: SendArgs) -> dict:
                 "payload": {"case": target, "claim": item["claim"], "evidence": item["evidence"]}}
     request_id = "darwin-e03-" + _digest(envelope)
     envelope.update(request_id=request_id, flow_id=item.get("flow_id", request_id))
-    row = store.one("SELECT response FROM hypothesis_dispatches WHERE request_id=?", (request_id,))
-    previous = json.loads(row["response"]) if row else None
-    if previous and previous["status"] == "done":
-        return previous
-    if previous:
-        result = _request_coase("family_delivery_get", {"request_id": request_id}, request_id)
-    else:
-        result = {"status": "missing"}
-    if result["status"] == "missing":
-        result = _request_coase("case_attach_hypothesis", envelope, request_id)
     with store.tx() as connection:
-        connection.execute(
-            "INSERT INTO hypothesis_dispatches(request_id, idea_id, target, response) VALUES (?,?,?,?) "
-            "ON CONFLICT(request_id) DO UPDATE SET response=excluded.response "
-            "WHERE json_extract(hypothesis_dispatches.response, '$.status') <> 'done'",
-            (request_id, args.idea_id, _json(target), _json(result)),
-        )
+        initial = {"status": "unconfirmed", "request_id": request_id}
+        inserted = connection.execute(
+            "INSERT OR IGNORE INTO hypothesis_dispatches(request_id, idea_id, target, response) VALUES (?,?,?,?)",
+            (request_id, args.idea_id, _json(target), _json(initial)),
+        ).rowcount
+        connection.execute("INSERT OR IGNORE INTO hypothesis_dispatch_inputs(request_id, envelope) VALUES (?,?)",
+                           (request_id, _json(envelope)))
+    if not inserted:
+        return resume(store, request_id)
+    return _save_response(store, request_id, _request_coase("case_attach_hypothesis", envelope, request_id))
+
+
+def resume(store: Store, request_id: str) -> dict:
+    row = store.one(
+        "SELECT d.response, i.envelope FROM hypothesis_dispatches d "
+        "LEFT JOIN hypothesis_dispatch_inputs i USING(request_id) WHERE d.request_id=?",
+        (request_id,),
+    )
+    if not row:
+        raise DarwinError("not_found", "No such hypothesis delivery.", status=404)
+    previous = json.loads(row["response"])
+    if previous["status"] == "done":
+        return previous
+    result = _request_coase("family_delivery_get", {"request_id": request_id}, request_id)
+    if result["status"] == "missing":
+        result = (_request_coase("case_attach_hypothesis", json.loads(row["envelope"]), request_id)
+                  if row["envelope"] else _failed(request_id, "original_request_unavailable", retryable=True))
+    return _save_response(store, request_id, result)
+
+
+def _save_response(store: Store, request_id: str, result: dict) -> dict:
+    with store.tx() as connection:
+        connection.execute("UPDATE hypothesis_dispatches SET response=? WHERE request_id=? "
+                           "AND json_extract(response, '$.status') <> 'done'", (_json(result), request_id))
         saved = connection.execute("SELECT response FROM hypothesis_dispatches WHERE request_id=?", (request_id,)).fetchone()
         return json.loads(saved["response"])
 

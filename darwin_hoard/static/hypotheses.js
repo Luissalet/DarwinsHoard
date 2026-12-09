@@ -225,7 +225,7 @@ export function mountHypothesisArrival() {
 }
 
 
-function deliveriesView(container, deliveries) {
+function deliveriesView(container, deliveries, onResume) {
   container.replaceChildren(...deliveries.map(({ case: destination, receipt }) => {
     const row = element('div');
     row.className = 'item';
@@ -237,6 +237,9 @@ function deliveriesView(container, deliveries) {
       row.append(' · ', receipt.status === 'pending'
         ? label('Envío pendiente', 'Delivery pending')
         : label('Envío por completar', 'Delivery incomplete'));
+      const retry = button(label('Retomar envío', 'Resume delivery'));
+      retry.addEventListener('click', () => onResume(receipt.request_id, retry));
+      row.append(' ', retry);
     }
     return row;
   }));
@@ -246,7 +249,7 @@ function caseAction(item) {
   const panel = element('details');
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
   const deliveries = element('div');
-  deliveriesView(deliveries, item.deliveries);
+  deliveriesView(deliveries, item.deliveries, resume);
   const form = element('form');
   form.className = 'hypothesis-form';
   const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
@@ -266,32 +269,44 @@ function caseAction(item) {
   scope.value = sphere;
   const send = button(label('Enviar al expediente', 'Send to case'), 'submit');
   const status = statusLine();
-  form.append(send, status);
-  panel.append(heading, deliveries, form);
-  form.addEventListener('submit', async event => {
+  form.append(send);
+  status.tabIndex = -1;
+  panel.append(heading, deliveries, status, form);
+  function resume(requestId, control) {
+    return applyDelivery(control, 'darwin_resume_hypothesis_delivery', () => ({ request_id: requestId }));
+  }
+
+  form.addEventListener('submit', event => {
     event.preventDefault();
-    send.disabled = true;
+    void applyDelivery(send, 'darwin_send_hypothesis', () => ({
+      idea_id: item.idea_id,
+      case: asRef(caseAddress.value, caseRevision.value),
+      project: asRef(projectAddress.value, projectRevision.value),
+      scope: { ...item.scope, sphere: scope.value },
+    }));
+  });
+
+  async function applyDelivery(control, tool, args) {
+    control.disabled = true;
     status.textContent = label('Enviando hipótesis…', 'Sending hypothesis…');
     try {
-      const result = await call('darwin_send_hypothesis', {
-        idea_id: item.idea_id,
-        case: asRef(caseAddress.value, caseRevision.value),
-        project: asRef(projectAddress.value, projectRevision.value),
-        scope: { ...item.scope, sphere: scope.value },
-      });
+      const result = await call(tool, args());
       const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
-      deliveriesView(deliveries, latest.deliveries);
+      deliveriesView(deliveries, latest.deliveries, resume);
       const messages = {
         done: label('Hipótesis incorporada al expediente.', 'Hypothesis added to case.'),
         pending: label('Envío pendiente. Vuelve a pulsar para consultar.', 'Delivery pending. Press again to check.'),
         failed: label('El expediente no confirmó el envío. Puedes reintentar.', 'The case did not confirm delivery. You can retry.'),
       };
-      status.textContent = messages[result.status];
+      status.textContent = result.code === 'original_request_unavailable'
+        ? label('Vuelve a enviar este expediente con sus referencias.', 'Send this case again with its references.')
+        : messages[result.status];
+      if (control !== send) status.focus();
     } catch {
       status.textContent = label('No se pudo enviar. Comprueba las referencias y reintenta.', 'Could not send. Check the references and retry.');
     } finally {
-      send.disabled = false;
+      control.disabled = false;
     }
-  });
+  }
   return panel;
 }

@@ -412,3 +412,45 @@ def test_receiving_a_verdict_keeps_the_original_claim_and_opens_its_exact_proof(
     updated = tool("darwin_hypothesis", {"idea_id": item["idea_id"]})
     assert updated["claim"] == item["claim"] and updated["evidence"] == evidence
     assert updated["verdicts"] == [{"origin": origin, **args["payload"]}]
+
+
+def test_resume_hypothesis_delivery_replays_the_saved_envelope_after_a_lost_reply(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    store = client.app.state.services.store
+    source = store.upsert_source(title="Fictional wind study")
+    claim = {"source_id": source, "claim": "A change in wind.",
+             "evidence": [{"source": {"uri": "hoard://fixture/document/93", "locator": "page:8", "revision": "r3"},
+                           "excerpt": "The water rose after dawn."}]}
+    case = {"uri": "hoard://coase/case/fictional", "locator": "section:Evidence", "revision": "case-r1"}
+    project = {"uri": "hoard://atlas/project/demo", "revision": "project-r1"}
+    target = {"uri": "hoard://coase/hypothesis/synthetic", "revision": "remote-r3"}
+    calls = []
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    def coase(app, operation, arguments, **options):
+        assert app == "coase"
+        key = arguments["request_id"]
+        calls.append((operation, arguments))
+        if operation == "family_delivery_get":
+            return {"ok": True, "result": {"status": "missing", "request_id": key}}
+        assert operation == "case_attach_hypothesis"
+        row = store.one("SELECT envelope FROM hypothesis_dispatch_inputs WHERE request_id=?", (key,))
+        assert row and project["revision"] in row["envelope"]
+        if len(calls) == 1:
+            return {"ok": False}
+        return {"ok": True, "result": {"status": "done", "request_id": key, "result": target,
+                                       "outputs": [], "details": {}}}
+
+    monkeypatch.setattr(family, "call", coase)
+    item = tool("darwin_create_hypothesis", claim)
+    first = tool("darwin_send_hypothesis", {"idea_id": item["idea_id"], "case": case, "project": project,
+                                         "scope": {"sphere": "work", "project": "demo"}})
+    key = first["request_id"]
+    assert first["status"] == "failed"
+    done = tool("darwin_resume_hypothesis_delivery", {"request_id": key})
+    assert done["result"] == target
+    assert calls[0] == calls[2] and calls[1] == ("family_delivery_get", {"request_id": key})
+    assert tool("darwin_resume_hypothesis_delivery", {"request_id": key}) == done and len(calls) == 3

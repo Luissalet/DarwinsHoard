@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS hypothesis_dispatches(
   request_id TEXT PRIMARY KEY, idea_id INTEGER NOT NULL REFERENCES hypotheses(idea_id),
   target TEXT NOT NULL, response TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS hypothesis_dispatches_idea ON hypothesis_dispatches(idea_id);
+CREATE TABLE IF NOT EXISTS hypothesis_dispatch_inputs(
+  request_id TEXT PRIMARY KEY REFERENCES hypothesis_dispatches(request_id), envelope TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_verdicts(
   request_id TEXT PRIMARY KEY, idea_id INTEGER NOT NULL REFERENCES hypotheses(idea_id),
   data TEXT NOT NULL);
