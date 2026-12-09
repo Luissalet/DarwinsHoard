@@ -3,6 +3,10 @@ import { makeSourceReferences } from '/source-references.js';
 import { makeSourceEditor } from '/source-editor.js';
 import { rememberDiscovery } from '/recent-discovery.js';
 
+import { makeHypotheses, mountHypothesisArrival } from '/hypotheses.js';
+
+mountHypothesisArrival();
+
 const detail = document.getElementById('detail');
 
 function showDiscoveryActions() {
@@ -71,6 +75,8 @@ function showDiscoveryActions() {
   if (detail.querySelector('.kv a[href^="http"]')) actions.append(makeReadingAction(sourceId));
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions, makeSourceEditor(sourceId), makeSourceReferences(sourceId, heading.textContent.trim().replace(/^📌 /, '')));
+  detail.querySelector('.discovery-hypotheses')?.remove();
+  detail.append(makeHypotheses(sourceId));
 }
 
 function makeReadingAction(sourceId) {

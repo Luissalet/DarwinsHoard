@@ -130,3 +130,34 @@
   gap: 6px;
   max-inline-size: 100%;
 }
+
+
+.discovery-hypotheses {
+  margin-block: 8px;
+}
+
+.discovery-hypotheses > summary {
+  cursor: pointer;
+}
+
+.hypothesis-form,
+.hypothesis-form label,
+.hypothesis-form fieldset {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.hypothesis-form fieldset {
+  margin: 8px 0;
+  border: 1px solid var(--hoard-border);
+}
+
+.hypothesis-card {
+  overflow-wrap: anywhere;
+}
+
+.hypothesis-card blockquote {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}

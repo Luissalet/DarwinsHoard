@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from . import backing, brief, coverage, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
+from . import hypotheses
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
 from .hoard_link.agentkit import Empty, Tool, ann
@@ -715,6 +716,12 @@ TOOLS: list[Tool] = [
          SourcePinArgs, ann(idempotent=True), _source_pin),
     Tool("darwin_discovery_brief", _d("Read a discovery brief in Markdown with its source, proposals and deliveries."),
          DiscoveryBriefArgs, ann(read_only=True), lambda s, a: brief.markdown(s.store, a.source_id, a.language)),
+    Tool("darwin_create_hypothesis", _d("Record a testable claim for a discovery, backed by identified passages."),
+         hypotheses.DraftArgs, ann(idempotent=True), lambda s, a: hypotheses.draft(s.store, a)),
+    Tool("darwin_hypothesis", _d("Read a hypothesis by its native idea id, with its cited passages."),
+         hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.get(s.store, a.idea_id)),
+    Tool("darwin_hypotheses", _d("List evidence-backed hypotheses, optionally for a discovery."),
+         hypotheses.ListArgs, ann(read_only=True), lambda s, a: hypotheses.listing(s.store, a.source_id)),
     Tool("darwin_source_references", _d("List, add or remove family references for a discovery, keeping their locators."),
          SourceReferencesArgs, ann(idempotent=True), _source_references),
     Tool("darwin_publish_reference", _d("Publish a discovery and one of its saved references as a relation in central memory."),

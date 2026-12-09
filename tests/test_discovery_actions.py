@@ -303,3 +303,24 @@ def test_markdown_brief_includes_reference_names_and_exact_family_locators(clien
     payload = {"name": "darwin_discovery_brief", "arguments": {"source_id": source, "language": "es"}}
     brief = client.post("/api/ui/call", json=payload).raise_for_status().json()["markdown"]
     assert f"## Referencias de familia\n\n- Synthetic field notes · <{address}>" in brief
+
+
+def test_create_hypothesis_keeps_two_distinct_claims_over_one_passage(client):
+    store = client.app.state.services.store
+    source = store.upsert_source(title="Synthetic tide study")
+    passage = {"source": {"uri": "hoard://fixture/document/93", "locator": "page:8", "revision": "sample-r2"},
+               "excerpt": "The water rose after dawn."}
+
+    def create(claim):
+        action = {"name": "darwin_create_hypothesis", "arguments": {
+            "source_id": source, "claim": claim, "evidence": [passage],
+        }}
+        return client.post("/api/ui/call", json=action).raise_for_status().json()
+
+    first = create("The rise follows the normal cycle.")
+    second = create("The rise follows a change in wind.")
+    assert first["ref"] != second["ref"] and first["evidence"] == second["evidence"] == [passage]
+    assert create(first["claim"]) == first
+    for idea in (first, second):
+        located = client.get(f"/api/locate/idea/{idea['idea_id']}").raise_for_status().json()
+        assert located["source_id"] == source

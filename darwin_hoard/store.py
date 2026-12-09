@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS capture_sources(capture_id INTEGER NOT NULL, source_i
 CREATE TABLE IF NOT EXISTS ideas(
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, source_id INTEGER REFERENCES sources(id), title TEXT, benefit TEXT,
   created REAL, updated REAL);
+CREATE TABLE IF NOT EXISTS hypotheses(
+  idea_id INTEGER PRIMARY KEY REFERENCES ideas(id), revision TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS proposals(
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, source_id INTEGER REFERENCES sources(id), idea_id INTEGER REFERENCES ideas(id),
   target TEXT, capability_key TEXT, state TEXT NOT NULL DEFAULT 'pendiente', reason TEXT, origin TEXT,
@@ -430,13 +432,17 @@ class Store:
     # ------------------------------------------------------------------ ideas, proposals, deliveries
 
     def upsert_idea(self, *, key: str, source_id: Optional[int], title: str, benefit: str = "") -> int:
-        now = time.time()
         with self.tx() as c:
-            row = c.execute("SELECT id FROM ideas WHERE key=?", (key,)).fetchone()
-            if row:
-                return int(row["id"])
-            return int(c.execute("INSERT INTO ideas(key, source_id, title, benefit, created, updated) VALUES (?,?,?,?,?,?)",
-                                 (key, source_id, title, benefit, now, now)).lastrowid)
+            return self.write_idea(c, key=key, source_id=source_id, title=title, benefit=benefit, now=time.time())
+
+    @staticmethod
+    def write_idea(c: sqlite3.Connection, *, key: str, source_id: Optional[int], title: str, now: float,
+                   benefit: str = "") -> int:
+        row = c.execute("SELECT id FROM ideas WHERE key=?", (key,)).fetchone()
+        if row:
+            return int(row["id"])
+        return int(c.execute("INSERT INTO ideas(key, source_id, title, benefit, created, updated) VALUES (?,?,?,?,?,?)",
+                             (key, source_id, title, benefit, now, now)).lastrowid)
 
     def upsert_proposal(self, *, key: str, source_id: Optional[int], target: str = "", state: Optional[str] = "pendiente", reason: str = "",
                         origin: str = "", idea_id: Optional[int] = None, capability_key: str = "", agora_space: str = "",

@@ -1,0 +1,175 @@
+import '/api/family/uri-links.js';
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  return node;
+}
+
+function statusLine() {
+  const line = element('p');
+  line.className = 'meta';
+  line.setAttribute('role', 'status');
+  return line;
+}
+
+function button(text, type = 'button') {
+  const control = element('button', text);
+  control.className = 'btn small';
+  control.type = type;
+  return control;
+}
+
+function field(parent, caption, tag = 'input') {
+  const wrapper = element('label', caption);
+  const control = element(tag);
+  control.required = true;
+  if (tag === 'textarea') control.rows = 2;
+  wrapper.append(control);
+  parent.append(wrapper);
+  return control;
+}
+
+function address(ref) {
+  return ref.locator ? ref.uri + '#' + encodeURIComponent(ref.locator) : ref.uri;
+}
+
+function asRef(value, revision) {
+  const [uri, locator] = value.trim().split(/#(.*)/s, 2);
+  return { uri, revision: revision.trim(), ...(locator ? { locator: decodeURIComponent(locator) } : {}) };
+}
+
+function itemURL(item) {
+  return '/?item=idea:' + item.idea_id + '#history';
+}
+
+function familyLink(ref, title) {
+  const links = element('hoard-links');
+  links.setAttribute('describe', 'false');
+  links.setAttribute('fallback', 'tab');
+  const link = element('a', title || address(ref));
+  link.href = address(ref);
+  links.append(link);
+  return links;
+}
+
+function showQuote(quote) {
+  const row = element('li');
+  row.append(element('blockquote', quote.excerpt), familyLink(quote.source),
+    element('span', label(' · Revisión ', ' · Revision ') + quote.source.revision));
+  return row;
+}
+
+function card(item) {
+  const view = element('article');
+  view.className = 'item hypothesis-card';
+  const heading = element('h3', label('Hipótesis inicial', 'Original hypothesis'));
+  const truth = element('p', item.claim);
+  const citations = element('ol');
+  citations.append(...item.evidence.map(showQuote));
+  const open = element('a', label('Abrir hipótesis', 'Open hypothesis'));
+  open.href = itemURL(item);
+  view.append(heading, truth, element('h4', label('Pasajes citados', 'Quoted passages')), citations, open);
+  return view;
+}
+
+function showItems(container, items) {
+  container.replaceChildren(...items.map(card));
+}
+
+export function makeHypotheses(sourceId) {
+  const panel = element('details');
+  panel.className = 'discovery-hypotheses';
+  const heading = element('summary', label('Hipótesis', 'Hypotheses'));
+  const list = element('div');
+  const form = element('form');
+  form.className = 'hypothesis-form';
+  const claim = field(form, label('Afirmación contrastable', 'Testable claim'), 'textarea');
+  const entries = element('div');
+  const shortcuts = element('datalist');
+  shortcuts.id = 'hypothesis-references-' + sourceId;
+  const quotes = [];
+  function addQuote() {
+    const group = element('fieldset');
+    group.append(element('legend', label('Pasaje', 'Passage') + ' ' + (quotes.length + 1)));
+    const ref = field(group, label('Dirección con localizador', 'Address with locator'));
+    ref.setAttribute('list', shortcuts.id);
+    const revision = field(group, label('Revisión del pasaje', 'Passage revision'));
+    const excerpt = field(group, label('Texto citado', 'Quoted text'), 'textarea');
+    const entry = { ref, revision, excerpt };
+    if (quotes.length) {
+      const remove = button(label('Quitar pasaje', 'Remove passage'));
+      remove.addEventListener('click', () => {
+        quotes.splice(quotes.indexOf(entry), 1);
+        group.remove();
+        Array.from(entries.querySelectorAll('legend')).forEach((item, index) => {
+          item.textContent = label('Pasaje', 'Passage') + ' ' + (index + 1);
+        });
+        extra.focus();
+      });
+      group.append(remove);
+    }
+    quotes.push(entry);
+    entries.append(group);
+    return ref;
+  }
+  addQuote();
+  const extra = button(label('Añadir otro pasaje', 'Add another passage'));
+  extra.addEventListener('click', () => addQuote().focus());
+  const save = button(label('Guardar hipótesis', 'Save hypothesis'), 'submit');
+  const status = statusLine();
+  const actions = element('div');
+  actions.className = 'inline-form';
+  actions.append(extra, save);
+  form.append(entries, shortcuts, actions);
+  panel.append(heading, list, form, status);
+
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    try {
+      const result = await call('darwin_hypotheses', { source_id: sourceId });
+      showItems(list, result.items);
+      const { references } = await call('darwin_source_references', { source_id: sourceId });
+      shortcuts.replaceChildren(...references.map(ref => new Option(ref.title, ref.address)));
+    } catch {
+      status.textContent = label('No se pudieron cargar las hipótesis.', 'Could not load hypotheses.');
+    }
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    save.disabled = true;
+    status.textContent = label('Guardando hipótesis…', 'Saving hypothesis…');
+    try {
+      const evidence = quotes.map(q => ({ source: asRef(q.ref.value, q.revision.value), excerpt: q.excerpt.value }));
+      const saved = await call('darwin_create_hypothesis', { source_id: sourceId, claim: claim.value.trim(), evidence });
+      const result = await call('darwin_hypotheses', { source_id: sourceId });
+      showItems(list, result.items);
+      status.replaceChildren(label('Hipótesis guardada. ', 'Hypothesis saved. '));
+      const link = element('a', label('Abrir guardada', 'Open saved hypothesis'));
+      link.href = itemURL(saved);
+      status.append(link);
+      form.reset();
+      entries.replaceChildren();
+      quotes.length = 0;
+      addQuote();
+    } catch {
+      status.textContent = label('No se pudo guardar la hipótesis. Puedes reintentar.', 'Could not save the hypothesis. You can retry.');
+    } finally {
+      save.disabled = false;
+    }
+  });
+  return panel;
+}
+
+export function mountHypothesisArrival() {
+  const match = /^idea:([1-9][0-9]*)$/.exec(PAGE.get('item') || '');
+  if (!match) return;
+  call('darwin_hypothesis', { idea_id: Number(match[1]) }).then(item => {
+    const view = card(item);
+    view.dataset.hypothesisArrival = '';
+    document.getElementById('filters').before(view);
+  }).catch(error => {
+    if (error.status !== 404) fail(error);
+  });
+}
