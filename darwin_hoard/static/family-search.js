@@ -7,6 +7,12 @@ const spheres = {
   freelance: label('Por cuenta propia', 'Freelance'),
 };
 
+let startReferenceSearch;
+
+export function openReferenceSearch(sourceId, title) {
+  startReferenceSearch?.({ sourceId, title });
+}
+
 const filters = document.getElementById('filters');
 if (filters) mountFamilySearch(filters);
 
@@ -33,16 +39,53 @@ function mountFamilySearch(filters) {
   for (const [value, text] of Object.entries(spheres)) sphere.add(new Option(text, value));
   sphere.value = 'personal';
   form.append(query, sphere, search);
-  panel.append(heading, form, status, results);
+  const context = document.createElement('div');
+  context.className = 'inline-form';
+  context.hidden = true;
+  const destination = document.createElement('span');
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'btn small';
+  done.textContent = label('Terminar', 'Done');
+  context.append(destination, done);
+  panel.append(heading, context, form, status, results);
   filters.before(panel);
-  if (!EMBED) installFamilyShortcut(panel, query);
   const links = enhance(results, { describe: false, fallback: 'tab' });
   let revision = 0;
+  let target;
+  let matches = [];
+
+  function focusSearch() {
+    if (state.view !== 'history') void show('history');
+    panel.open = true;
+    query.focus();
+  }
+
+  function showResults() {
+    results.replaceChildren(...matches.map(item => createResult(item, status, target)));
+    links.refresh();
+  }
+
+  startReferenceSearch = selected => {
+    target = selected;
+    context.hidden = false;
+    destination.textContent = label(`Añadir referencias a ${target.title}`, `Add references to ${target.title}`);
+    showResults();
+    focusSearch();
+  };
+  done.addEventListener('click', () => {
+    target = undefined;
+    context.hidden = true;
+    showResults();
+    query.focus();
+  });
+  if (!EMBED) installFamilyShortcut(focusSearch);
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const next = ++revision;
     const text = query.value.trim();
+    matches = [];
     results.replaceChildren();
     status.textContent = '';
     if (!text) return;
@@ -50,8 +93,8 @@ function mountFamilySearch(filters) {
     try {
       const answer = await call('darwin_search_family', { query: text, sphere: sphere.value });
       if (next !== revision) return;
-      for (const item of answer.items) results.append(createResult(item, status));
-      links.refresh();
+      matches = answer.items;
+      showResults();
       status.textContent = !answer.items.length
         ? label('No se encontraron resultados.', 'No results found.')
         : answer.cached ? label('Resultados guardados en memoria temporal.', 'Showing cached results.') : '';
@@ -61,7 +104,7 @@ function mountFamilySearch(filters) {
   });
 }
 
-function createResult(item, status) {
+function createResult(item, status, target) {
   const row = document.createElement('article');
   row.className = 'item';
   const link = document.createElement('a');
@@ -99,6 +142,7 @@ function createResult(item, status) {
     });
     row.append(save);
   }
+  if (target) row.append(referenceAction(item, target, status));
   if (item.snippet) {
     const preview = document.createElement('details');
     preview.className = 'family-preview';
@@ -134,13 +178,30 @@ async function revealDiscovery(sourceId) {
   detail.scrollIntoView({ block: 'center' });
 }
 
-function installFamilyShortcut(panel, query) {
-  function focusSearch() {
-    if (state.view !== 'history') void show('history');
-    panel.open = true;
-    query.focus();
-  }
+function referenceAction(item, target, status) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn small';
+  button.textContent = label('Añadir como referencia', 'Add as reference');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await call('darwin_source_references', {
+        address: item.address, title: item.title, source_id: target.sourceId,
+      });
+      const panel = document.querySelector(`.source-references[data-source-id="${target.sourceId}"]`);
+      panel?.dispatchEvent(new CustomEvent('references-updated', { detail: result.references }));
+      status.textContent = label(`Referencia añadida a ${target.title}.`, `Reference added to ${target.title}.`);
+      button.textContent = label('Referencia añadida', 'Reference added');
+    } catch {
+      status.textContent = label('No se pudo añadir la referencia. Puedes reintentar.', 'Could not add the reference. You can retry.');
+      button.disabled = false;
+    }
+  });
+  return button;
+}
 
+function installFamilyShortcut(focusSearch) {
   const link = document.createElement('a');
   link.href = '/?family=1#history';
   link.className = 'btn family-search-shortcut';

@@ -1,8 +1,9 @@
 import '/api/family/uri-links.js';
 
-export function makeSourceReferences(sourceId) {
+export function makeSourceReferences(sourceId, sourceTitle) {
   const panel = document.createElement('details');
   panel.className = 'source-references';
+  panel.dataset.sourceId = sourceId;
   const heading = document.createElement('summary');
   heading.textContent = label('Referencias de familia', 'Family references');
   const list = document.createElement('hoard-links');
@@ -24,7 +25,15 @@ export function makeSourceReferences(sourceId) {
   const status = document.createElement('p');
   status.className = 'meta';
   status.setAttribute('role', 'status');
-  form.append(address, title, add);
+  const search = document.createElement('button');
+  search.type = 'button';
+  search.className = 'btn small';
+  search.textContent = label('Buscar referencias', 'Search for references');
+  search.addEventListener('click', async () => {
+    const { openReferenceSearch } = await import('/family-search.js');
+    openReferenceSearch(sourceId, sourceTitle);
+  });
+  form.append(address, title, add, search);
   panel.append(heading, list, form, status);
   let loaded = false;
   let pending = false;
@@ -75,8 +84,16 @@ export function makeSourceReferences(sourceId) {
     }
   }
 
+  panel.addEventListener('references-updated', event => {
+    if (!pending) {
+      loaded = true;
+      add.disabled = false;
+      status.textContent = '';
+      render(event.detail);
+    }
+  });
   panel.addEventListener('toggle', () => {
-    if (panel.open && !loaded) void request({});
+    if (panel.open) void request({});
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();

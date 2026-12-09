@@ -196,3 +196,31 @@ def test_recent_discoveries_restore_the_legacy_entry_and_order_new_visits(server
         panel.get_by_role("link", name="Invented tide tool").click()
         sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_family_search_can_attach_a_result_to_the_open_discovery(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        address = "hoard://fixture/document/93#page:8"
+
+        def search_fixture(route):
+            if route.request.post_data_json["name"] != "darwin_search_family":
+                route.continue_()
+                return
+            route.fulfill(json={"items": [{"address": address, "app": "fixture", "title": "Synthetic study"}]})
+
+        page.route("**/api/ui/call", search_fixture)
+        page.goto(server + "/?open=1#history")
+        page.get_by_text("Family references", exact=True).click()
+        page.get_by_role("button", name="Search for references").click()
+        search = page.get_by_role("searchbox", name="Search the family")
+        sync_api.expect(search).to_be_focused()
+        sync_api.expect(page.get_by_text("Add references to Invented tide tool")).to_be_visible()
+        search.fill("Synthetic")
+        search.press("Enter")
+        page.get_by_role("button", name="Add as reference").click()
+        sync_api.expect(page.get_by_text("Reference added to Invented tide tool.")).to_be_visible()
+        panel = page.locator(".source-references")
+        sync_api.expect(panel.get_by_role("link", name="Synthetic study")).to_have_attribute("data-hoard-locator", "page:8")
+        sync_api.expect(search).to_have_value("Synthetic")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

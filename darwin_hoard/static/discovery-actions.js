@@ -69,7 +69,7 @@ function showDiscoveryActions() {
   });
   actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, makeSourceBrief(sourceId), address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
-  titleRow.after(actions, makeSourceEditor(sourceId), makeSourceReferences(sourceId));
+  titleRow.after(actions, makeSourceEditor(sourceId), makeSourceReferences(sourceId, heading.textContent.trim().replace(/^📌 /, '')));
 }
 
 function makeBackButton(sourceId) {
