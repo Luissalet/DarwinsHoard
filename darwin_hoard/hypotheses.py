@@ -88,6 +88,10 @@ class VariantArgs(IdeaArgs):
     claim: Text
 
 
+class RevisionArgs(Claim):
+    idea_id: int
+
+
 class DiscoveryLinkArgs(IdeaArgs):
     source_id: int | None
 
@@ -210,14 +214,24 @@ def draft(store: Store, args: DraftArgs) -> dict:
     return get(store, idea_id)
 
 
-def variant(store: Store, args: VariantArgs) -> dict:
-    parent = get(store, args.idea_id)
+def _derive(store: Store, parent: dict, data: dict, kind: str) -> dict:
     context = {key: parent[key] for key in ("flow_id", "scope", "project") if key in parent}
-    data = {"claim": args.claim, "evidence": parent["evidence"], "derived_from": parent["ref"], **context}
-    key = f"hypothesis-variant:{args.idea_id}:{_digest(data)}"
+    data = {**data, "derived_from": parent["ref"], **context}
+    key = f"hypothesis-{kind}:{parent['idea_id']}:{_digest(data)}"
     with store.tx() as connection:
         idea_id, _ = _write(store, connection, key, parent["source_id"], data)
     return get(store, idea_id)
+
+
+def variant(store: Store, args: VariantArgs) -> dict:
+    parent = get(store, args.idea_id)
+    return _derive(store, parent, {"claim": args.claim, "evidence": parent["evidence"]}, "variant")
+
+
+def revise(store: Store, args: RevisionArgs) -> dict:
+    parent = get(store, args.idea_id)
+    data = args.model_dump(exclude={"idea_id"}, exclude_none=True)
+    return _derive(store, parent, {**data, "derivation": "revision"}, "revision")
 
 
 def link_discovery(store: Store, args: DiscoveryLinkArgs) -> dict:

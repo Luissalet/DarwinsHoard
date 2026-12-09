@@ -71,7 +71,8 @@ function card(item) {
   const view = element('article');
   view.className = 'item hypothesis-card';
   view.dataset.hypothesisId = item.idea_id;
-  const heading = element('h3', label('Hipótesis inicial', 'Original hypothesis'));
+  const heading = element('h3', item.derivation === 'revision'
+    ? label('Hipótesis revisada', 'Revised hypothesis') : label('Hipótesis inicial', 'Original hypothesis'));
   const truth = element('p', item.claim);
   const citations = element('ol');
   citations.append(...item.evidence.map(showQuote));
@@ -81,7 +82,8 @@ function card(item) {
   if (item.origin) view.append(attribution(item.origin));
   if (item.derived_from) {
     const parent = element('p');
-    const original = element('a', label('Hipótesis de partida', 'Starting hypothesis'));
+    const original = element('a', item.derivation === 'revision'
+      ? label('Hipótesis anterior', 'Previous hypothesis') : label('Hipótesis de partida', 'Starting hypothesis'));
     original.href = itemURL({ idea_id: item.derived_from.uri.split('/').at(-1) });
     parent.append(original, element('span', label(' · Revisión ', ' · Revision ') + item.derived_from.revision));
     view.append(parent);
@@ -98,7 +100,7 @@ function card(item) {
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy, publishHypothesis(item.idea_id));
   const alternatives = comparison(item.idea_id);
-  view.append(verdicts, actions, variantForm(item.idea_id), alternatives.panel,
+  view.append(verdicts, actions, revisionForm(item), variantForm(item.idea_id), alternatives.panel,
     caseAction(item, values => drawVerdicts(verdicts, values), alternatives.refresh));
   return view;
 }
@@ -275,7 +277,15 @@ function showItems(container, items) {
   container.replaceChildren(...items.map(card));
 }
 
-function hypothesisForm(sourceId, onSaved) {
+function revisionForm(item) {
+  const panel = element('details');
+  const { form, claim } = hypothesisForm(null, null, item);
+  panel.append(element('summary', label('Revisar afirmación y pasajes', 'Revise claim and passages')), form);
+  panel.addEventListener('toggle', () => { if (panel.open) claim.focus(); });
+  return panel;
+}
+
+function hypothesisForm(sourceId, onSaved, initial = null) {
   const form = element('form');
   form.className = 'hypothesis-form';
   const claim = field(form, label('Afirmación contrastable', 'Testable claim'), 'textarea');
@@ -283,34 +293,51 @@ function hypothesisForm(sourceId, onSaved) {
   const shortcuts = sourceId ? element('datalist') : null;
   if (shortcuts) shortcuts.id = 'hypothesis-references-' + sourceId;
   const quotes = [];
-  function addQuote() {
+  function numberQuotes() {
+    quotes.forEach(({ legend, remove }, index) => {
+      legend.textContent = label('Pasaje', 'Passage') + ' ' + (index + 1);
+      remove.hidden = quotes.length === 1;
+    });
+  }
+
+  function addQuote(seed) {
     const group = element('fieldset');
-    group.append(element('legend', label('Pasaje', 'Passage') + ' ' + (quotes.length + 1)));
+    const legend = element('legend');
+    group.append(legend);
     const ref = field(group, label('Dirección con localizador', 'Address with locator'));
     if (shortcuts) ref.setAttribute('list', shortcuts.id);
     const revision = field(group, label('Revisión del pasaje', 'Passage revision'));
     const excerpt = field(group, label('Texto citado', 'Quoted text'), 'textarea');
-    const entry = { ref, revision, excerpt };
-    if (quotes.length) {
-      const remove = button(label('Quitar pasaje', 'Remove passage'));
-      remove.addEventListener('click', () => {
-        quotes.splice(quotes.indexOf(entry), 1);
-        group.remove();
-        Array.from(entries.querySelectorAll('legend')).forEach((item, index) => {
-          item.textContent = label('Pasaje', 'Passage') + ' ' + (index + 1);
-        });
-        extra.focus();
-      });
-      group.append(remove);
+    if (seed) {
+      ref.value = address(seed.source);
+      revision.value = seed.source.revision;
+      excerpt.value = seed.excerpt;
     }
+    const remove = button(label('Quitar pasaje', 'Remove passage'));
+    const entry = { ref, revision, excerpt, legend, remove };
+    remove.addEventListener('click', () => {
+      quotes.splice(quotes.indexOf(entry), 1);
+      group.remove();
+      numberQuotes();
+      extra.focus();
+    });
+    group.append(remove);
     quotes.push(entry);
     entries.append(group);
+    numberQuotes();
     return ref;
   }
-  addQuote();
+
+  function reset() {
+    claim.value = initial?.claim || '';
+    entries.replaceChildren();
+    quotes.length = 0;
+    (initial?.evidence || [null]).forEach(addQuote);
+  }
+  reset();
   const extra = button(label('Añadir otro pasaje', 'Add another passage'));
   extra.addEventListener('click', () => addQuote().focus());
-  const save = button(label('Guardar hipótesis', 'Save hypothesis'), 'submit');
+  const save = button(initial ? label('Guardar revisión', 'Save revision') : label('Guardar hipótesis', 'Save hypothesis'), 'submit');
   const status = statusLine();
   const actions = element('div');
   actions.className = 'inline-form';
@@ -325,16 +352,16 @@ function hypothesisForm(sourceId, onSaved) {
     status.textContent = label('Guardando hipótesis…', 'Saving hypothesis…');
     try {
       const evidence = quotes.map(q => ({ source: asRef(q.ref.value, q.revision.value), excerpt: q.excerpt.value }));
-      const saved = await call('darwin_create_hypothesis', { source_id: sourceId, claim: claim.value.trim(), evidence });
-      onSaved(saved);
-      status.replaceChildren(label('Hipótesis guardada. ', 'Hypothesis saved. '));
-      const link = element('a', label('Abrir guardada', 'Open saved hypothesis'));
+      const tool = initial ? 'darwin_revise_hypothesis' : 'darwin_create_hypothesis';
+      const context = initial ? { idea_id: initial.idea_id } : { source_id: sourceId };
+      const saved = await call(tool, { ...context, claim: claim.value.trim(), evidence });
+      onSaved?.(saved);
+      status.replaceChildren(initial ? label('Revisión guardada. ', 'Revision saved. ') : label('Hipótesis guardada. ', 'Hypothesis saved. '));
+      const link = element('a', initial
+        ? label('Abrir revisión guardada', 'Open saved revision') : label('Abrir guardada', 'Open saved hypothesis'));
       link.href = itemURL(saved);
       status.append(link);
-      form.reset();
-      entries.replaceChildren();
-      quotes.length = 0;
-      addQuote();
+      reset();
     } catch {
       status.textContent = label('No se pudo guardar la hipótesis. Puedes reintentar.', 'Could not save the hypothesis. You can retry.');
     } finally {

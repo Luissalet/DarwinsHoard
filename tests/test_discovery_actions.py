@@ -798,3 +798,33 @@ def test_refresh_case_verdicts_uses_one_assessment_and_one_shared_source_for_alt
             "source": {"uri": "hoard://coase/source/proof", "locator": "chars:0-14", "revision": "proof-version"},
             "excerpt": "The water rose",
         }
+
+
+def test_revise_hypothesis_stores_amended_evidence_without_changing_the_previous_revision(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    source_id = client.app.state.services.store.upsert_source(title="Fictional estuary investigation")
+    old_quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}
+    new_quote = {"source": {"uri": "hoard://fixture/document/log", "locator": "section:Spring", "revision": "r9"},
+                 "excerpt": "A revised fictional reading."}
+    original = tool("darwin_create_hypothesis", {
+        "source_id": source_id, "claim": "The water level increased.", "evidence": [old_quote],
+    })
+    tool("hypothesis_verdict_from_case", {
+        "v": 1, "request_id": "estuary-revision-verdict", "flow_id": "estuary-study",
+        "origin": {"uri": "hoard://coase/hypothesis/test", "revision": "d2"}, "scope": {"sphere": "work"},
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "payload": {"hypothesis": original["ref"], "verdict": "refute", "proof": old_quote},
+    })
+    before = tool("darwin_hypothesis", {"idea_id": original["idea_id"]})
+    args = {"idea_id": original["idea_id"], "claim": "The water level changed with the tide.",
+            "evidence": [new_quote]}
+    amended = tool("darwin_revise_hypothesis", args)
+    assert amended["source_id"] == source_id and amended["derived_from"] == original["ref"]
+    assert amended["derivation"] == "revision" and amended["claim"] == args["claim"]
+    assert amended["ref"] != original["ref"] and amended["evidence"] == [new_quote]
+    assert amended["verdicts"] == [] and amended["deliveries"] == []
+    assert tool("darwin_revise_hypothesis", args) == amended
+    assert tool("darwin_hypothesis", {"idea_id": original["idea_id"]}) == before

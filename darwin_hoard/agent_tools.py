@@ -746,6 +746,8 @@ TOOLS: list[Tool] = [
          hypotheses.DraftArgs, ann(idempotent=True), lambda s, a: hypotheses.draft(s.store, a)),
     Tool("darwin_fork_hypothesis", _d("Form an independent hypothesis with the same exact evidence and a link to the original."),
          hypotheses.VariantArgs, ann(idempotent=True), lambda s, a: hypotheses.variant(s.store, a)),
+    Tool("darwin_revise_hypothesis", _d("Save amended evidence and claim as a new hypothesis linked to the preceding version."),
+         hypotheses.RevisionArgs, ann(idempotent=True), lambda s, a: hypotheses.revise(s.store, a)),
     Tool("darwin_link_hypothesis", _d("Associate a hypothesis with a discovery, or clear the discovery with null."),
          hypotheses.DiscoveryLinkArgs, ann(idempotent=True), lambda s, a: hypotheses.link_discovery(s.store, a)),
     Tool("darwin_hypothesis_index", _d("List hypotheses, linked discoveries and delivery or verdict states for quick navigation."),
