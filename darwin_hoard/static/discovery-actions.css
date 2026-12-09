@@ -2,3 +2,7 @@
   margin-inline-start: auto;
   min-block-size: 44px;
 }
+
+.discovery-address {
+  inline-size: min(100%, 22rem);
+}

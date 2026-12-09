@@ -37,3 +37,16 @@ def test_family_capture_link_prefills_the_existing_form(server, browser):
         item = saved.value.json()["sources"][0]["source"]
         assert item["summary"] == reference
         assert item["meta"]["family_uri"] == "hoard://fixture/document/72"
+
+
+def test_copy_discovery_address_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async value => { window.copiedDiscovery = value; } },
+        });""")
+        page.goto(server + "/?open=1#history")
+        page.get_by_role("button", name="Copy address").click()
+        sync_api.expect(page.get_by_text("Address copied.")).to_be_visible()
+        assert page.evaluate("window.copiedDiscovery") == "hoard://darwin/source/1"
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

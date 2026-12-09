@@ -36,7 +36,32 @@ function showDiscoveryActions() {
       publish.disabled = false;
     }
   });
-  actions.append(publish, status);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn small';
+  copy.textContent = label('Copiar dirección', 'Copy address');
+  const address = document.createElement('input');
+  address.className = 'discovery-address';
+  address.setAttribute('aria-label', label('Dirección del hallazgo', 'Discovery address'));
+  address.readOnly = true;
+  address.hidden = true;
+  address.value = `hoard://darwin/source/${sourceId}`;
+  const copied = document.createElement('span');
+  copied.className = 'meta';
+  copied.setAttribute('role', 'status');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(address.value);
+      address.hidden = true;
+      copied.textContent = label('Dirección copiada.', 'Address copied.');
+    } catch {
+      address.hidden = false;
+      address.focus();
+      address.select();
+      copied.textContent = label('Dirección seleccionada para copiar.', 'Address selected for copying.');
+    }
+  });
+  actions.append(publish, copy, address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions);
 }
