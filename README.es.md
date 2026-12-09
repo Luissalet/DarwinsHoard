@@ -115,6 +115,8 @@ La API REST incluye `/api/health`, `/api/discoveries`, `/api/coverage`, `/api/ra
 
 **App Dock.** Junto a un chat de Faustus, la página registra `darwin_open`, `darwin_filter` y `darwin_view` mediante `window.HoardApp`. Permiten abrir un hallazgo por id o por una coincidencia única de título, aplicar filtros del historial y cambiar de sección. Si un título coincide con varios hallazgos, se devuelven los candidatos. El Dock informa de la sección, la selección y los filtros del historial, y `dock/changed` refresca la vista y conserva los borradores del hallazgo seleccionado.
 
+**Lectura en sombra contra Mopple's Hoard.** El ajuste `knowledge.backend` (`PUT /api/settings`, cuerpo `{"knowledge.backend": "shadow"}`) vale `local` por defecto: `darwin_find` responde desde la base local y no se ejecuta nada más. Con `shadow` la respuesta local se devuelve sin cambios y, en las búsquedas de texto de la primera página, la misma pregunta se hace en segundo plano a Mopple (tipo `source`, app de origen `darwin`) y se compara por id de fuente; la comparación (ids, recuentos y tiempos, nunca texto) se guarda en `data/mopple-shadow.jsonl` (últimas 2000 líneas) y `/api/health` añade un bloque `knowledge`. `mopple` aún no está construido y se comporta como `shadow`.
+
 ## Estructura del proyecto
 
 | Ruta | Contenido |

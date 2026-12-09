@@ -8,7 +8,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import backing, coverage, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
+from . import backing, coverage, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, repo_of, source_key
 from .errors import DarwinError
 from .hoard_link.agentkit import Empty, Tool, ann
@@ -343,7 +343,21 @@ def _find(s: Services, a: FindArgs) -> dict[str, Any]:
             args = views.apply_filter(s.store, saved, args)
         except KeyError as exc:
             raise DarwinError("not_found", str(exc), "List them with darwin_saved_filters.") from exc
-    return query.find(s.store, **args)
+    started = time.perf_counter()
+    result = query.find(s.store, **args)
+    if s.settings.get("knowledge.backend") in ("shadow", "mopple"):      # local (default): nothing else runs
+        _shadow_find(s, args, result, (time.perf_counter() - started) * 1000)
+    return result
+
+
+def _shadow_find(s: Services, args: dict[str, Any], result: dict[str, Any], local_ms: float) -> None:
+    """Ask Mopple the same text question in the background and compare ids; never changes or delays the answer."""
+    text = str(args.get("query") or "").strip()
+    if not text or args.get("offset"):          # only text searches from the first page are comparable
+        return
+    others = ("state", "target", "channel", "kind", "pinned", "commented", "radar_from", "radar_to")
+    s.shadow.submit(text, [mopple_shadow.hit_id(i["id"]) for i in result["items"]], local_ms,
+                    filtered=any(args.get(k) not in (None, "") for k in others), limit=int(args.get("limit") or 50))
 
 
 def _coverage(s: Services, a: CoverageArgs) -> dict[str, Any]:
