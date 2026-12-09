@@ -38,3 +38,31 @@ if (detail) {
   new MutationObserver(showDiscoveryActions).observe(detail, { childList: true });
   showDiscoveryActions();
 }
+
+const quickAdd = document.getElementById('quick-add');
+const captureText = document.getElementById('add-full');
+
+function openCapture() {
+  quickAdd.requestSubmit();
+  captureText.focus();
+}
+
+if (quickAdd && captureText && !EMBED) {
+  const styles = document.createElement('link');
+  styles.rel = 'stylesheet';
+  styles.href = '/discovery-actions.css';
+  document.head.append(styles);
+
+  const mobileAdd = document.createElement('button');
+  mobileAdd.type = 'button';
+  mobileAdd.className = 'btn primary mobile-discovery-add';
+  mobileAdd.textContent = label('Añadir', 'Add');
+  mobileAdd.setAttribute('aria-haspopup', 'dialog');
+  mobileAdd.setAttribute('aria-controls', 'add-dialog');
+  mobileAdd.addEventListener('click', openCapture);
+  const narrow = matchMedia('(max-width: 1000px)');
+  const showMobileAdd = () => { mobileAdd.hidden = !narrow.matches; };
+  narrow.addEventListener('change', showMobileAdd);
+  showMobileAdd();
+  document.querySelector('.top .brand').after(mobileAdd);
+}
