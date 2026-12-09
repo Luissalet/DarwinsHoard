@@ -388,3 +388,46 @@ def test_retry_working_hypotheses_keeps_the_filters_and_last_results_at_mobile_w
         sync_api.expect(retry).to_be_hidden()
         sync_api.expect(index.get_by_role("link")).to_have_text(["Fictional tide changes"])
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_add_exact_case_proof_to_a_revision_preserves_the_working_draft(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        citation = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                    "excerpt": "A fictional reading."}
+        proof = {"source": {"uri": "hoard://coase/source/estuary", "locator": "chars:7-22", "revision": "proof-r1"},
+                 "excerpt": "The water rose."}
+        original = tool("darwin_create_hypothesis", {"claim": "A fictional tide affected the buoy.", "evidence": [citation]})
+        tool("hypothesis_verdict_from_case", {
+            "v": 1, "request_id": "estuary-proof-edit", "flow_id": "estuary",
+            "origin": {"uri": "hoard://coase/hypothesis/test", "revision": "r2"},
+            "project": {"uri": "hoard://atlas/project/test", "revision": "p1"}, "scope": {"sphere": "work"},
+            "payload": {"hypothesis": original["ref"], "verdict": "support", "proof": proof},
+        })
+        page.goto(server + f"/?item=idea:{original['idea_id']}#history")
+        card = page.locator("[data-hypothesis-arrival]")
+        card.get_by_text("Revise claim and passages", exact=True).click()
+        claim = card.get_by_role("textbox", name="Testable claim")
+        revised_claim = "The fictional buoy reading changed at high tide."
+        claim.fill(revised_claim)
+        add = card.get_by_role("button", name="Add proof to revision")
+        add.click()
+        add.click()
+        sync_api.expect(card.locator("fieldset:visible")).to_have_count(2)
+        new_quote = card.get_by_role("group", name="Passage 2")
+        sync_api.expect(new_quote.get_by_label("Address with locator")).to_be_focused()
+        sync_api.expect(new_quote.get_by_label("Passage revision")).to_have_value("proof-r1")
+        sync_api.expect(new_quote.get_by_label("Quoted text")).to_have_value(proof["excerpt"])
+        sync_api.expect(claim).to_have_value(revised_claim)
+        card.get_by_role("button", name="Save revision").click()
+        card.get_by_role("link", name="Open saved revision").click()
+        revised_id = int(page.url.split("idea:")[1].split("#")[0])
+        amended = tool("darwin_hypothesis", {"idea_id": revised_id})
+        assert amended["evidence"] == [citation, proof] and amended["claim"] == revised_claim
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

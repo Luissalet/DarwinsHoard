@@ -91,7 +91,9 @@ function card(item) {
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
   const verdicts = element('section');
   verdicts.className = 'hypothesis-verdicts';
-  drawVerdicts(verdicts, item.verdicts);
+  const editing = revisionForm(item);
+  const updateVerdicts = values => drawVerdicts(verdicts, values, editing.useProof);
+  updateVerdicts(item.verdicts);
   const copy = makeMarkdownBrief('darwin_hypothesis_brief', { idea_id: item.idea_id },
     label('Copiar hipótesis Markdown', 'Copy hypothesis as Markdown'));
   const actions = element('div');
@@ -100,8 +102,8 @@ function card(item) {
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy, publishHypothesis(item.idea_id));
   const alternatives = comparison(item.idea_id);
-  view.append(verdicts, actions, revisionForm(item), variantForm(item.idea_id), alternatives.panel,
-    caseAction(item, values => drawVerdicts(verdicts, values), alternatives.refresh));
+  view.append(verdicts, actions, editing.panel, variantForm(item.idea_id), alternatives.panel,
+    caseAction(item, updateVerdicts, alternatives.refresh));
   return view;
 }
 
@@ -137,7 +139,7 @@ function verdictLabel(value) {
   return labels[value] || value;
 }
 
-function drawVerdicts(container, values) {
+function drawVerdicts(container, values, useProof) {
   container.replaceChildren();
   if (!values.length) return;
   container.append(element('h4', label('Veredictos recibidos', 'Received verdicts')));
@@ -152,6 +154,11 @@ function drawVerdicts(container, values) {
       row.append(element('blockquote', verdict.proof.excerpt),
         familyLink(verdict.proof.source, label('Abrir prueba', 'Open proof')),
         element('span', label(' · Revisión ', ' · Revision ') + verdict.proof.source.revision));
+      if (useProof && !verdict.stale) {
+        const add = button(label('Añadir prueba a la revisión', 'Add proof to revision'));
+        add.addEventListener('click', () => useProof(verdict.proof));
+        row.append(' ', add);
+      }
     } else {
       row.append(element('p', label('Pasaje exacto no disponible.', 'Exact passage unavailable.')));
     }
@@ -279,10 +286,23 @@ function showItems(container, items) {
 
 function revisionForm(item) {
   const panel = element('details');
-  const { form, claim } = hypothesisForm(null, null, item);
-  panel.append(element('summary', label('Revisar afirmación y pasajes', 'Revise claim and passages')), form);
-  panel.addEventListener('toggle', () => { if (panel.open) claim.focus(); });
-  return panel;
+  const feedback = statusLine();
+  const { form, claim, includeQuote } = hypothesisForm(null, () => { feedback.textContent = ''; }, item);
+  panel.append(element('summary', label('Revisar afirmación y pasajes', 'Revise claim and passages')), form, feedback);
+  panel.addEventListener('toggle', () => {
+    if (panel.open && !form.contains(document.activeElement)) claim.focus();
+  });
+  return {
+    panel,
+    useProof(proof) {
+      panel.open = true;
+      const { control, added } = includeQuote(proof);
+      feedback.textContent = added
+        ? label('Prueba añadida a la revisión.', 'Proof added to the revision.')
+        : label('La prueba ya figura en la revisión.', 'The proof is already in the revision.');
+      control.focus();
+    },
+  };
 }
 
 function hypothesisForm(sourceId, onSaved, initial = null) {
@@ -368,7 +388,14 @@ function hypothesisForm(sourceId, onSaved, initial = null) {
       save.disabled = false;
     }
   });
-  return { form, claim, shortcuts };
+  function includeQuote(quote) {
+    const uri = address(quote.source);
+    const existing = quotes.find(({ ref, revision, excerpt }) =>
+      ref.value.trim() === uri && revision.value.trim() === quote.source.revision && excerpt.value === quote.excerpt);
+    return existing ? { control: existing.ref, added: false } : { control: addQuote(quote), added: true };
+  }
+
+  return { form, claim, shortcuts, includeQuote };
 }
 
 export function makeHypotheses(sourceId) {
