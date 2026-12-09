@@ -219,25 +219,72 @@ function mountHypothesisIndex() {
   const heading = element('summary', label('Hipótesis de trabajo', 'Working hypotheses'));
   const list = element('ul');
   const status = statusLine();
-  panel.append(heading, list, status);
+  const filters = element('div');
+  filters.className = 'inline-form';
+  const query = field(filters, label('Buscar hipótesis', 'Search hypotheses'));
+  query.type = 'search';
+  query.required = false;
+  const state = field(filters, label('Estado de hipótesis', 'Hypothesis status'), 'select');
+  const states = {
+    all: label('Todas', 'All'),
+    unsent: label('Sin enviar', 'Not sent'),
+    incomplete: label('Envío por completar', 'Delivery incomplete'),
+    sent: label('En expediente', 'In case'),
+    verdict: label('Con veredicto', 'With verdict'),
+  };
+  Object.entries(states).forEach(([value, name]) => state.add(new Option(name, value)));
+  panel.append(heading, filters, status, list);
   document.getElementById('ask-form').before(panel);
+  let entries;
+
+  function normalize(value) {
+    return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
+  }
+
+  function render() {
+    if (!entries) return;
+    const words = normalize(query.value.trim()).split(/\s+/);
+    const visible = entries.filter(item => {
+      const claim = normalize(item.claim);
+      return (state.value === 'all' || hypothesisStates(item).includes(state.value)) &&
+        words.every(word => claim.includes(word));
+    });
+    list.replaceChildren(...visible.map(item => {
+      const row = element('li');
+      const link = element('a', item.claim);
+      link.href = itemURL(item);
+      const badges = element('span', ' · ' + hypothesisStates(item).map(value => states[value]).join(' · '));
+      badges.className = 'meta';
+      row.append(link, badges);
+      return row;
+    }));
+    status.textContent = !entries.length
+      ? label('Aún no hay hipótesis.', 'No hypotheses yet.')
+      : !visible.length
+        ? label('No hay hipótesis con esos filtros.', 'No hypotheses match these filters.')
+        : label(visible.length + ' hipótesis', visible.length + (visible.length === 1 ? ' hypothesis' : ' hypotheses'));
+  }
+
+  query.addEventListener('input', render);
+  state.addEventListener('change', render);
   panel.addEventListener('toggle', async () => {
     if (!panel.open) return;
+    entries = undefined;
+    list.replaceChildren();
     status.textContent = label('Cargando hipótesis…', 'Loading hypotheses…');
     try {
-      const { items } = await call('darwin_hypotheses', {});
-      list.replaceChildren(...items.map(item => {
-        const row = element('li');
-        const link = element('a', item.claim);
-        link.href = itemURL(item);
-        row.append(link);
-        return row;
-      }));
-      status.textContent = items.length ? '' : label('Aún no hay hipótesis.', 'No hypotheses yet.');
+      const { items } = await call('darwin_hypothesis_index', {});
+      entries = items;
+      render();
     } catch {
       status.textContent = label('No se pudieron cargar las hipótesis. Vuelve a abrir la sección.', 'Could not load hypotheses. Reopen this section.');
     }
   });
+}
+
+function hypothesisStates(item) {
+  const values = ['incomplete', 'sent', 'verdict'].filter(value => item[value]);
+  return values.length ? values : ['unsent'];
 }
 
 export function mountHypothesisArrival() {

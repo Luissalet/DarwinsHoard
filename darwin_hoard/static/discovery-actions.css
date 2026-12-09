@@ -161,3 +161,9 @@
   margin: 6px 0;
   white-space: pre-wrap;
 }
+
+
+.hypothesis-index li {
+  margin-block: 4px;
+  overflow-wrap: anywhere;
+}

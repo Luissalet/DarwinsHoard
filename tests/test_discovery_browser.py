@@ -224,3 +224,32 @@ def test_family_search_can_attach_a_result_to_the_open_discovery(server, browser
         sync_api.expect(panel.get_by_role("link", name="Synthetic study")).to_have_attribute("data-hoard-locator", "page:8")
         sync_api.expect(search).to_have_value("Synthetic")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_filter_working_hypotheses_by_text_and_case_status(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="es-ES") as context:
+        page = context.new_page()
+
+        def mock_index(route):
+            if route.request.post_data_json["name"] != "darwin_hypothesis_index":
+                route.continue_()
+                return
+            route.fulfill(json={"items": [
+                {"idea_id": 1, "claim": "Viento y presión", "sent": True, "verdict": True},
+                {"idea_id": 2, "claim": "Cambio de estación", "incomplete": True},
+                {"idea_id": 3, "claim": "Viento y oleaje"},
+            ]})
+
+        page.route("**/api/ui/call", mock_index)
+        page.goto(server + "/")
+        page.get_by_text("Hipótesis de trabajo", exact=True).click()
+        index = page.locator(".hypothesis-index")
+        sync_api.expect(index.get_by_role("link")).to_have_count(3)
+        index.get_by_role("searchbox", name="Buscar hipótesis").fill("presion viento")
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y presión"])
+        state = index.get_by_role("combobox", name="Estado de hipótesis")
+        state.select_option("incomplete")
+        sync_api.expect(index.get_by_text("No hay hipótesis con esos filtros.")).to_be_visible()
+        index.get_by_role("searchbox", name="Buscar hipótesis").clear()
+        sync_api.expect(index.get_by_role("link", name="Cambio de estación")).to_have_attribute("href", "/?item=idea:2#history")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

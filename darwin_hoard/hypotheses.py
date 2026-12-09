@@ -124,6 +124,20 @@ def listing(store: Store, source_id: int | None = None) -> dict:
     return {"items": [_item(row) for row in rows]}
 
 
+def index(store: Store) -> dict:
+    return {"items": store.q(
+        """
+        SELECT h.idea_id, i.title AS claim,
+          EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
+            AND json_extract(d.response, '$.status')='done') AS sent,
+          EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
+            AND json_extract(d.response, '$.status')<>'done') AS incomplete,
+          EXISTS(SELECT 1 FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdict
+        FROM hypotheses h JOIN ideas i ON i.id=h.idea_id ORDER BY h.idea_id DESC
+        """
+    )}
+
+
 def comparison(store: Store, idea_id: int) -> dict:
     item = get(store, idea_id)
     rows = store.q(
