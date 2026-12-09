@@ -96,7 +96,7 @@ function card(item) {
   const share = makeAddressCopy(new URL(itemURL(item), location.href).href,
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy);
-  const alternatives = comparison(item);
+  const alternatives = comparison(item.idea_id);
   view.append(verdicts, actions, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, values => drawVerdicts(verdicts, values), alternatives.refresh));
   return view;
@@ -165,7 +165,7 @@ function variantForm(ideaId) {
 }
 
 
-function comparison(item) {
+function comparison(ideaId) {
   const panel = element('details');
   const heading = element('summary', label('Otras hipótesis con las mismas citas', 'Other hypotheses with the same citations'));
   const list = element('ul');
@@ -175,8 +175,7 @@ function comparison(item) {
     if (!panel.open) return;
     status.textContent = label('Buscando hipótesis…', 'Looking for hypotheses…');
     try {
-      const { items } = await call('darwin_compare_hypotheses', { idea_id: item.idea_id });
-      const saved = item.deliveries.filter(({ receipt, can_reuse }) => receipt.status === 'done' && can_reuse);
+      const { items, saved_cases: saved = [] } = await call('darwin_compare_hypotheses', { idea_id: ideaId });
       list.replaceChildren(...items.map(peer => {
         const row = element('li');
         const link = element('a', peer.claim);
@@ -209,14 +208,14 @@ function comparison(item) {
   return { panel, refresh };
 }
 
-function savedCaseAction(ideaId, deliveries) {
+function savedCaseAction(ideaId, savedCases) {
   const panel = element('details');
   const heading = element('summary', label('Enviar a un expediente ya usado', 'Send to a previously used case'));
   const form = element('form');
   form.className = 'hypothesis-form';
   const cases = field(form, label('Expediente de la hipótesis inicial', 'Case of the original hypothesis'), 'select');
-  for (const { case: destination, receipt } of deliveries) {
-    cases.add(new Option(address(destination) + ' · ' + destination.revision, receipt.request_id));
+  for (const { case: destination, request_id } of savedCases) {
+    cases.add(new Option(address(destination) + ' · ' + destination.revision, request_id));
   }
   const send = button(label('Enviar esta hipótesis', 'Send this hypothesis'), 'submit');
   const status = statusLine();
@@ -636,7 +635,6 @@ function caseAction(item, updateVerdicts, refreshComparison) {
     try {
       const result = await call(tool, args());
       const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
-      item.deliveries = latest.deliveries;
       deliveriesView(deliveries, latest.deliveries, resume, review);
       void refreshComparison();
       const messages = {

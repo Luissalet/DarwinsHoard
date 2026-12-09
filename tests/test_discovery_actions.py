@@ -651,6 +651,8 @@ def test_send_alternative_reuses_the_confirmed_case_and_its_project_context(clie
     project = {"uri": "hoard://atlas/project/test", "revision": "project-r3"}
     delivery = tool("darwin_send_hypothesis", {"idea_id": first["idea_id"], "case": case,
                                                "scope": scope, "project": project})
+    compared = tool("darwin_compare_hypotheses", {"idea_id": first["idea_id"]})
+    assert compared["saved_cases"] == [{"request_id": delivery["request_id"], "case": case}]
     args = {"idea_id": second["idea_id"], "request_id": delivery["request_id"]}
     alternative = tool("darwin_send_hypothesis_to_saved_case", args)
     assert delivery["result"] != alternative["result"]

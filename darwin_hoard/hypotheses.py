@@ -115,8 +115,7 @@ def _item(row: dict) -> dict:
 
 
 _SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id, "
-           "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response), "
-           "'can_reuse', EXISTS(SELECT 1 FROM hypothesis_dispatch_inputs i WHERE i.request_id=d.request_id))) "
+           "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response))) "
            "FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id) AS deliveries, "
            "(SELECT json_group_array(json(v.data)) FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdicts "
            "FROM hypotheses h JOIN ideas i ON i.id=h.idea_id")
@@ -172,10 +171,18 @@ def comparison(store: Store, idea_id: int) -> dict:
         """,
         (_json(item["evidence"]), idea_id),
     )
-    return {"items": [{"idea_id": row["idea_id"], "ref": _ref(row["idea_id"], row["revision"]),
-                       "claim": row["claim"], "shared": json.loads(row["shared"]),
-                       "verdicts": json.loads(row["verdicts"]), "origin": json.loads(row["origin"]) if row["origin"] else None}
-                      for row in rows]}
+    confirmed = store.q(
+        "SELECT d.request_id, d.target FROM hypothesis_dispatches d JOIN hypothesis_dispatch_inputs i USING(request_id) "
+        "WHERE d.idea_id=? AND json_extract(d.response, '$.status')='done' ORDER BY d.rowid DESC",
+        (idea_id,),
+    )
+    return {
+        "items": [{"idea_id": row["idea_id"], "ref": _ref(row["idea_id"], row["revision"]),
+                   "claim": row["claim"], "shared": json.loads(row["shared"]),
+                   "verdicts": json.loads(row["verdicts"]), "origin": json.loads(row["origin"]) if row["origin"] else None}
+                  for row in rows],
+        "saved_cases": [{"request_id": row["request_id"], "case": json.loads(row["target"])} for row in confirmed],
+    }
 
 
 def _write(store: Store, connection, key: str, source_id: int | None, data: dict) -> tuple[int, str]:
