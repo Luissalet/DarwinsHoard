@@ -253,3 +253,36 @@ def test_filter_working_hypotheses_by_text_and_case_status(server, browser):
         index.get_by_role("searchbox", name="Buscar hipótesis").clear()
         sync_api.expect(index.get_by_role("link", name="Cambio de estación")).to_have_attribute("href", "/?item=idea:2#history")
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_back_to_working_hypotheses_restores_the_filters_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        response = page.request.post(server + "/api/ui/call", data={
+            "name": "discovery_from_evidence",
+            "arguments": {
+                "v": 1, "request_id": "fictional-return-wind", "flow_id": "wind-study",
+                "origin": {"uri": "hoard://fixture/note/wind", "revision": "note-r1"},
+                "scope": {"sphere": "work"},
+                "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+                "payload": {"claim": "Return to a fictional wind study",
+                            "evidence": [{"source": {"uri": "hoard://fixture/document/wind",
+                                                     "locator": "page:8", "revision": "r3"},
+                                          "excerpt": "A fictional reading."}]},
+            },
+        })
+        assert response.ok
+        page.goto(server + "/")
+        page.get_by_text("Working hypotheses", exact=True).click()
+        index = page.locator(".hypothesis-index")
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        state = index.get_by_role("combobox", name="Hypothesis status")
+        query.fill("fictional wind")
+        state.select_option("unsent")
+        index.get_by_role("link", name="Return to a fictional wind study").click()
+        page.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(query).to_be_visible()
+        sync_api.expect(query).to_have_value("fictional wind")
+        sync_api.expect(state).to_have_value("unsent")
+        sync_api.expect(index.get_by_role("link", name="Return to a fictional wind study")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

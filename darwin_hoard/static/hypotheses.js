@@ -297,7 +297,23 @@ function mountHypothesisIndex() {
   panel.append(heading, filters, status, list);
   document.getElementById('ask-form').before(panel);
   let entries;
+  const filterKey = 'darwin.hypothesis-index';
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(filterKey));
+    query.value = saved?.query || '';
+    if (Object.hasOwn(states, saved?.state)) state.value = saved.state;
+  } catch {
+    // The index still works when storage is disabled.
+  }
 
+  function changeFilters() {
+    try {
+      sessionStorage.setItem(filterKey, JSON.stringify({ query: query.value, state: state.value }));
+    } catch {
+      // The current filters remain usable.
+    }
+    render();
+  }
 
   function render() {
     if (!entries) return;
@@ -323,8 +339,8 @@ function mountHypothesisIndex() {
         : label(visible.length + ' hipótesis', visible.length + (visible.length === 1 ? ' hypothesis' : ' hypotheses'));
   }
 
-  query.addEventListener('input', render);
-  state.addEventListener('change', render);
+  query.addEventListener('input', changeFilters);
+  state.addEventListener('change', changeFilters);
   panel.addEventListener('toggle', async () => {
     if (!panel.open) return;
     entries = undefined;
@@ -338,6 +354,10 @@ function mountHypothesisIndex() {
       status.textContent = label('No se pudieron cargar las hipótesis. Vuelve a abrir la sección.', 'Could not load hypotheses. Reopen this section.');
     }
   });
+  if (PAGE.get('hypotheses') === '1') {
+    panel.open = true;
+    requestAnimationFrame(() => heading.focus());
+  }
 }
 
 function hypothesisStates(item) {
@@ -352,6 +372,11 @@ export function mountHypothesisArrival() {
   call('darwin_hypothesis', { idea_id: Number(match[1]) }).then(item => {
     const view = card(item);
     view.dataset.hypothesisArrival = '';
+    if (!EMBED) {
+      const back = element('a', label('Volver a hipótesis de trabajo', 'Back to working hypotheses'));
+      back.href = '/?hypotheses=1#overview';
+      view.prepend(back);
+    }
     document.getElementById('filters').before(view);
   }).catch(error => {
     if (error.status !== 404) fail(error);
