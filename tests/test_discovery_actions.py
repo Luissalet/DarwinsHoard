@@ -21,3 +21,41 @@ def test_publish_discovery_uses_the_canonical_memory_address(client, monkeypatch
     assert receipts[0] == receipts[1]
     item = receipts[0][0]
     assert (item["uri"], item["title"], item["text"]) == (uri, "Tidal calendar", "Compare forecasts\nhttps://example.test/tides")
+
+
+def test_execution_task_retries_the_same_origin_and_preserves_the_discussion(client, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    services = client.app.state.services
+    source = services.store.upsert_source(title="Tidal calendar", summary="Compare forecasts")
+    proposal_id = services.store.upsert_proposal(
+        key="fixture-execution", source_id=source, target="fiction", reason="Reuse the lookup",
+        agora_thread=17, agora_space="darwin",
+    )
+    attempts = []
+    lookups = []
+
+    def hub(url, payload=None, **options):
+        parts = urlsplit(url)
+        if parts.path.endswith("/spaces"):
+            lookups.append("spaces")
+            return 200, {"ok": True, "spaces": [{"id": "darwin"}, {"id": "fiction"}]}, ""
+        if parts.path.endswith("/task_add"):
+            attempts.append(payload)
+            if len(attempts) == 1:
+                return None, None, "timeout"
+            return 200, {"ok": True, "task": {"id": 31, "thread_id": 60}, "existing": True}, ""
+        assert parts.path.endswith("/threads/17") and parse_qs(parts.query)["space_id"] == ["darwin"]
+        return 200, {"ok": True, "thread": {"id": 17, "title": "Original discussion"}}, ""
+
+    monkeypatch.setattr(services, "_hub_io", lambda: ("https://example.test", {}, hub))
+    args = {"name": "darwin_create_execution_task", "arguments": {"proposal_id": proposal_id}}
+    assert client.post("/api/ui/call", json=args).status_code == 503
+    retry = client.post("/api/ui/call", json=args).raise_for_status().json()
+    assert client.post("/api/ui/call", json=args).raise_for_status().json() == retry
+    assert retry == {"id": 31, "space": "fiction", "url": "https://example.test/?space_id=fiction#agora-60", "existing": True}
+    assert lookups == ["spaces"] and len(attempts) == 2 and attempts[0] == attempts[1]
+    assert attempts[0]["origin_ref"] == f"hoard://darwin/proposal/{proposal_id}"
+    assert "Reuse the lookup" in attempts[0]["body"]
+    assert services.proposal_thread(proposal_id)["thread"]["space"] == "darwin"
+    assert services.store.source(source)["summary"] == "Compare forecasts"

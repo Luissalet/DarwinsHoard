@@ -1,0 +1,85 @@
+"""Send a discovery proposal to its execution space in the Agora."""
+
+from __future__ import annotations
+
+import time
+from urllib.parse import urlencode
+
+from .debate import SPACE, Fetch
+from .errors import DarwinError
+from .store import Store
+
+
+def _request(hub: str, headers: dict, fetch: Fetch, path: str, payload: dict | None = None) -> dict:
+    if payload is None:
+        status, response, reason = fetch(hub + path, method="GET", timeout=10.0, headers=headers)
+    else:
+        status, response, reason = fetch(hub + path, payload, method="POST", timeout=15.0, headers=headers)
+    if status != 200 or not isinstance(response, dict) or not response.get("ok"):
+        error = response.get("error") if isinstance(response, dict) else reason
+        raise DarwinError("unavailable", error or "The Agora could not open the task.")
+    return response
+
+
+def _reserve_space(store: Store, proposal: dict, hub: str, headers: dict, fetch: Fetch) -> str:
+    declared = proposal.get("declared") or {}
+    if declared.get("handoff_space"):
+        return declared["handoff_space"]
+    directory = _request(hub, headers, fetch, "/api/agora/spaces")
+    target = proposal.get("target")
+    space = next((row["id"] for row in directory["spaces"] if row["id"] == target), SPACE)
+    # Reserve the route before sending so a timeout can be retried in the same space.
+    with store.tx() as c:
+        c.execute(
+            "UPDATE proposals SET declared=json_set(COALESCE(declared, '{}'), '$.handoff_space', ?) "
+            "WHERE id=? AND json_extract(declared, '$.handoff_space') IS NULL",
+            (space, proposal["id"]),
+        )
+        return c.execute(
+            "SELECT json_extract(declared, '$.handoff_space') FROM proposals WHERE id=?", (proposal["id"],)
+        ).fetchone()[0]
+
+
+def _receipt(hub: str, space: str, task_id: int, thread_id: int, *, existing: bool) -> dict:
+    return {"id": task_id, "space": space, "url": f"{hub}/?{urlencode({'space_id': space})}#agora-{thread_id}",
+            "existing": existing}
+
+
+def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch) -> dict:
+    proposal = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
+    if not proposal:
+        raise DarwinError("not_found", "No such proposal.")
+    declared = proposal.get("declared") or {}
+    if task_id := proposal.get("agora_task"):
+        space = proposal.get("agora_space") or SPACE
+        thread_id = declared.get("task_thread")
+        if not thread_id:
+            response = _request(hub, headers, fetch, f"/api/agora/tasks/{task_id}?{urlencode({'space_id': space})}")
+            thread_id = response["task"]["thread_id"]
+        return _receipt(hub, space, task_id, thread_id, existing=True)
+
+    source = store.source(proposal["source_id"]) or {}
+    title = source.get("title") or source.get("repo") or f"Propuesta #{proposal_id}"
+    origin = f"hoard://darwin/proposal/{proposal_id}"
+    space = _reserve_space(store, proposal, hub, headers, fetch)
+    lines = [f"Propuesta de Darwin: {origin}"]
+    for entry in (proposal.get("reason"), source.get("summary"), source.get("url")):
+        if entry:
+            lines.append(entry)
+    response = _request(hub, headers, fetch, "/api/agora/task_add", {
+        "agent": "darwin",
+        "space_id": space,
+        "title": title[:300],
+        "body": "\n\n".join(lines),
+        "origin_ref": origin,
+        "kind": "feature",
+    })
+    task = response["task"]
+    with store.tx() as c:
+        c.execute(
+            "UPDATE proposals SET declared=json_set(COALESCE(declared, '{}'), '$.task_thread', ?, "
+            "'$.debate_space', COALESCE(json_extract(declared, '$.debate_space'), agora_space, ?)), "
+            "agora_task=?, agora_space=?, updated=? WHERE id=?",
+            (task["thread_id"], SPACE, task["id"], space, time.time(), proposal_id),
+        )
+    return _receipt(hub, space, task["id"], task["thread_id"], existing=bool(response.get("existing")))

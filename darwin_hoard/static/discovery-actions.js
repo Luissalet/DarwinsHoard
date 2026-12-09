@@ -34,9 +34,50 @@ function showDiscoveryActions() {
   titleRow.after(actions);
 }
 
+function showExecutionActions() {
+  for (const discussion of detail.querySelectorAll('[data-debate]')) {
+    if (discussion.parentElement.querySelector('[data-execution-actions]')) continue;
+    const actions = document.createElement('div');
+    actions.dataset.executionActions = '';
+    actions.className = 'inline-form';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn small';
+    button.textContent = label('Tarea de ejecuci?n', 'Execution task');
+    const status = document.createElement('span');
+    status.className = 'meta';
+    status.setAttribute('role', 'status');
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      status.textContent = label('Preparando la tarea?', 'Preparing the task?');
+      try {
+        const task = await call('darwin_create_execution_task', { proposal_id: Number(discussion.dataset.debate) });
+        const link = document.createElement('a');
+        link.className = 'btn small';
+        link.href = task.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = label(`Abrir tarea #${task.id}`, `Open task #${task.id}`);
+        button.replaceWith(link);
+        link.focus();
+        status.textContent = task.space;
+      } catch {
+        button.disabled = false;
+        status.textContent = label('No se pudo obtener la tarea. Reintentar.', 'Could not get the task. Try again.');
+      }
+    });
+    actions.append(button, status);
+    discussion.after(actions);
+  }
+}
+
 if (detail) {
-  new MutationObserver(showDiscoveryActions).observe(detail, { childList: true });
-  showDiscoveryActions();
+  const update = () => {
+    showDiscoveryActions();
+    showExecutionActions();
+  };
+  new MutationObserver(update).observe(detail, { childList: true });
+  update();
 }
 
 const quickAdd = document.getElementById('quick-add');

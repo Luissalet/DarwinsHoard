@@ -458,6 +458,11 @@ class Services:
         hub, headers, fetch = self._hub_io()
         return debate.discuss(self.store, proposal_id, hub, headers, fetch, note=note, note_by=note_by)
 
+    def create_execution_task(self, proposal_id: int) -> dict[str, Any]:
+        from . import task_handoff
+        hub, headers, fetch = self._hub_io()
+        return task_handoff.create(self.store, proposal_id, hub, headers, fetch)
+
     def proposal_thread(self, proposal_id: int) -> dict[str, Any]:
         from . import debate
         hub, headers, fetch = self._hub_io()

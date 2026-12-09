@@ -289,6 +289,10 @@ class PostsArgs(BaseModel):
     digest: bool = Field(True, description="Also have Links watch the videos of the reels read (video_digest) and keep the digest as the source's summary.")
 
 
+class ExecutionTaskArgs(BaseModel):
+    proposal_id: int
+
+
 class DiscussArgs(BaseModel):
     proposal_id: int = Field(..., ge=1)
     note: str = Field("", max_length=4000, description="Optional note to add (attributed to its author and posted by the agent darwin).")
@@ -619,6 +623,8 @@ TOOLS: list[Tool] = [
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
                           "A browser link to /?capture=<encoded address or text> prefills the quick-add form.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
+    Tool("darwin_create_execution_task", _d("Open an execution task for a proposal in its target space, or return the linked task."),
+         ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id)),
     Tool("darwin_propose", _d("Record (or update) a proposal: this discovery for this app, with reason and Ágora task."),
          ProposeArgs, ann(idempotent=True), _propose),
     Tool("darwin_source_correct", _d("Mark a discovery as the mistaken reading of another (a repository or link the OCR cut or garbled): its captures, "

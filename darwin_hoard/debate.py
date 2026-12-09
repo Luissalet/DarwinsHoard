@@ -15,6 +15,10 @@ Fetch = Callable[..., tuple[Optional[int], Any, str]]
 SPACE = "darwin"
 
 
+def _thread_space(proposal: dict) -> str:
+    return (proposal.get("declared") or {}).get("debate_space") or proposal.get("agora_space") or SPACE
+
+
 def _body(store: Store, prop: dict[str, Any], note: str, note_by: str) -> str:
     g = query.genealogy(store, source_id=prop["source_id"]) or {}
     src = g.get("source") or {}
@@ -45,9 +49,13 @@ def discuss(store: Store, proposal_id: int, hub: str, headers: dict[str, str], f
             raise RuntimeError(f"The Ágora did not open the thread: {(resp or {}).get('error') if isinstance(resp, dict) else why or status}")
         thread_id = int(resp["thread"]["id"])
         with store.tx() as c:
-            c.execute("UPDATE proposals SET agora_thread=?, agora_space=COALESCE(agora_space, ?) WHERE id=?", (thread_id, space, proposal_id))
+            c.execute(
+                "UPDATE proposals SET agora_thread=?, agora_space=COALESCE(agora_space, ?), "
+                "declared=json_set(COALESCE(declared, '{}'), '$.debate_space', ?) WHERE id=?",
+                (thread_id, space, space, proposal_id),
+            )
     elif note:
-        status, resp, why = fetch(hub + "/api/agora/post", {"agent": "darwin", "space_id": prop.get("agora_space") or space,
+        status, resp, why = fetch(hub + "/api/agora/post", {"agent": "darwin", "space_id": _thread_space(prop),
                                                             "thread_id": thread_id, "kind": "comment",
                                                             "body": f"Nota de {note_by} (Darwin): {note}"},
                                   method="POST", timeout=15.0, headers=headers)
@@ -57,10 +65,10 @@ def discuss(store: Store, proposal_id: int, hub: str, headers: dict[str, str], f
 
 
 def thread(store: Store, proposal_id: int, hub: str, headers: dict[str, str], fetch: Fetch) -> dict[str, Any]:
-    prop = store.one("SELECT id, agora_thread, agora_space FROM proposals WHERE id=?", (proposal_id,))
+    prop = store.one("SELECT id, agora_thread, agora_space, declared FROM proposals WHERE id=?", (proposal_id,))
     if not prop or not prop.get("agora_thread"):
         return {"thread": None, "messages": []}
-    space = prop.get("agora_space") or SPACE
+    space = _thread_space(prop)
     status, resp, why = fetch(f"{hub}/api/agora/threads/{prop['agora_thread']}?space_id={space}", method="GET", timeout=10.0,
                               headers=headers)
     if status != 200 or not isinstance(resp, dict):
