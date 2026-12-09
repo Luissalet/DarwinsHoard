@@ -324,3 +324,28 @@ def test_create_hypothesis_keeps_two_distinct_claims_over_one_passage(client):
     for idea in (first, second):
         located = client.get(f"/api/locate/idea/{idea['idea_id']}").raise_for_status().json()
         assert located["source_id"] == source
+
+
+def test_evidence_handoffs_keep_independent_attributions_and_replay_the_same_receipt(client):
+    evidence = [{"source": {"uri": "hoard://fixture/document/93", "locator": "page:8", "revision": "sample-r2"},
+                 "excerpt": "The water rose after dawn."}]
+    common = {"v": 1, "flow_id": "fictional-study", "scope": {"sphere": "work", "project": "demo"},
+              "project": {"uri": "hoard://atlas/project/demo", "revision": "project-r1"}}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    inputs = [{**common, "request_id": f"fixture-receive-{index}",
+               "origin": {"uri": f"hoard://fixture/note/{index}", "locator": "section:Method", "revision": "note-r1"},
+               "payload": {"claim": claim, "evidence": evidence}}
+              for index, claim in enumerate(("Normal daily cycle.", "Change in wind."), 1)]
+    first, second = [tool("discovery_from_evidence", args) for args in inputs]
+    assert first["result"]["uri"] != second["result"]["uri"]
+    assert tool("family_delivery_get", {"request_id": inputs[0]["request_id"]}) == first
+    assert tool("discovery_from_evidence", inputs[0]) == first
+    assert tool("discovery_from_evidence", {**inputs[1], "request_id": inputs[0]["request_id"]})["code"] == "request_mismatch"
+    for args, reply in zip(inputs, (first, second)):
+        native_id = int(reply["result"]["uri"].rsplit("/", 1)[-1])
+        item = tool("darwin_hypothesis", {"idea_id": native_id})
+        assert item["ref"] == reply["result"] and item["origin"] == args["origin"]
+        assert item["evidence"] == evidence and item["claim"] == args["payload"]["claim"]

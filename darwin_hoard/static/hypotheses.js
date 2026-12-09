@@ -69,7 +69,13 @@ function card(item) {
   citations.append(...item.evidence.map(showQuote));
   const open = element('a', label('Abrir hipótesis', 'Open hypothesis'));
   open.href = itemURL(item);
-  view.append(heading, truth, element('h4', label('Pasajes citados', 'Quoted passages')), citations, open);
+  view.append(heading, truth);
+  if (item.origin) {
+    const origin = element('p', label('Aportada desde ', 'Received from '));
+    origin.append(familyLink(item.origin), element('span', label(' · Revisión ', ' · Revision ') + item.origin.revision));
+    view.append(origin);
+  }
+  view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations, open);
   return view;
 }
 
@@ -162,7 +168,35 @@ export function makeHypotheses(sourceId) {
   return panel;
 }
 
+function mountHypothesisIndex() {
+  const panel = element('details');
+  panel.className = 'card hypothesis-index';
+  const heading = element('summary', label('Hipótesis de trabajo', 'Working hypotheses'));
+  const list = element('ul');
+  const status = statusLine();
+  panel.append(heading, list, status);
+  document.getElementById('ask-form').before(panel);
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    status.textContent = label('Cargando hipótesis…', 'Loading hypotheses…');
+    try {
+      const { items } = await call('darwin_hypotheses', {});
+      list.replaceChildren(...items.map(item => {
+        const row = element('li');
+        const link = element('a', item.claim);
+        link.href = itemURL(item);
+        row.append(link);
+        return row;
+      }));
+      status.textContent = items.length ? '' : label('Aún no hay hipótesis.', 'No hypotheses yet.');
+    } catch {
+      status.textContent = label('No se pudieron cargar las hipótesis. Vuelve a abrir la sección.', 'Could not load hypotheses. Reopen this section.');
+    }
+  });
+}
+
 export function mountHypothesisArrival() {
+  if (!EMBED) mountHypothesisIndex();
   const match = /^idea:([1-9][0-9]*)$/.exec(PAGE.get('item') || '');
   if (!match) return;
   call('darwin_hypothesis', { idea_id: Number(match[1]) }).then(item => {

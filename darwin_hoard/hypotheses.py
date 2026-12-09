@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from time import time
-from typing import Annotated
+from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +29,32 @@ class Quote(BaseModel):
 class Claim(BaseModel):
     claim: Text
     evidence: list[Quote] = Field(min_length=1)
+
+
+class Scope(BaseModel):
+    sphere: Text
+    project: str | None = None
+    world: str | None = None
+
+
+Payload = TypeVar("Payload", bound=BaseModel)
+
+
+class Envelope(BaseModel, Generic[Payload]):
+    v: Literal[1]
+    request_id: Text
+    flow_id: Text
+    origin: Ref
+    scope: Scope
+    project: Ref
+    payload: Payload
+
+
+EvidenceArgs = Envelope[Claim]
+
+
+class ReceiptArgs(BaseModel):
+    request_id: Text
 
 
 class DraftArgs(Claim):
@@ -93,3 +119,41 @@ def draft(store: Store, args: DraftArgs) -> dict:
             raise DarwinError("not_found", "No such discovery.", status=404)
         idea_id, _ = _write(store, connection, key, args.source_id, data)
     return get(store, idea_id)
+
+
+def _failed(request_id: str, code: str, *, retryable: bool = False) -> dict:
+    return {"status": "failed", "request_id": request_id, "code": code, "retryable": retryable}
+
+
+def _receipt(store: Store, args: Envelope, operation: str, apply) -> dict:
+    data = args.model_dump(exclude_none=True)
+    digest = _digest({"operation": operation, "input": data})
+    with store.tx() as connection:
+        previous = connection.execute(
+            "SELECT digest, response FROM hypothesis_receipts WHERE request_id=?", (args.request_id,),
+        ).fetchone()
+        if previous:
+            return (json.loads(previous["response"]) if previous["digest"] == digest
+                    else _failed(args.request_id, "request_mismatch"))
+        result = apply(connection, data)
+        if result.get("status") == "failed":
+            return result
+        response = {"status": "done", "request_id": args.request_id, "result": result, "outputs": [], "details": {}}
+        connection.execute("INSERT INTO hypothesis_receipts(request_id, digest, response) VALUES (?,?,?)",
+                           (args.request_id, digest, _json(response)))
+        return response
+
+
+def receive(store: Store, args: EvidenceArgs) -> dict:
+    def apply(connection, data):
+        context = {key: data[key] for key in ("flow_id", "origin", "scope", "project")}
+        idea_id, revision = _write(store, connection, f"hypothesis-received:{args.request_id}",
+                                   None, {**data["payload"], **context})
+        return _ref(idea_id, revision)
+
+    return _receipt(store, args, "discovery_from_evidence", apply)
+
+
+def receipt(store: Store, request_id: str) -> dict:
+    row = store.one("SELECT response FROM hypothesis_receipts WHERE request_id=?", (request_id,))
+    return json.loads(row["response"]) if row else {"status": "missing", "request_id": request_id}
