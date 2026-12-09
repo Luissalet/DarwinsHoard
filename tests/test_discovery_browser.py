@@ -345,3 +345,46 @@ def test_hypothesis_permalink_opens_the_exact_claim_and_works_without_clipboard(
         target = context.new_page()
         target.goto(link)
         sync_api.expect(target.locator("[data-hypothesis-arrival]").get_by_text(claim, exact=True)).to_be_visible()
+
+
+def test_retry_working_hypotheses_keeps_the_filters_and_last_results_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        attempts = 0
+
+        def mock_index(route):
+            nonlocal attempts
+            if route.request.post_data_json["name"] != "darwin_hypothesis_index":
+                route.continue_()
+                return
+            attempts += 1
+            if attempts in (1, 3):
+                route.fulfill(status=503, json={"error": "Synthetic failure"})
+                return
+            route.fulfill(json={"items": [
+                {"idea_id": 1, "claim": "Fictional wind changes"},
+                {"idea_id": 2, "claim": "Fictional tide changes"},
+            ]})
+
+        page.route("**/api/ui/call", mock_index)
+        page.goto(server + "/")
+        heading = page.get_by_text("Working hypotheses", exact=True)
+        heading.click()
+        index = page.locator(".hypothesis-index")
+        retry = index.get_by_role("button", name="Retry")
+        sync_api.expect(index.get_by_text("Could not load hypotheses.")).to_be_visible()
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        query.fill("wind")
+        retry.click()
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Fictional wind changes"])
+        sync_api.expect(query).to_have_value("wind")
+        heading.click()
+        heading.click()
+        sync_api.expect(index.get_by_text("Could not refresh hypotheses. Showing the last loaded data.")).to_be_visible()
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Fictional wind changes"])
+        query.fill("tide")
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Fictional tide changes"])
+        retry.click()
+        sync_api.expect(retry).to_be_hidden()
+        sync_api.expect(index.get_by_role("link")).to_have_text(["Fictional tide changes"])
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

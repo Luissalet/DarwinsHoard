@@ -375,6 +375,8 @@ function mountHypothesisIndex() {
   const heading = element('summary', label('Hipótesis de trabajo', 'Working hypotheses'));
   const list = element('ul');
   const status = statusLine();
+  const retry = button(label('Reintentar', 'Retry'));
+  retry.hidden = true;
   const filters = element('div');
   filters.className = 'inline-form';
   const query = field(filters, label('Buscar hipótesis', 'Search hypotheses'));
@@ -401,9 +403,12 @@ function mountHypothesisIndex() {
   const { form, claim } = hypothesisForm(null, () => { void loadEntries(); });
   create.append(element('summary', label('Nueva hipótesis', 'New hypothesis')), form);
   create.addEventListener('toggle', () => { if (create.open) claim.focus(); });
-  panel.append(heading, create, filters, status, list);
+  panel.append(heading, create, filters, status, retry, list);
   document.getElementById('ask-form').before(panel);
   let entries;
+  let loadRevision = 0;
+  let loading = false;
+  let loadFailed = false;
   const filterKey = 'darwin.hypothesis-index';
   try {
     const saved = JSON.parse(sessionStorage.getItem(filterKey));
@@ -443,6 +448,7 @@ function mountHypothesisIndex() {
       row.append(link, badges);
       return row;
     }));
+    if (loading || loadFailed) return;
     status.textContent = !entries.length
       ? label('Aún no hay hipótesis.', 'No hypotheses yet.')
       : !visible.length
@@ -455,17 +461,36 @@ function mountHypothesisIndex() {
   association.addEventListener('change', changeFilters);
   async function loadEntries() {
     if (!panel.open) return;
-    entries = undefined;
-    list.replaceChildren();
-    status.textContent = label('Cargando hipótesis…', 'Loading hypotheses…');
+    const revision = ++loadRevision;
+    loading = true;
+    retry.disabled = true;
+    status.textContent = entries
+      ? label('Actualizando hipótesis…', 'Refreshing hypotheses…')
+      : label('Cargando hipótesis…', 'Loading hypotheses…');
     try {
       const { items } = await call('darwin_hypothesis_index', {});
+      if (revision !== loadRevision) return;
       entries = items;
-      render();
+      loadFailed = false;
+      if (document.activeElement === retry) query.focus({ preventScroll: true });
+      retry.hidden = true;
     } catch {
-      status.textContent = label('No se pudieron cargar las hipótesis. Vuelve a abrir la sección.', 'Could not load hypotheses. Reopen this section.');
+      if (revision !== loadRevision) return;
+      loadFailed = true;
+      status.textContent = entries
+        ? label('No se pudieron actualizar las hipótesis. Se muestran los últimos datos cargados.',
+          'Could not refresh hypotheses. Showing the last loaded data.')
+        : label('No se pudieron cargar las hipótesis.', 'Could not load hypotheses.');
+      retry.hidden = false;
+    } finally {
+      if (revision === loadRevision) {
+        loading = false;
+        retry.disabled = false;
+        render();
+      }
     }
   }
+  retry.addEventListener('click', loadEntries);
   panel.addEventListener('toggle', loadEntries);
   if (PAGE.get('hypotheses') === '1') {
     panel.open = true;
