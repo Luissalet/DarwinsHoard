@@ -20,9 +20,16 @@ function showDiscoveryActions() {
     status.textContent = label('Publicando…', 'Publishing…');
     try {
       const result = await call('darwin_publish_source', { source_id: sourceId });
-      status.textContent = result.status === 'queued'
-        ? label('Pendiente de envío. Puedes reintentar.', 'Queued. You can retry.')
-        : label('Publicado en la memoria central.', 'Published to central memory.');
+      if (result.status === 'queued') {
+        status.textContent = label('Pendiente de envío. Puedes reintentar.', 'Queued. You can retry.');
+      } else {
+        const messages = {
+          linked: label('Publicado y vinculado al origen.', 'Published and linked to the original.'),
+          queued: label('Publicado. Vínculo pendiente de envío.', 'Published. Link queued.'),
+          failed: label('Publicado. No se pudo vincular el origen.', 'Published. Could not link the original.'),
+        };
+        status.textContent = messages[result.relation] || label('Publicado en la memoria central.', 'Published to central memory.');
+      }
     } catch (error) {
       status.textContent = label('No se pudo publicar.', 'Could not publish.');
     } finally {

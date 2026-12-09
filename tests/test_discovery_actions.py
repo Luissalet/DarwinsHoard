@@ -59,3 +59,24 @@ def test_execution_task_retries_the_same_origin_and_preserves_the_discussion(cli
     assert "Reuse the lookup" in attempts[0]["body"]
     assert services.proposal_thread(proposal_id)["thread"]["space"] == "darwin"
     assert services.store.source(source)["summary"] == "Compare forecasts"
+
+
+def test_publishing_a_family_capture_reuses_its_origin_relation(client, monkeypatch):
+    origin = "hoard://fixture/document/72"
+    store = client.app.state.services.store
+    source_id = store.upsert_source(title="Tidal calendar", summary=f"{origin}#page:3", meta={"family_uri": origin})
+    edges = []
+
+    def relate(source, target, relation, *, idempotency_key, timeout_s):
+        edges.append((source, target, relation, idempotency_key))
+        return {"ok": len(edges) == 2, "queued": len(edges) == 1}
+
+    monkeypatch.setattr(fam_know, "remember", lambda item, **kwargs: {"ok": True})
+    monkeypatch.setattr(fam_know, "relate", relate)
+    args = {"name": "darwin_publish_source", "arguments": {"source_id": source_id}}
+    first = client.post("/api/ui/call", json=args).raise_for_status().json()
+    second = client.post("/api/ui/call", json=args).raise_for_status().json()
+    assert first["status"] == second["status"] == "published"
+    assert first["relation"] == "queued" and second["relation"] == "linked"
+    assert len(edges) == 2 and edges[0] == edges[1]
+    assert edges[0][:3] == (f"hoard://darwin/source/{source_id}", origin, "references")
