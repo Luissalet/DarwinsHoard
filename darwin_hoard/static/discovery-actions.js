@@ -68,8 +68,50 @@ function showDiscoveryActions() {
     }
   });
   actions.append(makeBackButton(sourceId), makePinButton(sourceId, heading), publish, copy, makeSourceBrief(sourceId), address, status, copied);
+  if (detail.querySelector('.kv a[href^="http"]')) actions.append(makeReadingAction(sourceId));
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions, makeSourceEditor(sourceId), makeSourceReferences(sourceId, heading.textContent.trim().replace(/^📌 /, '')));
+}
+
+function makeReadingAction(sourceId) {
+  const panel = document.createElement('span');
+  panel.className = 'discovery-reading';
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'btn small';
+  save.textContent = label('Guardar para leer', 'Save for later');
+  const links = document.createElement('hoard-links');
+  links.setAttribute('describe', 'false');
+  links.setAttribute('fallback', 'tab');
+  const status = document.createElement('span');
+  status.className = 'meta';
+  status.setAttribute('role', 'status');
+  panel.append(save, links, status);
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    status.textContent = label('Guardando en la biblioteca…', 'Saving to the reading library…');
+    try {
+      const result = await call('darwin_save_source_for_reading', { source_id: sourceId });
+      const link = document.createElement('a');
+      link.className = 'btn small';
+      link.href = result.address;
+      link.textContent = label('Abrir en la biblioteca', 'Open in reading library');
+      links.replaceChildren(link);
+      const references = detail.querySelector(`.source-references[data-source-id="${sourceId}"]`);
+      references?.dispatchEvent(new CustomEvent('references-updated', { detail: result.references }));
+      const receipt = result.existing ? label('Ya estaba guardado.', 'Already saved.') : label('Enlace guardado.', 'Link saved.');
+      const fetchStatus = {
+        pending: label('Lectura en preparación.', 'Reading copy in progress.'),
+        failed: label('La biblioteca no pudo extraer el contenido.', 'The library could not fetch the content.'),
+      };
+      status.textContent = [receipt, fetchStatus[result.fetch_status]].filter(Boolean).join(' ');
+    } catch {
+      status.textContent = label('No se pudo guardar en la biblioteca. Puedes reintentar.', 'Could not save to the reading library. You can retry.');
+    } finally {
+      save.disabled = false;
+    }
+  });
+  return panel;
 }
 
 function makeBackButton(sourceId) {

@@ -271,3 +271,25 @@ def test_publishing_a_reference_keeps_its_locator_locally_and_retries_the_same_e
     assert attempts[0] == attempts[1]
     assert attempts[0][:3] == (f"hoard://darwin/source/{source}", target, "references")
     assert store.source_references(source) == [{"address": address, "title": "Field notes"}]
+
+
+def test_sending_a_discovery_for_reading_keeps_one_exact_library_reference(client, monkeypatch):
+    services = client.app.state.services
+    web_url = "https://example.test/tidal-calendar"
+    source_id = services.store.upsert_source(url=web_url, title="Synthetic calendar")
+    calls = []
+
+    def links_call(app, tool, args, **options):
+        calls.append((app, tool, args))
+        return {"ok": True, "result": {"id": "fictional-link", "title": "Synthetic calendar",
+                                       "existing": len(calls) > 1, "fetch_status": "pending"}}
+
+    monkeypatch.setattr(services, "links_call", links_call)
+    payload = {"name": "darwin_save_source_for_reading", "arguments": {"source_id": source_id}}
+    first = client.post("/api/ui/call", json=payload).raise_for_status().json()
+    again = client.post("/api/ui/call", json=payload).raise_for_status().json()
+    address = "hoard://links/link/fictional-link"
+    assert first["address"] == again["address"] == address
+    assert first["fetch_status"] == "pending" and again["existing"]
+    assert calls == [("links", "save_link", {"url": web_url, "note": f"hoard://darwin/source/{source_id}"})] * 2
+    assert services.store.source_references(source_id) == [{"address": address, "title": "Synthetic calendar"}]

@@ -121,3 +121,12 @@
 .recent-discoveries > li {
   max-inline-size: 100%;
 }
+
+
+.discovery-reading {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+}

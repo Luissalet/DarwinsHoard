@@ -719,6 +719,8 @@ TOOLS: list[Tool] = [
          SourceReferencesArgs, ann(idempotent=True), _source_references),
     Tool("darwin_publish_reference", _d("Publish a discovery and one of its saved references as a relation in central memory."),
          PublishReferenceArgs, ann(idempotent=True), lambda s, a: memory.publish_reference(s.store, a.source_id, a.address)),
+    Tool("darwin_save_source_for_reading", _d("Send a discovery's web address to the reading library and keep a link back to the saved entry."),
+         PublishSourceArgs, ann(idempotent=True), lambda s, a: s.save_source_for_reading(a.source_id), timeout_s=90),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",

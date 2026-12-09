@@ -9,9 +9,11 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote, urlsplit
 
 from . import __version__
 from .config import Config
+from .errors import DarwinError
 from .hoard_link.atomic import read_json, write_json_atomic
 from .hoard_link.tokens import read_or_create_token
 from . import reconcile, replies, suit_seeds
@@ -563,6 +565,28 @@ class Services:
                 if res.get("ok") or not any(w in str(res.get("error") or "") for w in ("refused", "10061", "not running", "unreachable")):
                     break
         return res
+
+    def save_source_for_reading(self, source_id: int) -> dict[str, Any]:
+        source = self.store.source(source_id)
+        if not source:
+            raise DarwinError("not_found", "No such discovery.")
+        url = source["url"] or ""
+        try:
+            parts = urlsplit(url)
+        except ValueError as exc:
+            raise DarwinError("invalid", "This discovery has no web address.") from exc
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise DarwinError("invalid", "This discovery has no web address.")
+        source_uri = f"hoard://darwin/source/{source_id}"
+        result = self.links_call("links", "save_link", {"url": url, "note": source_uri}, timeout=15.0)
+        link = result.get("result") if result.get("ok") else None
+        if not isinstance(link, dict) or not link.get("id"):
+            raise DarwinError("unavailable", "The reading library did not return a saved link.", status=503)
+        address = f"hoard://links/link/{quote(str(link['id']), safe='')}"
+        title = link.get("title") or source["title"] or url
+        references = self.store.source_references(source_id, address=address, title=title)
+        return {"address": address, "existing": bool(link.get("existing")), "fetch_status": link.get("fetch_status"),
+                "references": references}
 
     def accounts(self) -> dict[str, Any]:
         res = self.links_call("links", "site_sessions", {}, timeout=20.0)
