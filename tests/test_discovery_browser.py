@@ -121,3 +121,23 @@ def test_copy_markdown_brief_from_discovery_at_mobile_width(server, browser):
         assert "## Proposals" in brief and "Invented proposal" in brief
         assert "## Deliveries" in brief and "hoard://darwin/delivery/1" in brief
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_clear_history_filters_preserves_named_searches_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="es-ES") as context:
+        page = context.new_page()
+        page.goto(server + "/?history=1&query=Synthetic+absent&order=oldest&pinned=1#history")
+        assert page.request.put(server + "/api/filters/Synthetic", data={"query": "Invented"}).ok
+        page.reload()
+        query = page.locator("#f-q")
+        sync_api.expect(query).to_have_value("Synthetic absent")
+        sync_api.expect(page.locator("#f-pinned")).to_be_checked()
+        page.get_by_role("button", name="Limpiar filtros").click()
+        sync_api.expect(query).to_have_value("")
+        sync_api.expect(page.locator("#f-order")).to_have_value("recent")
+        sync_api.expect(page.locator("#f-pinned")).not_to_be_checked()
+        sync_api.expect(page.locator("#list").get_by_role("button", name="Invented tide tool")).to_be_visible()
+        assert "history=1" not in page.url
+        page.locator("#f-saved").select_option("Synthetic")
+        sync_api.expect(query).to_have_value("Invented")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

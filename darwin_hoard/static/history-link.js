@@ -14,7 +14,33 @@ if (historyFilters && !EMBED) {
   const status = document.createElement('span');
   status.className = 'meta';
   status.setAttribute('role', 'status');
-  historyFilters.append(button, fallback, status);
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'btn small';
+  reset.textContent = label('Limpiar filtros', 'Clear filters');
+  historyFilters.append(reset, button, fallback, status);
+
+  reset.addEventListener('click', () => {
+    clearTimeout(qTimer);
+    for (const [field, id] of Object.entries(FILTER_FIELDS)) {
+      document.getElementById(id).value = field === 'order' ? 'recent' : '';
+    }
+    for (const id of Object.values(flags)) document.getElementById(id).checked = false;
+    document.getElementById('f-saved').value = '';
+    document.getElementById('f-delete').hidden = true;
+    fallback.hidden = true;
+    state.page = 0;
+    saveFilters();
+    const url = new URL(location.href);
+    if (url.searchParams.get('history') === '1') {
+      for (const field of ['history', ...Object.keys(FILTER_FIELDS), ...Object.keys(flags)]) {
+        url.searchParams.delete(field);
+      }
+      history.replaceState(history.state, '', url.href);
+    }
+    status.textContent = label('Filtros eliminados de la búsqueda actual.', 'Current filters cleared.');
+    void loadHistory();
+  });
 
   button.addEventListener('click', async () => {
     const url = new URL('/', location.origin);
