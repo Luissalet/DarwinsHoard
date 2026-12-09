@@ -692,3 +692,38 @@ def test_link_received_hypothesis_to_a_discovery_preserves_its_address_evidence_
     assert tool("discovery_from_evidence", handoff) == receipt
     assert tool("darwin_link_hypothesis", {**args, "source_id": None}) == before
     assert tool("darwin_hypotheses", {"source_id": source_id})["items"] == []
+
+
+def test_publish_hypothesis_uses_its_native_address_scope_and_versioned_citations(client, monkeypatch):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    writes = []
+
+    def remember(item, *, idempotency_key, timeout_s):
+        writes.append((item, idempotency_key))
+        return {"ok": len(writes) > 1, "queued": len(writes) == 1}
+
+    monkeypatch.setattr(fam_know, "remember", remember)
+    passage = {"source": {"uri": "hoard://fixture/document/estuary", "locator": "page:8", "revision": "r3"},
+               "excerpt": "A fictional reading."}
+    handoff = {
+        "v": 1, "request_id": "estuary-publish", "flow_id": "estuary-study",
+        "origin": {"uri": "hoard://fixture/note/estuary", "revision": "d2"},
+        "scope": {"sphere": "work", "project": "test"},
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "payload": {"claim": "The water level increased.", "evidence": [passage]},
+    }
+    receipt = tool("discovery_from_evidence", handoff)
+    ref = receipt["result"]
+    idea_id = int(ref["uri"].rsplit("/", 1)[1])
+    args = {"idea_id": idea_id}
+    assert tool("darwin_publish_hypothesis", args) == {"uri": ref["uri"], "status": "queued"}
+    assert tool("darwin_publish_hypothesis", args) == {"uri": ref["uri"], "status": "published"}
+    assert writes[0] == writes[1]
+    item = writes[0][0]
+    assert item["uri"] == ref["uri"] and item["kind"] == "idea"
+    assert item["source"] == {"app": "darwin", "table": "ideas", "key": idea_id}
+    assert item["scope"] == handoff["scope"]
+    assert item["meta"] == {"revision": ref["revision"], "citations": [passage["source"]], "origin": handoff["origin"]}
+    assert item["text"] == "The water level increased.\n\nA fictional reading."

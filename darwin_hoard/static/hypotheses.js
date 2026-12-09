@@ -95,11 +95,34 @@ function card(item) {
   actions.className = 'inline-form';
   const share = makeAddressCopy(new URL(itemURL(item), location.href).href,
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
-  actions.append(open, share, copy);
+  actions.append(open, share, copy, publishHypothesis(item.idea_id));
   const alternatives = comparison(item.idea_id);
   view.append(verdicts, actions, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, values => drawVerdicts(verdicts, values), alternatives.refresh));
   return view;
+}
+
+function publishHypothesis(ideaId) {
+  const panel = element('span');
+  panel.className = 'source-brief';
+  const publish = button(label('Publicar hipótesis en la memoria', 'Publish hypothesis to central memory'));
+  const status = statusLine();
+  panel.append(publish, status);
+  publish.addEventListener('click', async () => {
+    publish.disabled = true;
+    status.textContent = label('Publicando hipótesis…', 'Publishing hypothesis…');
+    try {
+      const result = await call('darwin_publish_hypothesis', { idea_id: ideaId });
+      status.textContent = result.status === 'published'
+        ? label('Hipótesis publicada en la memoria.', 'Hypothesis published to central memory.')
+        : label('Publicación en cola. Puedes reintentar.', 'Publication queued. You can retry.');
+    } catch {
+      status.textContent = label('No se pudo publicar la hipótesis. Puedes reintentar.', 'Could not publish the hypothesis. You can retry.');
+    } finally {
+      publish.disabled = false;
+    }
+  });
+  return panel;
 }
 
 function verdictLabel(value) {

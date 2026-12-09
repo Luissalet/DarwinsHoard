@@ -1,4 +1,4 @@
-"""Publish a discovery under the same address as the memory importer."""
+"""Publish Darwin records under the same addresses as the memory importer."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 from datetime import datetime, timezone
 from urllib.parse import quote
 
+from . import hypotheses
 from .canon import family_key
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
@@ -23,6 +24,27 @@ def publish(store: Store, source_id: int) -> dict:
     if receipt["status"] == "published" and isinstance(origin, str) and origin and origin != receipt["uri"]:
         receipt["relation"] = _relate(receipt["uri"], origin)
     return receipt
+
+
+def publish_hypothesis(store: Store, idea_id: int) -> dict:
+    item = hypotheses.get(store, idea_id)
+    meta = {"revision": item["ref"]["revision"], "citations": [quote["source"] for quote in item["evidence"]]}
+    if item.get("origin"):
+        meta["origin"] = item["origin"]
+    if item["source_id"] is not None:
+        meta["discovery_uri"] = f"hoard://darwin/source/{item['source_id']}"
+    return _remember_item(
+        {
+            "uri": item["ref"]["uri"],
+            "kind": "idea",
+            "title": item["claim"],
+            "text": "\n\n".join([item["claim"], *(passage["excerpt"] for passage in item["evidence"])]),
+            "source": {"app": "darwin", "table": "ideas", "key": idea_id},
+            "scope": item.get("scope", {"sphere": "personal"}),
+            "meta": meta,
+        },
+        "Memory could not save the hypothesis.",
+    )
 
 
 def publish_reference(store: Store, source_id: int, address: str) -> dict:
@@ -60,13 +82,18 @@ def _remember(source: dict) -> dict:
         "scope": {"sphere": "personal"},
         "valid_from": datetime.fromtimestamp(source["first_seen"], tz=timezone.utc).isoformat(),
     }
+    return _remember_item(item, "Memory could not save the discovery.")
+
+
+def _remember_item(item: dict, error: str) -> dict:
+    uri = item["uri"]
     version = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
     result = fam_know.remember(item, idempotency_key=f"{uri}:{version}", timeout_s=4)
     if result.get("ok"):
         return {"uri": uri, "status": "published"}
     if result.get("queued"):
         return {"uri": uri, "status": "queued"}
-    raise DarwinError("memory_unavailable", result.get("error") or "Memory could not save the discovery.", status=503)
+    raise DarwinError("memory_unavailable", result.get("error") or error, status=503)
 
 def search(store: Store, text: str, sphere: str = "") -> dict:
     text = text.strip()
