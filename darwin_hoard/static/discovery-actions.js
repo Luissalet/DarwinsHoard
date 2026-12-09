@@ -212,3 +212,4 @@ if (quickAdd && captureText && !EMBED) {
 }
 
 void import('/family-search.js');
+void import('/inbox-actions.js');

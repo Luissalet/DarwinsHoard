@@ -110,3 +110,25 @@ def test_pin_discovery_updates_the_existing_filter(client):
     assert client.post("/api/ui/call", json=args).raise_for_status().json()["pinned"] is False
     assert client.get("/api/discoveries", params={"pinned": "true"}).raise_for_status().json()["items"] == []
     assert services.store.source(source)["meta"]["family_uri"] == "hoard://fixture/document/72"
+
+
+def test_promote_inbox_capture_keeps_the_original_record(client):
+    store = client.app.state.services.store
+    capture_id, _ = store.add_capture(
+        capture_key="fixture-inbox", channel="whatsapp", text="Tidal calendar",
+        attachment="fixture.png", provenance={"message_id": "synthetic-entry"}, at=12345,
+    )
+    args = {"name": "darwin_promote_capture", "arguments": {
+        "capture_id": capture_id, "reference": "https://example.test/tides",
+    }}
+    first = client.post("/api/ui/call", json=args).raise_for_status().json()
+    repeated = client.post("/api/ui/call", json=args).raise_for_status().json()
+    source_id = first["sources"][0]["source"]["id"]
+    assert repeated["sources"][0]["source"]["id"] == source_id
+    assert client.get("/api/inbox").raise_for_status().json()["total"] == 0
+    detail = client.get(f"/api/discoveries/{source_id}").raise_for_status().json()
+    assert len(detail["captures"]) == 1
+    original = detail["captures"][0]
+    assert (original["id"], original["attachment"], original["at"]) == (capture_id, "fixture.png", 12345)
+    assert original["provenance"] == {"message_id": "synthetic-entry"}
+    assert store.one("SELECT count(*) AS total FROM captures")["total"] == 1

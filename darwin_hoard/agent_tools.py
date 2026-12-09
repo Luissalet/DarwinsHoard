@@ -273,6 +273,11 @@ class CommentsArgs(BaseModel):
     offset: int = Field(0, ge=0)
 
 
+class CapturePromoteArgs(BaseModel):
+    capture_id: int
+    reference: str = ""
+
+
 class InboxArgs(BaseModel):
     channel: str = Field("", max_length=30)
     limit: int = Field(100, ge=1, le=500)
@@ -461,15 +466,20 @@ def _add_refs(s: Services, text: str) -> list[dict[str, str]]:
     return refs
 
 
-def _add(s: Services, a: AddArgs) -> dict[str, Any]:
-    """One capture and a discovery for each reference, or one discovery for a standalone note."""
-    text = a.text.strip()
+def _discovery_refs(s: Services, text: str) -> list[dict[str, str]]:
     refs = _add_refs(s, text)
     if not refs and (repo_of(text) or text.startswith("http")):
         refs = [{"key": source_key(url=text if text.startswith("http") else "", repo=repo_of(text) or ""), "url": canonical_url(text) if text.startswith("http") else f"https://github.com/{repo_of(text)}", "kind": "url"}]
     if not refs:
         title = text[:200]
         refs = [{"key": source_key(title=title), "url": "", "raw": title, "kind": "idea"}]
+    return refs
+
+
+def _add(s: Services, a: AddArgs) -> dict[str, Any]:
+    """One capture and a discovery for each reference, or one discovery for a standalone note."""
+    text = a.text.strip()
+    refs = _discovery_refs(s, text)
     capture_key = f"{a.channel}:{source_key(title=text)[5:]}"
     actor_role = "owner" if _caller.get() == "ui" else "agent"
     actor = _actor(s)
@@ -477,6 +487,13 @@ def _add(s: Services, a: AddArgs) -> dict[str, Any]:
     cid, created = s.store.add_capture(capture_key=capture_key, channel=a.channel, text=text, author=author,
                                        declared={"note": a.note, "target": a.target} if (a.note or a.target) else None,
                                        provenance={"via": "darwin_add", "at": time.time(), "actor": actor, "actor_role": actor_role})
+    origin = (f"owner:{actor}" if actor_role == "owner" else "agent") if a.channel == "manual" else a.channel
+    results = _link_discoveries(s, cid, refs, note=a.note, target=a.target, origin=origin, actor=actor)
+    return {"capture_id": cid, "capture_created": created, "sources": results}
+
+
+def _link_discoveries(s: Services, capture_id: int, refs: list[dict[str, str]], *,
+                      note: str = "", target: str = "", origin: str = "", actor: str = "") -> list[dict[str, Any]]:
     results = []
     for ref in refs:
         existed = s.store.source_by_key(ref["key"])
@@ -484,18 +501,29 @@ def _add(s: Services, a: AddArgs) -> dict[str, Any]:
         uri = ref.get("uri", "")
         address = ref.get("address", "")
         meta = {"family_uri": uri} if uri else {"candidate": True} if candidate else None
-        summary = "\n\n".join(filter(None, (a.note, address)))
+        summary = "\n\n".join(filter(None, (note, address)))
         sid = s.store.upsert_source(key=ref["key"], url=ref["url"], title=ref.get("raw", ""), summary=summary,
                                     meta=meta, fallback_title=uri)
-        s.store.link_capture(cid, sid)
-        if a.target:
+        s.store.link_capture(capture_id, sid)
+        if target:
             src = s.store.source(sid)
-            s.store.upsert_proposal(key=f"{src['key']}->{a.target}", source_id=sid, target=a.target, state=None,
-                                    origin=(f"owner:{actor}" if actor_role == "owner" else "agent") if a.channel == "manual" else a.channel, reason=a.note, by=actor)
+            s.store.upsert_proposal(key=f"{src['key']}->{target}", source_id=sid, target=target, state=None,
+                                    origin=origin, reason=note, by=actor)
         g = query.genealogy(s.store, source_id=sid)
         results.append({"existing": bool(existed), "candidate": candidate, "source": g["source"],
                         "state": g["state"], "proposals": g["proposals"], "deliveries": g["deliveries"]})
-    return {"capture_id": cid, "capture_created": created, "sources": results}
+    return results
+
+
+def _promote_capture(s: Services, a: CapturePromoteArgs) -> dict[str, Any]:
+    capture = s.store.one("SELECT * FROM captures WHERE id=?", (a.capture_id,))
+    if not capture:
+        raise DarwinError("not_found", "No such capture.")
+    ocr = (capture.get("declared") or {}).get("ocr") or {}
+    text = a.reference.strip() or capture["url"] or capture["text"] or ocr.get("text") or ""
+    refs = _discovery_refs(s, text.strip() or f"Captura #{a.capture_id}")
+    results = _link_discoveries(s, a.capture_id, refs)
+    return {"capture_id": a.capture_id, "sources": results}
 
 
 def _comments(s: Services, a: CommentsArgs) -> dict[str, Any]:
@@ -645,6 +673,8 @@ TOOLS: list[Tool] = [
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
     Tool("darwin_create_execution_task", _d("Open an execution task for a proposal in its target space, or return the linked task."),
          ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id)),
+    Tool("darwin_promote_capture", _d("Link the original inbox capture to a discovery, keeping its provenance."),
+         CapturePromoteArgs, ann(idempotent=True), _promote_capture),
     Tool("darwin_propose", _d("Record (or update) a proposal: this discovery for this app, with reason and Ágora task."),
          ProposeArgs, ann(idempotent=True), _propose),
     Tool("darwin_source_correct", _d("Mark a discovery as the mistaken reading of another (a repository or link the OCR cut or garbled): its captures, "
