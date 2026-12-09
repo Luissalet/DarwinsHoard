@@ -474,3 +474,51 @@ def test_compare_hypotheses_matches_the_locator_and_revision_of_shared_passages(
     compared = tool("darwin_compare_hypotheses", {"idea_id": item["idea_id"]})
     assert compared["items"] == [{"idea_id": peer["idea_id"], "ref": peer["ref"], "claim": peer["claim"],
                                   "shared": peer["evidence"]}]
+
+
+def test_check_case_verdict_links_only_the_verified_source_revision_and_passage(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    store = client.app.state.services.store
+    source = store.upsert_source(title="Fictional wind study")
+    claim = {"source_id": source, "claim": "A change in wind.",
+             "evidence": [{"source": {"uri": "hoard://fixture/document/93", "revision": "r3"},
+                           "excerpt": "A fictional reading."}]}
+    text = "🌊 The wind\nshifted before dawn."
+    revision = "captured-proof-hash"
+    remote = {"id": "synthetic", "updated_at": "hypothesis-r2", "stale": False,
+              "verdict": {"id": "v1", "revision": 1, "verdict": "support", "rationale": "Confirmed in the log.",
+                          "quote_verified": True, "quote": "The wind shifted", "evidence_ids": ["proof"]}}
+    proof_calls = []
+
+    def coase(app, operation, arguments, **options):
+        assert app == "coase"
+        if operation == "case_attach_hypothesis":
+            result = {"status": "done", "request_id": arguments["request_id"],
+                      "result": {"uri": "hoard://coase/hypothesis/synthetic", "revision": "hypothesis-r1"}}
+        elif operation == "coase_hypotheses_list":
+            assert arguments == {"case_id": "fictional"}
+            result = {"hypotheses": [remote], "evidence_index": {"proof": {"kind": "source"}}}
+        else:
+            assert operation == "coase_source" and arguments == {"source_id": "proof"}
+            proof_calls.append(arguments)
+            result = {"text": text, "sha256": revision}
+        return {"ok": True, "result": result}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    monkeypatch.setattr(family, "call", coase)
+    item = tool("darwin_create_hypothesis", claim)
+    receipt = tool("darwin_send_hypothesis", {"idea_id": item["idea_id"],
+                   "case": {"uri": "hoard://coase/case/fictional", "revision": "case-r1"},
+                   "project": {"uri": "hoard://atlas/project/demo", "revision": "project-r1"}})
+    key = {"request_id": receipt["request_id"]}
+    review = tool("darwin_check_case_verdict", key)["verdict"]
+    assert review["proof"] == {"source": {"uri": "hoard://coase/source/proof", "locator": "chars:2-18",
+                                        "revision": revision}, "excerpt": "The wind\nshifted"}
+    assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["verdicts"] == [review]
+    remote["stale"] = True
+    assert tool("darwin_check_case_verdict", key)["verdict"]["proof"] is None
+    assert len(proof_calls) == 1
+    assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["claim"] == claim["claim"]

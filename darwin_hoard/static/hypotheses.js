@@ -76,23 +76,38 @@ function card(item) {
     view.append(origin);
   }
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
-  if (item.verdicts.length) {
-    const verdicts = element('section');
-    verdicts.className = 'hypothesis-verdicts';
-    verdicts.append(element('h4', label('Veredictos recibidos', 'Received verdicts')));
-    for (const verdict of item.verdicts) {
-      const row = element('div');
-      row.className = 'item';
-      row.append(element('p', verdict.verdict), familyLink(verdict.origin, label('Abrir veredicto de origen', 'Open original verdict')),
-        element('blockquote', verdict.proof.excerpt),
+  const verdicts = element('section');
+  verdicts.className = 'hypothesis-verdicts';
+  drawVerdicts(verdicts, item.verdicts);
+  view.append(verdicts, open, comparison(item.idea_id), caseAction(item, values => drawVerdicts(verdicts, values)));
+  return view;
+}
+
+function drawVerdicts(container, values) {
+  container.replaceChildren();
+  if (!values.length) return;
+  container.append(element('h4', label('Veredictos recibidos', 'Received verdicts')));
+  const labels = {
+    support: label('Respaldada', 'Supported'),
+    refute: label('Refutada', 'Refuted'),
+    inconclusive: label('Sin concluir', 'Inconclusive'),
+  };
+  for (const verdict of values) {
+    const row = element('div');
+    row.className = 'item';
+    row.append(element('p', labels[verdict.verdict] || verdict.verdict));
+    if (verdict.rationale) row.append(element('p', verdict.rationale));
+    row.append(familyLink(verdict.origin, label('Abrir veredicto de origen', 'Open original verdict')));
+    if (verdict.stale) row.append(element('p', label('El expediente cambió después de la evaluación.', 'The case changed after assessment.')));
+    if (verdict.proof) {
+      row.append(element('blockquote', verdict.proof.excerpt),
         familyLink(verdict.proof.source, label('Abrir prueba', 'Open proof')),
         element('span', label(' · Revisión ', ' · Revision ') + verdict.proof.source.revision));
-      verdicts.append(row);
+    } else {
+      row.append(element('p', label('Pasaje exacto no disponible.', 'Exact passage unavailable.')));
     }
-    view.append(verdicts);
+    container.append(row);
   }
-  view.append(open, comparison(item.idea_id), caseAction(item));
-  return view;
 }
 
 function comparison(ideaId) {
@@ -301,7 +316,7 @@ export function mountHypothesisArrival() {
 }
 
 
-function deliveriesView(container, deliveries, onResume) {
+function deliveriesView(container, deliveries, onResume, onReview) {
   container.replaceChildren(...deliveries.map(({ case: destination, receipt }) => {
     const row = element('div');
     row.className = 'item';
@@ -309,6 +324,9 @@ function deliveriesView(container, deliveries, onResume) {
     if (receipt.status === 'done') {
       row.append(' · ', familyLink(receipt.result, label('Abrir hipótesis en el expediente', 'Open hypothesis in case')),
         element('span', label(' · Revisión ', ' · Revision ') + receipt.result.revision));
+      const review = button(label('Consultar veredicto', 'Check verdict'));
+      review.addEventListener('click', () => onReview(receipt.request_id, review));
+      row.append(' ', review);
     } else {
       row.append(' · ', receipt.status === 'pending'
         ? label('Envío pendiente', 'Delivery pending')
@@ -321,11 +339,11 @@ function deliveriesView(container, deliveries, onResume) {
   }));
 }
 
-function caseAction(item) {
+function caseAction(item, updateVerdicts) {
   const panel = element('details');
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
   const deliveries = element('div');
-  deliveriesView(deliveries, item.deliveries, resume);
+  deliveriesView(deliveries, item.deliveries, resume, review);
   const form = element('form');
   form.className = 'hypothesis-form';
   const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
@@ -348,6 +366,27 @@ function caseAction(item) {
   form.append(send);
   status.tabIndex = -1;
   panel.append(heading, deliveries, status, form);
+  async function review(requestId, control) {
+    control.disabled = true;
+    status.textContent = label('Consultando veredicto…', 'Checking verdict…');
+    try {
+      const result = await call('darwin_check_case_verdict', { request_id: requestId });
+      if (result.status === 'received') {
+        const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
+        updateVerdicts(latest.verdicts);
+        status.textContent = label('Veredicto actualizado.', 'Verdict updated.');
+      } else {
+        status.textContent = result.status === 'awaiting'
+          ? label('El expediente aún no tiene veredicto.', 'The case has no verdict yet.')
+          : label('No se pudo consultar el expediente.', 'Could not check the case.');
+      }
+    } catch {
+      status.textContent = label('No se pudo consultar el expediente.', 'Could not check the case.');
+    } finally {
+      control.disabled = false;
+    }
+  }
+
   function resume(requestId, control) {
     return applyDelivery(control, 'darwin_resume_hypothesis_delivery', () => ({ request_id: requestId }));
   }
@@ -368,7 +407,7 @@ function caseAction(item) {
     try {
       const result = await call(tool, args());
       const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
-      deliveriesView(deliveries, latest.deliveries, resume);
+      deliveriesView(deliveries, latest.deliveries, resume, review);
       const messages = {
         done: label('Hipótesis incorporada al expediente.', 'Hypothesis added to case.'),
         pending: label('Envío pendiente. Vuelve a pulsar para consultar.', 'Delivery pending. Press again to check.'),
