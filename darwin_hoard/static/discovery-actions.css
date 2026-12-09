@@ -37,3 +37,10 @@
 .source-editor button {
   justify-self: start;
 }
+
+.resume-discovery a {
+  display: inline-block;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

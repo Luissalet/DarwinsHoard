@@ -1,4 +1,5 @@
 import { makeSourceEditor } from '/source-editor.js';
+import { rememberDiscovery } from '/recent-discovery.js';
 
 const detail = document.getElementById('detail');
 
@@ -6,6 +7,7 @@ function showDiscoveryActions() {
   const heading = detail.querySelector('h2');
   const sourceId = state.selected;
   if (!heading || !sourceId || detail.querySelector('[data-discovery-actions]')) return;
+  rememberDiscovery(sourceId, heading);
 
   const actions = document.createElement('div');
   actions.className = 'inline-form';

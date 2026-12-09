@@ -88,3 +88,18 @@ def test_history_link_restores_filters_in_another_tab(server, browser):
         page.locator(".tab[data-view=inbox]").click()
         page.reload()
         sync_api.expect(page.locator("#view-inbox")).to_be_visible()
+
+
+def test_resume_last_discovery_from_overview_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        page.goto(server + "/?open=1#history")
+        sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
+        sync_api.expect(page.get_by_role("button", name="Copy address")).to_be_visible()
+        page.goto(server + "/")
+        page.reload()
+        panel = page.locator(".resume-discovery")
+        sync_api.expect(panel.get_by_role("heading", name="Continue where you left off")).to_be_visible()
+        panel.get_by_role("link", name="Invented tide tool").click()
+        sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
