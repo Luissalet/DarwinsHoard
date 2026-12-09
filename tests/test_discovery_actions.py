@@ -522,3 +522,23 @@ def test_check_case_verdict_links_only_the_verified_source_revision_and_passage(
     assert tool("darwin_check_case_verdict", key)["verdict"]["proof"] is None
     assert len(proof_calls) == 1
     assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["claim"] == claim["claim"]
+
+
+def test_case_choices_keep_native_case_addresses_and_revisions(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    def coase(app, operation, arguments, **options):
+        assert (app, operation, arguments) == ("coase", "coase_cases", {})
+        return {"ok": True, "result": {"cases": [
+            {"id": "fictional/case", "name": "Fictional wind study", "as_of": "2027-01-02",
+             "updated_at": "case-r2", "created_at": "case-r1"},
+            {"id": "second", "name": "Other study", "created_at": "created-r1"},
+        ]}}
+
+    monkeypatch.setattr(family, "call", coase)
+    result = client.post("/api/ui/call", json={"name": "darwin_case_choices", "arguments": {}}).raise_for_status().json()
+    assert result["items"] == [
+        {"name": "Fictional wind study", "as_of": "2027-01-02",
+         "ref": {"uri": "hoard://coase/case/fictional%2Fcase", "revision": "case-r2"}},
+        {"name": "Other study", "as_of": "", "ref": {"uri": "hoard://coase/case/second", "revision": "created-r1"}},
+    ]

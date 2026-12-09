@@ -252,9 +252,6 @@ function mountHypothesisIndex() {
   document.getElementById('ask-form').before(panel);
   let entries;
 
-  function normalize(value) {
-    return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
-  }
 
   function render() {
     if (!entries) return;
@@ -339,6 +336,63 @@ function deliveriesView(container, deliveries, onResume, onReview) {
   }));
 }
 
+function normalize(value) {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase();
+}
+
+function caseChooser(onChoose) {
+  const panel = element('details');
+  const heading = element('summary', label('Elegir expediente', 'Choose case'));
+  const query = field(panel, label('Buscar expediente por nombre', 'Search case by name'));
+  query.type = 'search';
+  query.required = false;
+  const selector = field(panel, label('Expedientes disponibles', 'Available cases'), 'select');
+  selector.required = false;
+  const status = statusLine();
+  panel.prepend(heading);
+  panel.append(status);
+  let entries = [];
+
+  function render() {
+    const words = normalize(query.value.trim()).split(/\s+/);
+    const matches = entries.filter(item => words.every(word => normalize(item.name).includes(word)));
+    selector.replaceChildren(new Option(label('Selecciona el expediente', 'Select a case'), ''),
+      ...matches.map(item => new Option([item.name, item.as_of].filter(Boolean).join(' · '), item.ref.uri)));
+    selector.disabled = !matches.length;
+    status.textContent = matches.length ? '' : label('No se encontraron expedientes.', 'No cases found.');
+  }
+
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    selector.disabled = true;
+    query.disabled = true;
+    status.textContent = label('Cargando expedientes…', 'Loading cases…');
+    try {
+      const result = await call('darwin_case_choices', {});
+      entries = result.items;
+      render();
+    } catch {
+      status.textContent = label('No se pudieron cargar los expedientes. Puedes escribir su referencia.', 'Could not load cases. You can enter the reference.');
+    } finally {
+      query.disabled = false;
+      if (panel.open) query.focus({ preventScroll: true });
+    }
+  });
+  query.addEventListener('input', render);
+  query.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    selector.focus();
+  });
+  selector.addEventListener('change', () => {
+    const selected = entries.find(item => item.ref.uri === selector.value);
+    if (!selected) return;
+    panel.open = false;
+    onChoose(selected.ref);
+  });
+  return panel;
+}
+
 function caseAction(item, updateVerdicts) {
   const panel = element('details');
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
@@ -348,6 +402,11 @@ function caseAction(item, updateVerdicts) {
   form.className = 'hypothesis-form';
   const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
   const caseRevision = field(form, label('Revisión del expediente', 'Case revision'));
+  form.prepend(caseChooser(ref => {
+    caseAddress.value = address(ref);
+    caseRevision.value = ref.revision;
+    caseAddress.focus();
+  }));
   const projectAddress = field(form, label('Dirección del proyecto', 'Project address'));
   const projectRevision = field(form, label('Revisión del proyecto', 'Project revision'));
   if (item.project) {

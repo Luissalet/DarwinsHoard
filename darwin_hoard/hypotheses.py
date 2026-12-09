@@ -313,6 +313,20 @@ def record_verdict(store: Store, args: VerdictArgs) -> dict:
     return _receipt(store, args, "hypothesis_verdict_from_case", apply)
 
 
+def case_choices() -> dict:
+    response = _coase_result("coase_cases", {}, timeout=8.0)
+    if response is None:
+        raise DarwinError("unavailable", "The case list could not be loaded.", status=503)
+    choices = []
+    for case in response.get("cases", []):
+        case_id = case["id"]
+        revision = (case.get("updated_at") or case.get("created_at")
+                    or hashlib.sha256(json.dumps(case, sort_keys=True, ensure_ascii=False).encode()).hexdigest())
+        choices.append({"name": case.get("name") or case_id, "as_of": case.get("as_of") or "",
+                        "ref": {"uri": f"hoard://coase/case/{quote(case_id, safe='')}", "revision": revision}})
+    return {"items": choices}
+
+
 def _proof(verdict: dict, evidence: dict) -> dict | None:
     excerpt = verdict.get("quote", "")
     if not verdict.get("quote_verified") or not excerpt:

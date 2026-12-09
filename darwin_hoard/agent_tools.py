@@ -722,6 +722,8 @@ TOOLS: list[Tool] = [
          hypotheses.VerdictArgs, ann(idempotent=True), lambda s, a: hypotheses.record_verdict(s.store, a)),
     Tool("family_delivery_get", _d("Recover the confirmed result of an evidence handoff by request id."),
          hypotheses.ReceiptArgs, ann(read_only=True), lambda s, a: hypotheses.receipt(s.store, a.request_id)),
+    Tool("darwin_case_choices", _d("Find the native dossier references and revisions for a hypothesis delivery."),
+         Empty, ann(read_only=True), lambda s, a: hypotheses.case_choices()),
     Tool("darwin_check_case_verdict", _d("Refresh a hypothesis verdict from its confirmed case, with its exact proof when available."),
          hypotheses.ReceiptArgs, ann(idempotent=True), lambda s, a: hypotheses.case_review(s.store, a.request_id), timeout_s=22),
     Tool("darwin_resume_hypothesis_delivery", _d("Refresh a saved hypothesis delivery or resume it with its original request."),
