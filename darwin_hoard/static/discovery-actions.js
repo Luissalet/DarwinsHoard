@@ -61,9 +61,57 @@ function showDiscoveryActions() {
       copied.textContent = label('Dirección seleccionada para copiar.', 'Address selected for copying.');
     }
   });
-  actions.append(publish, copy, address, status, copied);
+  actions.append(makePinButton(sourceId, heading), publish, copy, address, status, copied);
   const titleRow = heading.closest('.detail-heading') || heading;
   titleRow.after(actions);
+}
+
+function makePinButton(sourceId, heading) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn small';
+  let pinned = false;
+  function paint(value) {
+    pinned = value;
+    button.textContent = value ? label('Desfijar', 'Unpin') : label('Fijar', 'Pin');
+    button.setAttribute('aria-pressed', String(value));
+  }
+
+  paint(false);
+  button.disabled = true;
+  call('darwin_pin_source', { source_id: sourceId })
+    .then(({ pinned }) => paint(pinned))
+    .catch(fail)
+    .finally(() => { button.disabled = false; });
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await call('darwin_pin_source', { source_id: sourceId, pinned: !pinned });
+      if (result.pinned !== pinned) {
+        setPinMarker(heading, result.pinned);
+        if (document.getElementById('f-pinned').checked) {
+          void loadHistory();
+        } else {
+          const row = document.querySelector(`#list tr[data-id="${sourceId}"] .discovery-link`);
+          setPinMarker(row, result.pinned);
+        }
+      }
+      paint(result.pinned);
+    } catch (error) {
+      fail(error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
+function setPinMarker(element, pinned) {
+  if (!element) return;
+  if (pinned) element.prepend('📌 ');
+  else if (element.firstChild?.nodeType === Node.TEXT_NODE) {
+    element.firstChild.data = element.firstChild.data.replace(/^📌 /, '');
+  }
 }
 
 function showExecutionActions() {

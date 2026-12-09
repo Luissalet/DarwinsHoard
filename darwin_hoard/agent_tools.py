@@ -140,6 +140,11 @@ class SkillImpactReadArgs(BaseModel):
     slug: str = Field(..., min_length=1, max_length=81)
 
 
+class SourcePinArgs(BaseModel):
+    source_id: int
+    pinned: Optional[bool] = None
+
+
 class PublishSourceArgs(BaseModel):
     source_id: int
 
@@ -406,6 +411,13 @@ def _filters(s: Services, a: FiltersArgs) -> dict[str, Any]:
     return {"filters": views.saved_filters(s.store)}
 
 
+def _source_pin(s: Services, a: SourcePinArgs) -> dict[str, Any]:
+    pinned = s.store.source_pin(a.source_id, a.pinned)
+    if pinned is None:
+        raise DarwinError("not_found", "No such discovery.")
+    return {"source_id": a.source_id, "pinned": pinned}
+
+
 def _source(s: Services, a: SourceArgs) -> dict[str, Any]:
     g = query.genealogy(s.store, source_id=a.id, key=a.key, radar_no=a.radar_no)
     if not g:
@@ -624,6 +636,8 @@ TOOLS: list[Tool] = [
          FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(a.query)),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
+    Tool("darwin_pin_source", _d("Read a discovery's pin, or set it for the pinned history filter."),
+         SourcePinArgs, ann(idempotent=True), _source_pin),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",

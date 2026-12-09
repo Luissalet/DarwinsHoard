@@ -95,3 +95,18 @@ def test_family_search_preserves_the_original_locator(client, monkeypatch):
     assert result == {"cached": True, "items": [
         {"title": "Synthetic calendar", "address": "hoard://fixture/document/72#section:Field%20notes", "app": "fixture"},
     ]}
+
+
+def test_pin_discovery_updates_the_existing_filter(client):
+    services = client.app.state.services
+    source = services.store.upsert_source(title="Tidal calendar", meta={"family_uri": "hoard://fixture/document/72"})
+    args = {"name": "darwin_pin_source", "arguments": {"source_id": source, "pinned": True}}
+    first = client.post("/api/ui/call", json=args).raise_for_status().json()
+    assert first == {"source_id": source, "pinned": True}
+    found = client.get("/api/discoveries", params={"pinned": "true"}).raise_for_status().json()
+    assert [item["id"] for item in found["items"]] == [source]
+
+    args["arguments"]["pinned"] = False
+    assert client.post("/api/ui/call", json=args).raise_for_status().json()["pinned"] is False
+    assert client.get("/api/discoveries", params={"pinned": "true"}).raise_for_status().json()["items"] == []
+    assert services.store.source(source)["meta"]["family_uri"] == "hoard://fixture/document/72"

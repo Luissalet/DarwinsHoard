@@ -312,6 +312,20 @@ class Store:
     def source(self, source_id: int) -> Optional[dict[str, Any]]:
         return self.one("SELECT * FROM sources WHERE id=?", (source_id,))
 
+    def source_pin(self, source_id: int, pinned: bool | None = None) -> bool | None:
+        if pinned is None:
+            row = self.one("SELECT json_extract(meta, '$.pinned') AS pinned FROM sources WHERE id=?", (source_id,))
+            return bool(row["pinned"]) if row else None
+
+        with self.tx() as c:
+            row = c.execute(
+                "UPDATE sources SET meta=json_set(COALESCE(meta, '{}'), '$.pinned', json(?)), "
+                "updated=CASE WHEN COALESCE(json_extract(meta, '$.pinned'), 0) <> ? "
+                "THEN ? ELSE updated END WHERE id=? RETURNING id",
+                ("true" if pinned else "false", pinned, time.time(), source_id),
+            ).fetchone()
+        return pinned if row else None
+
     def source_by_key(self, key: str) -> Optional[dict[str, Any]]:
         row = self.one("SELECT * FROM sources WHERE key=?", (key,))
         if row is None:
