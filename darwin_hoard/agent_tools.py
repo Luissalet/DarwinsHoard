@@ -740,7 +740,7 @@ TOOLS: list[Tool] = [
          hypotheses.SavedCaseArgs, ann(idempotent=True), lambda s, a: hypotheses.send_to_saved_case(s.store, a), timeout_s=35),
     Tool("darwin_send_hypothesis", _d("Attach a Darwin hypothesis and its passages to a Coase case via the family handoff."),
          hypotheses.SendArgs, ann(idempotent=True), lambda s, a: hypotheses.send(s.store, a), timeout_s=35),
-    Tool("darwin_create_hypothesis", _d("Record a testable claim for a discovery, backed by identified passages."),
+    Tool("darwin_create_hypothesis", _d("Record a testable claim backed by identified passages, optionally linked to a discovery."),
          hypotheses.DraftArgs, ann(idempotent=True), lambda s, a: hypotheses.draft(s.store, a)),
     Tool("darwin_fork_hypothesis", _d("Form an independent hypothesis with the same exact evidence and a link to the original."),
          hypotheses.VariantArgs, ann(idempotent=True), lambda s, a: hypotheses.variant(s.store, a)),

@@ -727,3 +727,22 @@ def test_publish_hypothesis_uses_its_native_address_scope_and_versioned_citation
     assert item["scope"] == handoff["scope"]
     assert item["meta"] == {"revision": ref["revision"], "citations": [passage["source"]], "origin": handoff["origin"]}
     assert item["text"] == "The water level increased.\n\nA fictional reading."
+
+
+def test_standalone_hypothesis_has_a_native_address_and_reuses_all_versioned_passages(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    args = {"claim": "The fictional tides have a seasonal pattern.", "evidence": [
+        {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+         "excerpt": "A fictional reading."},
+        {"source": {"uri": "hoard://fixture/document/log", "locator": "section:Spring", "revision": "r9"},
+         "excerpt": "A second fictional reading."},
+    ]}
+    item = tool("darwin_create_hypothesis", args)
+    assert item["source_id"] is None
+    assert item["ref"]["uri"] == f"hoard://darwin/idea/{item['idea_id']}"
+    assert tool("darwin_create_hypothesis", {**args, "source_id": None}) == item
+    assert tool("darwin_hypothesis", {"idea_id": item["idea_id"]})["evidence"] == args["evidence"]
+    indexed, = tool("darwin_hypothesis_index", {})["items"]
+    assert indexed["idea_id"] == item["idea_id"] and indexed["source_id"] is None

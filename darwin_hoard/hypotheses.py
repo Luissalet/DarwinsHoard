@@ -77,7 +77,7 @@ class ReceiptArgs(BaseModel):
 
 
 class DraftArgs(Claim):
-    source_id: int
+    source_id: int | None = None
 
 
 class IdeaArgs(BaseModel):
@@ -202,7 +202,9 @@ def draft(store: Store, args: DraftArgs) -> dict:
     data = args.model_dump(exclude={"source_id"}, exclude_none=True)
     key = f"hypothesis-draft:{args.source_id}:{_digest(data)}"
     with store.tx() as connection:
-        if not connection.execute("SELECT id FROM sources WHERE id=?", (args.source_id,)).fetchone():
+        if args.source_id is not None and not connection.execute(
+            "SELECT id FROM sources WHERE id=?", (args.source_id,),
+        ).fetchone():
             raise DarwinError("not_found", "No such discovery.", status=404)
         idea_id, _ = _write(store, connection, key, args.source_id, data)
     return get(store, idea_id)

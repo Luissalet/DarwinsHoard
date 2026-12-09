@@ -70,6 +70,7 @@ function attribution(ref) {
 function card(item) {
   const view = element('article');
   view.className = 'item hypothesis-card';
+  view.dataset.hypothesisId = item.idea_id;
   const heading = element('h3', label('Hipótesis inicial', 'Original hypothesis'));
   const truth = element('p', item.claim);
   const citations = element('ol');
@@ -274,23 +275,19 @@ function showItems(container, items) {
   container.replaceChildren(...items.map(card));
 }
 
-export function makeHypotheses(sourceId) {
-  const panel = element('details');
-  panel.className = 'discovery-hypotheses';
-  const heading = element('summary', label('Hipótesis', 'Hypotheses'));
-  const list = element('div');
+function hypothesisForm(sourceId, onSaved) {
   const form = element('form');
   form.className = 'hypothesis-form';
   const claim = field(form, label('Afirmación contrastable', 'Testable claim'), 'textarea');
   const entries = element('div');
-  const shortcuts = element('datalist');
-  shortcuts.id = 'hypothesis-references-' + sourceId;
+  const shortcuts = sourceId ? element('datalist') : null;
+  if (shortcuts) shortcuts.id = 'hypothesis-references-' + sourceId;
   const quotes = [];
   function addQuote() {
     const group = element('fieldset');
     group.append(element('legend', label('Pasaje', 'Passage') + ' ' + (quotes.length + 1)));
     const ref = field(group, label('Dirección con localizador', 'Address with locator'));
-    ref.setAttribute('list', shortcuts.id);
+    if (shortcuts) ref.setAttribute('list', shortcuts.id);
     const revision = field(group, label('Revisión del pasaje', 'Passage revision'));
     const excerpt = field(group, label('Texto citado', 'Quoted text'), 'textarea');
     const entry = { ref, revision, excerpt };
@@ -318,20 +315,9 @@ export function makeHypotheses(sourceId) {
   const actions = element('div');
   actions.className = 'inline-form';
   actions.append(extra, save);
-  form.append(entries, shortcuts, actions);
-  panel.append(heading, list, form, status);
-
-  panel.addEventListener('toggle', async () => {
-    if (!panel.open) return;
-    try {
-      const result = await call('darwin_hypotheses', { source_id: sourceId });
-      showItems(list, result.items);
-      const { references } = await call('darwin_source_references', { source_id: sourceId });
-      shortcuts.replaceChildren(...references.map(ref => new Option(ref.title, ref.address)));
-    } catch {
-      status.textContent = label('No se pudieron cargar las hipótesis.', 'Could not load hypotheses.');
-    }
-  });
+  form.append(entries);
+  if (shortcuts) form.append(shortcuts);
+  form.append(actions, status);
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -340,8 +326,7 @@ export function makeHypotheses(sourceId) {
     try {
       const evidence = quotes.map(q => ({ source: asRef(q.ref.value, q.revision.value), excerpt: q.excerpt.value }));
       const saved = await call('darwin_create_hypothesis', { source_id: sourceId, claim: claim.value.trim(), evidence });
-      const result = await call('darwin_hypotheses', { source_id: sourceId });
-      showItems(list, result.items);
+      onSaved(saved);
       status.replaceChildren(label('Hipótesis guardada. ', 'Hypothesis saved. '));
       const link = element('a', label('Abrir guardada', 'Open saved hypothesis'));
       link.href = itemURL(saved);
@@ -354,6 +339,31 @@ export function makeHypotheses(sourceId) {
       status.textContent = label('No se pudo guardar la hipótesis. Puedes reintentar.', 'Could not save the hypothesis. You can retry.');
     } finally {
       save.disabled = false;
+    }
+  });
+  return { form, claim, shortcuts };
+}
+
+export function makeHypotheses(sourceId) {
+  const panel = element('details');
+  panel.className = 'discovery-hypotheses';
+  const heading = element('summary', label('Hipótesis', 'Hypotheses'));
+  const list = element('div');
+  const status = statusLine();
+  const { form, shortcuts } = hypothesisForm(sourceId, saved => {
+    if (!list.querySelector('[data-hypothesis-id="' + saved.idea_id + '"]')) list.prepend(card(saved));
+  });
+  panel.append(heading, list, form, status);
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    status.textContent = '';
+    try {
+      const result = await call('darwin_hypotheses', { source_id: sourceId });
+      showItems(list, result.items);
+      const { references } = await call('darwin_source_references', { source_id: sourceId });
+      shortcuts.replaceChildren(...references.map(ref => new Option(ref.title, ref.address)));
+    } catch {
+      status.textContent = label('No se pudieron cargar las hipótesis.', 'Could not load hypotheses.');
     }
   });
   return panel;
@@ -387,7 +397,11 @@ function mountHypothesisIndex() {
     unlinked: label('Sin hallazgo', 'No linked discovery'),
   };
   Object.entries(associations).forEach(([value, name]) => association.add(new Option(name, value)));
-  panel.append(heading, filters, status, list);
+  const create = element('details');
+  const { form, claim } = hypothesisForm(null, () => { void loadEntries(); });
+  create.append(element('summary', label('Nueva hipótesis', 'New hypothesis')), form);
+  create.addEventListener('toggle', () => { if (create.open) claim.focus(); });
+  panel.append(heading, create, filters, status, list);
   document.getElementById('ask-form').before(panel);
   let entries;
   const filterKey = 'darwin.hypothesis-index';
@@ -439,7 +453,7 @@ function mountHypothesisIndex() {
   query.addEventListener('input', changeFilters);
   state.addEventListener('change', changeFilters);
   association.addEventListener('change', changeFilters);
-  panel.addEventListener('toggle', async () => {
+  async function loadEntries() {
     if (!panel.open) return;
     entries = undefined;
     list.replaceChildren();
@@ -451,7 +465,8 @@ function mountHypothesisIndex() {
     } catch {
       status.textContent = label('No se pudieron cargar las hipótesis. Vuelve a abrir la sección.', 'Could not load hypotheses. Reopen this section.');
     }
-  });
+  }
+  panel.addEventListener('toggle', loadEntries);
   if (PAGE.get('hypotheses') === '1') {
     panel.open = true;
     requestAnimationFrame(() => heading.focus());
