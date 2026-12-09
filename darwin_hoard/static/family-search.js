@@ -72,7 +72,9 @@ function createResult(item, status) {
   app.textContent = [appName(item.app), spheres[scope.sphere] || scope.sphere, scope.project, scope.world].filter(Boolean).join(' · ');
   row.append(link, app);
 
-  if (item.app !== 'darwin') {
+  if (item.discovery_id) {
+    row.append(openDiscoveryLink(item.discovery_id));
+  } else if (item.app !== 'darwin') {
     const save = document.createElement('button');
     save.type = 'button';
     save.className = 'btn small';
@@ -83,11 +85,10 @@ function createResult(item, status) {
       try {
         const result = await call('darwin_add', { text: item.address, channel: 'manual', family_scope: item.scope });
         const source = result.sources[0].source;
-        if (await openDetail(source.id)) {
-          const detail = document.getElementById('detail');
-          detail.focus();
-          detail.scrollIntoView({ block: 'center' });
-        }
+        const local = openDiscoveryLink(source.id);
+        save.replaceWith(local);
+        local.focus({ preventScroll: true });
+        await revealDiscovery(source.id);
         status.textContent = label('Hallazgo disponible en Darwin.', 'Discovery available in Darwin.');
       } catch {
         status.textContent = label('No se pudo guardar el hallazgo. Puedes reintentar.', 'Could not save discovery. You can retry.');
@@ -98,4 +99,25 @@ function createResult(item, status) {
     row.append(save);
   }
   return row;
+}
+
+
+function openDiscoveryLink(sourceId) {
+  const link = document.createElement('a');
+  link.href = `/?open=${sourceId}#history`;
+  link.className = 'btn small';
+  link.textContent = label('Abrir en Darwin', 'Open in Darwin');
+  link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    void revealDiscovery(sourceId);
+  });
+  return link;
+}
+
+async function revealDiscovery(sourceId) {
+  if (!await openDetail(sourceId)) return;
+  const detail = document.getElementById('detail');
+  detail.focus({ preventScroll: true });
+  detail.scrollIntoView({ block: 'center' });
 }

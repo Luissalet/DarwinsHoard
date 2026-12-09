@@ -682,7 +682,7 @@ TOOLS: list[Tool] = [
     Tool("darwin_find", _d("Search the discovery history with filters and order.", "Each result has its aggregate state, target apps, proposals and deliveries.",
                            "historial, buscar repo, radar, qué hay de"), FindArgs, ann(read_only=True), _find),
     Tool("darwin_search_family", _d("Find items in central memory with family addresses, including their locator when available."),
-         FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(a.query, a.sphere)),
+         FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(s.store, a.query, a.sphere)),
     Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
     Tool("darwin_edit_source", _d("Read or edit a discovery's title and summary while keeping its identity."),

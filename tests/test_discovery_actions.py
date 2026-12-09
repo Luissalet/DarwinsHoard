@@ -199,3 +199,20 @@ def test_execution_task_refresh_updates_status_and_preserves_its_link_on_outage(
     receipts = [client.post("/api/ui/call", json=args).raise_for_status().json() for _ in range(3)]
     assert [row["status"] for row in receipts] == ["in_progress", "review", None]
     assert all(row["existing"] and row["url"] == "https://example.test/?space_id=fiction#agora-60" for row in receipts)
+
+
+def test_family_search_links_the_discovery_saved_from_another_locator(client, monkeypatch):
+    address = "hoard://fixture/document/72"
+    monkeypatch.setattr(fam_know, "recall", lambda *args, **kwargs: {
+        "ok": True, "result": {"hits": [{"uri": address, "locator": "page:8"}]},
+    })
+    monkeypatch.setattr(fam_know, "get", lambda *args, **kwargs: {"ok": False})
+    search = {"name": "darwin_search_family", "arguments": {"query": "synthetic field notes"}}
+    original = client.post("/api/ui/call", json=search).raise_for_status().json()["items"][0]
+    assert "discovery_id" not in original
+
+    add = {"name": "darwin_add", "arguments": {"text": f"{address}#page:3"}}
+    saved = client.post("/api/ui/call", json=add).raise_for_status().json()["sources"][0]["source"]
+    result = client.post("/api/ui/call", json=search).raise_for_status().json()["items"][0]
+    assert result == {**original, "discovery_id": saved["id"]}
+    assert result["address"] == f"{address}#page:8"

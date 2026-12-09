@@ -7,6 +7,7 @@ import json
 from datetime import datetime, timezone
 from urllib.parse import quote
 
+from .canon import family_key
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
 from .mopple_shadow import SCOPE, _hits
@@ -41,7 +42,7 @@ def publish(store: Store, source_id: int) -> dict:
         return {"uri": uri, "status": "queued"}
     raise DarwinError("memory_unavailable", result.get("error") or "Memory could not save the discovery.", status=503)
 
-def search(text: str, sphere: str = "") -> dict:
+def search(store: Store, text: str, sphere: str = "") -> dict:
     text = text.strip()
     if not text:
         return {"items": [], "cached": False}
@@ -62,5 +63,7 @@ def search(text: str, sphere: str = "") -> dict:
         item = {"title": hit.get("title") or uri, "address": address, "app": parsed["app"]}
         if isinstance(hit.get("scope"), dict):
             item["scope"] = hit["scope"]
+        if parsed["app"] != "darwin" and (local := store.source_by_key(family_key(uri))):
+            item["discovery_id"] = local["id"]
         items.append(item)
     return {"items": items, "cached": bool(answer.get("cached"))}
