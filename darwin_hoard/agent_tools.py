@@ -756,7 +756,7 @@ TOOLS: list[Tool] = [
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.revisions(s.store, a.idea_id)),
     Tool("darwin_link_hypothesis", _d("Associate a hypothesis with a discovery, or clear the discovery with null."),
          hypotheses.DiscoveryLinkArgs, ann(idempotent=True), lambda s, a: hypotheses.link_discovery(s.store, a)),
-    Tool("darwin_hypothesis_index", _d("List hypotheses, linked discoveries and delivery or verdict states for quick navigation."),
+    Tool("darwin_hypothesis_index", _d("List hypotheses, their preceding claims, linked discoveries and assessment states for navigation."),
          Empty, ann(read_only=True), lambda s, a: hypotheses.index(s.store)),
     Tool("darwin_compare_hypotheses", _d("Compare hypotheses citing the same passage revisions, their attributions and verdicts."),
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.comparison(s.store, a.idea_id)),

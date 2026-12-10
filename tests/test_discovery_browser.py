@@ -431,3 +431,39 @@ def test_add_exact_case_proof_to_a_revision_preserves_the_working_draft(server, 
         amended = tool("darwin_hypothesis", {"idea_id": revised_id})
         assert amended["evidence"] == [citation, proof] and amended["claim"] == revised_claim
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_find_a_revision_by_its_previous_claim_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        citation = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                    "excerpt": "A fictional reading."}
+        old_claim = "The fictional sunrise changed the tide."
+        alternative_claim = "Rainfall was observed."
+        revised_claim = "The weather station was relocated."
+        original = tool("darwin_create_hypothesis", {"claim": old_claim, "evidence": [citation]})
+        tool("darwin_fork_hypothesis", {"idea_id": original["idea_id"], "claim": alternative_claim})
+        revision = tool("darwin_revise_hypothesis", {
+            "idea_id": original["idea_id"], "claim": revised_claim, "evidence": [citation],
+        })
+        page.goto(server + "/?hypotheses=1#overview")
+        index = page.locator(".hypothesis-index")
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        query.fill("fictional sunrise")
+        sync_api.expect(index.get_by_role("link")).to_have_text([revised_claim, alternative_claim, old_claim])
+        sync_api.expect(index.get_by_text("Revision of " + old_claim, exact=False)).to_be_visible()
+        sync_api.expect(index.get_by_text("Alternative to " + old_claim, exact=False)).to_be_visible()
+        index.get_by_role("link", name=revised_claim, exact=True).click()
+        assert page.url.endswith(f"/?item=idea:{revision['idea_id']}#history")
+        card = page.locator("[data-hypothesis-arrival]")
+        sync_api.expect(card.get_by_text(revised_claim, exact=True)).to_be_visible()
+        card.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(query).to_have_value("fictional sunrise")
+        sync_api.expect(index.get_by_role("link", name=revised_claim, exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

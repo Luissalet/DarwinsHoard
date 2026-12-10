@@ -552,7 +552,7 @@ function mountHypothesisIndex() {
   const query = field(filters, label('Buscar hipótesis', 'Search hypotheses'));
   query.type = 'search';
   query.required = false;
-  query.placeholder = label('Afirmación o hallazgo', 'Claim or discovery');
+  query.placeholder = label('Afirmación actual o anterior, o hallazgo', 'Current or previous claim, or discovery');
   const state = field(filters, label('Estado de hipótesis', 'Hypothesis status'), 'select');
   const states = {
     all: label('Todas', 'All'),
@@ -602,7 +602,7 @@ function mountHypothesisIndex() {
     if (!entries) return;
     const words = normalize(query.value.trim()).split(/\s+/);
     const visible = entries.filter(item => {
-      const haystack = normalize([item.claim, item.discovery_title].filter(Boolean).join(' '));
+      const haystack = normalize([item.claim, item.previous_claim, item.discovery_title].filter(Boolean).join(' '));
       const link = item.source_id ? 'linked' : 'unlinked';
       return (state.value === 'all' || hypothesisStates(item).includes(state.value)) &&
         (association.value === 'all' || association.value === link) &&
@@ -612,7 +612,12 @@ function mountHypothesisIndex() {
       const row = element('li');
       const link = element('a', item.claim);
       link.href = itemURL(item);
-      const metadata = [item.discovery_title, ...hypothesisStates(item).map(value => states[value])].filter(Boolean);
+      let preceding;
+      if (item.previous_claim) {
+        const caption = item.derivation === 'revision' ? label('Revisión de ', 'Revision of ') : label('Alternativa a ', 'Alternative to ');
+        preceding = caption + item.previous_claim;
+      }
+      const metadata = [preceding, item.discovery_title, ...hypothesisStates(item).map(value => states[value])].filter(Boolean);
       const badges = element('span', ' · ' + metadata.join(' · '));
       badges.className = 'meta';
       row.append(link, badges);
