@@ -246,29 +246,30 @@ def test_filter_working_hypotheses_by_text_and_case_status(server, browser):
         page.goto(server + "/")
         page.get_by_text("Hipótesis de trabajo", exact=True).click()
         index = page.locator(".hypothesis-index")
-        sync_api.expect(index.get_by_role("link")).to_have_count(3)
+        claims = index.locator('a[href^="/?item=idea:"]')
+        sync_api.expect(claims).to_have_count(3)
         index.get_by_role("searchbox", name="Buscar hipótesis").fill("presion viento")
-        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y presión"])
+        sync_api.expect(claims).to_have_text(["Viento y presión"])
         state = index.get_by_role("combobox", name="Estado de hipótesis")
         state.select_option("incomplete")
         sync_api.expect(index.get_by_text("No hay hipótesis con esos filtros.")).to_be_visible()
         index.get_by_role("searchbox", name="Buscar hipótesis").clear()
-        sync_api.expect(index.get_by_role("link", name="Cambio de estación")).to_have_attribute("href", "/?item=idea:2#history")
+        sync_api.expect(index.get_by_role("link", name="Cambio de estación", exact=True)).to_have_attribute("href", "/?item=idea:2#history")
 
         state.select_option("all")
         search = index.get_by_role("searchbox", name="Buscar hipótesis")
         search.fill("salinidad")
-        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y presión"])
+        sync_api.expect(claims).to_have_text(["Viento y presión"])
         sync_api.expect(index.get_by_text("Estudio de salinidad", exact=False)).to_be_visible()
         association = index.get_by_role("combobox", name="Vínculo con hallazgo")
         association.select_option("unlinked")
         sync_api.expect(index.get_by_text("No hay hipótesis con esos filtros.")).to_be_visible()
         search.clear()
-        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y oleaje"])
+        sync_api.expect(claims).to_have_text(["Viento y oleaje"])
         page.reload()
         page.get_by_text("Hipótesis de trabajo", exact=True).click()
         sync_api.expect(association).to_have_value("unlinked")
-        sync_api.expect(index.get_by_role("link")).to_have_text(["Viento y oleaje"])
+        sync_api.expect(claims).to_have_text(["Viento y oleaje"])
         assert page.evaluate("document.documentElement.scrollWidth") == 390
 
 
@@ -741,3 +742,42 @@ def test_compare_a_revision_with_the_original_claim_across_intermediate_revision
         sync_api.expect(comparison.get_by_text(third["excerpt"], exact=True)).to_be_visible()
         sync_api.expect(comparison.get_by_text(second["excerpt"], exact=True)).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_open_assessment_from_the_filtered_hypothesis_index(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        claim = "The fictional contrast was interrupted."
+        idea = tool("darwin_create_hypothesis", {"claim": claim, "evidence": [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+        ]})
+        sent = tool("darwin_send_hypothesis", {
+            "idea_id": idea["idea_id"], "case": {"uri": "hoard://coase/case/fictional", "revision": "r1"},
+            "project": {"uri": "hoard://atlas/project/test", "revision": "p1"}, "scope": {"sphere": "work"},
+        })
+        assert sent["status"] in {"pending", "failed"}
+        page.goto(server + "/?hypotheses=1#overview")
+        index = page.locator(".hypothesis-index")
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        state = index.get_by_role("combobox", name="Hypothesis status")
+        query.fill("fictional contrast")
+        state.select_option("incomplete")
+        link = index.get_by_role("link", name="Open assessment for " + claim, exact=True)
+        link.click()
+
+        card = page.locator("[data-hypothesis-arrival]")
+        heading = card.get_by_text("Case for assessment", exact=True)
+        sync_api.expect(heading).to_be_focused()
+        sync_api.expect(card.get_by_role("button", name="Resume delivery")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        card.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(query).to_have_value("fictional contrast")
+        sync_api.expect(state).to_have_value("incomplete")
+        sync_api.expect(link).to_be_visible()

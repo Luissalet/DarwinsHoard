@@ -710,7 +710,8 @@ function savedCaseForm(ideaId, savedCases, {
   const form = element('form');
   form.className = 'hypothesis-form';
   const cases = field(form, caseLabel, 'select');
-  cases.style.maxInlineSize = 'min(100%, 20rem)';
+  cases.style.inlineSize = '100%';
+  cases.style.maxInlineSize = '20rem';
   for (const { case: destination, request_id, from_hypothesis: origin } of savedCases) {
     const details = [address(destination), destination.revision, origin?.claim].filter(Boolean).join(' · ');
     cases.add(new Option(details, request_id));
@@ -1167,6 +1168,12 @@ function mountHypothesisIndex() {
         note.setAttribute('aria-label', label('Abrir nota de ' + item.claim, 'Open note for ' + item.claim));
         row.append(' · ', note);
       }
+      if (item.sent || item.incomplete) {
+        const assessment = element('a', label('Abrir contraste', 'Open assessment'));
+        assessment.href = '/?hypothesis_case=' + item.idea_id + '#history';
+        assessment.setAttribute('aria-label', label('Abrir contraste de ' + item.claim, 'Open assessment for ' + item.claim));
+        row.append(' · ', assessment);
+      }
       if (item.pending_steps) {
         const count = item.pending_steps;
         const caption = count === 1 ? label('1 paso pendiente', '1 pending step')
@@ -1312,8 +1319,10 @@ export function mountHypothesisArrival() {
   if (!EMBED) mountHypothesisIndex();
   const noteId = PAGE.get('hypothesis_note');
   const stepsId = PAGE.get('hypothesis_steps');
+  const caseId = PAGE.get('hypothesis_case');
   const shortcut = noteId ? { id: noteId, panel: '.hypothesis-working-note', field: 'textarea' }
-    : stepsId ? { id: stepsId, panel: '.hypothesis-steps', field: 'input', step: PAGE.get('step') } : null;
+    : stepsId ? { id: stepsId, panel: '.hypothesis-steps', field: 'input', step: PAGE.get('step') }
+      : caseId ? { id: caseId, panel: '.hypothesis-case', field: 'summary' } : null;
   const target = shortcut ? 'idea:' + shortcut.id : PAGE.get('item') || '';
   const match = /^idea:([1-9][0-9]*)$/.exec(target);
   if (!match) return;
@@ -1428,6 +1437,7 @@ function referenceChooser(tool, copy, caption, onChoose) {
 
 function caseAction(item, updateVerdicts, refreshComparison) {
   const panel = element('details');
+  panel.className = 'hypothesis-case';
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
   const deliveries = element('div');
   let deliveryRows = item.deliveries;
