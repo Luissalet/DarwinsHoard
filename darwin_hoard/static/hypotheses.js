@@ -894,6 +894,7 @@ function mountHypothesisIndex() {
     sent: label('En expediente', 'In case'),
     waiting: label('En espera de veredicto', 'Awaiting verdict'),
     verdict: label('Con veredicto', 'With verdict'),
+    pending: label('Con pasos pendientes', 'With pending steps'),
   };
   Object.entries(states).forEach(([value, name]) => state.add(new Option(name, value)));
   const association = field(filters, label('Vínculo con hallazgo', 'Discovery link'), 'select');
@@ -938,8 +939,9 @@ function mountHypothesisIndex() {
     const visible = entries.filter(item => {
       const haystack = normalize([item.claim, item.previous_claim, item.discovery_title].filter(Boolean).join(' '));
       const link = item.source_id ? 'linked' : 'unlinked';
-      return (state.value === 'all' || hypothesisStates(item).includes(state.value)) &&
-        (association.value === 'all' || association.value === link) &&
+      const matchesState = state.value === 'pending' ? item.pending_steps > 0
+        : state.value === 'all' || hypothesisStates(item).includes(state.value);
+      return matchesState && (association.value === 'all' || association.value === link) &&
         words.every(word => haystack.includes(word));
     });
     list.replaceChildren(...visible.map(item => {

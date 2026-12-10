@@ -542,3 +542,41 @@ def test_open_remaining_steps_from_the_filtered_hypothesis_index_at_mobile_width
         sync_api.expect(query).to_have_value("fictional calibration")
         sync_api.expect(index.get_by_role("link", name=claim, exact=True)).to_be_visible()
         sync_api.expect(shortcut).to_have_count(0)
+
+
+
+def test_filter_pending_steps_by_discovery_and_keep_the_filter_on_return(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        evidence = [{"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                     "excerpt": "A fictional reading."}]
+        pending = "Pending fictional calibration."
+        finished = "Finished fictional calibration."
+        tool("darwin_create_hypothesis", {"claim": finished, "evidence": evidence})
+        idea = tool("darwin_create_hypothesis", {"claim": pending, "evidence": evidence})
+        tool("darwin_add_hypothesis_step", {"idea_id": idea["idea_id"], "title": "Check the timestamps."})
+        page.goto(server + "/?hypotheses=1#overview")
+        index = page.locator(".hypothesis-index")
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        state = index.get_by_label("Hypothesis status")
+        association = index.get_by_label("Discovery link")
+        query.fill("fictional calibration")
+        association.select_option("unlinked")
+        state.select_option(label="With pending steps")
+        sync_api.expect(index.get_by_role("link", name=finished, exact=True)).to_have_count(0)
+        index.get_by_role("link", name="1 pending step for " + pending, exact=True).click()
+
+        card = page.locator("[data-hypothesis-arrival]")
+        card.get_by_role("checkbox", name="Check the timestamps.").check()
+        sync_api.expect(card.get_by_text("Step completed.")).to_be_visible()
+        card.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(query).to_have_value("fictional calibration")
+        sync_api.expect(state).to_have_value("pending")
+        sync_api.expect(association).to_have_value("unlinked")
+        sync_api.expect(index.get_by_text("No hypotheses match these filters.")).to_be_visible()
