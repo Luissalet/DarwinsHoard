@@ -53,6 +53,12 @@ def publish_hypothesis_case_link(store: Store, idea_id: int, request_id: str) ->
 
 def _remember_hypothesis(item: dict) -> dict:
     meta = {"revision": item["ref"]["revision"], "citations": [quote["source"] for quote in item["evidence"]]}
+    text = [item["claim"]]
+    if source_step := item.get("source_step"):
+        meta["source_step"] = source_step
+        if source_step["outcome"]:
+            text.append(source_step["outcome"])
+    text.extend(passage["excerpt"] for passage in item["evidence"])
     if item.get("derived_from"):
         meta["derived_from"] = item["derived_from"]
     if item.get("origin"):
@@ -64,7 +70,7 @@ def _remember_hypothesis(item: dict) -> dict:
             "uri": item["ref"]["uri"],
             "kind": "idea",
             "title": item["claim"],
-            "text": "\n\n".join([item["claim"], *(passage["excerpt"] for passage in item["evidence"])]),
+            "text": "\n\n".join(text),
             "source": {"app": "darwin", "table": "ideas", "key": item["idea_id"]},
             "scope": item.get("scope", {"sphere": "personal"}),
             "meta": meta,

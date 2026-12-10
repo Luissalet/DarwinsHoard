@@ -1279,3 +1279,43 @@ def test_attach_a_cited_family_passage_to_a_hypothesis_step(client):
     detached, = tool("darwin_hypothesis_steps", scope)["items"]
     assert "evidence" not in detached and detached["outcome"] == "The amended reading is higher."
     assert tool("darwin_hypothesis", scope)["evidence"] == evidence
+
+
+def test_publish_revision_with_step_outcome_and_exact_origin_in_its_original_scope(client, monkeypatch):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    writes = []
+
+    def remember(item, *, idempotency_key, timeout_s):
+        writes.append((item, idempotency_key))
+        return {"ok": True}
+
+    monkeypatch.setattr(fam_know, "remember", remember)
+    passage = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+               "excerpt": "A fictional reading."}
+    scope = {"sphere": "work", "project": "test"}
+    received = tool("discovery_from_evidence", {
+        "v": 1, "request_id": "fictional-step-memory", "flow_id": "fictional-research", "scope": scope,
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "origin": {"uri": "hoard://fixture/note/estuary", "revision": "d2"},
+        "payload": {"claim": "A fictional tide rose.", "evidence": [passage]},
+    })
+    original = {"idea_id": int(received["result"]["uri"].rsplit("/", 1)[1])}
+    step = tool("darwin_add_hypothesis_step", {**original, "title": "Check the fictional buoy."})
+    outcome = "The later fictional reading corrected the first."
+    tool("darwin_edit_hypothesis_step", {**original, "step_id": step["id"], "title": step["title"],
+                                        "outcome": outcome, "quote_index": 0})
+    revision = tool("darwin_revise_hypothesis", {
+        **original, "from_step_id": step["id"], "claim": "The fictional buoy corrected a higher reading.",
+        "evidence": [passage],
+    })
+    for _ in range(2):
+        receipt = tool("darwin_publish_hypothesis", {"idea_id": revision["idea_id"]})
+        assert receipt == {"uri": revision["ref"]["uri"], "status": "published"}
+    item, key = writes[0]
+    assert writes[1] == (item, key)
+    assert item["scope"] == scope and item["meta"]["derived_from"] == received["result"]
+    assert item["meta"]["source_step"] == {"id": step["id"], "title": step["title"], "outcome": outcome,
+                                           "evidence": passage}
+    assert item["text"] == "\n\n".join((revision["claim"], outcome, passage["excerpt"]))

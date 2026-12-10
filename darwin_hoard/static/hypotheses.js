@@ -124,7 +124,7 @@ function card(item) {
   actions.className = 'inline-form';
   const share = makeAddressCopy(new URL(itemURL(item), location.href).href,
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
-  actions.append(open, share, copy, publishHypothesis(item.idea_id));
+  actions.append(open, share, copy, publishHypothesis(item));
   if (history) actions.append(publishMemoryLink('darwin_publish_revision_link', { idea_id: item.idea_id },
     label('Publicar vínculo con la hipótesis anterior', 'Publish link to the previous hypothesis')));
   const alternatives = comparison(item.idea_id);
@@ -464,19 +464,24 @@ function memoryLinks(ideaId) {
   return panel;
 }
 
-function publishHypothesis(ideaId) {
+function publishHypothesis(item) {
   const panel = element('span');
   panel.className = 'source-brief';
-  const publish = button(label('Publicar hipótesis en la memoria', 'Publish hypothesis to central memory'));
+  const hasOutcome = !!item.source_step?.outcome;
+  const publish = button(hasOutcome
+    ? label('Publicar revisión y resultado en la memoria', 'Publish revision and outcome to central memory')
+    : label('Publicar hipótesis en la memoria', 'Publish hypothesis to central memory'));
   const status = statusLine();
   panel.append(publish, status);
   publish.addEventListener('click', async () => {
     publish.disabled = true;
     status.textContent = label('Publicando hipótesis…', 'Publishing hypothesis…');
     try {
-      const result = await call('darwin_publish_hypothesis', { idea_id: ideaId });
-      status.textContent = result.status === 'published'
-        ? label('Hipótesis publicada en la memoria.', 'Hypothesis published to central memory.')
+      const result = await call('darwin_publish_hypothesis', { idea_id: item.idea_id });
+      const published = hasOutcome
+        ? label('Revisión y resultado publicados en la memoria.', 'Revision and outcome published to central memory.')
+        : label('Hipótesis publicada en la memoria.', 'Hypothesis published to central memory.');
+      status.textContent = result.status === 'published' ? published
         : label('Publicación en cola. Puedes reintentar.', 'Publication queued. You can retry.');
     } catch {
       status.textContent = label('No se pudo publicar la hipótesis. Puedes reintentar.', 'Could not publish the hypothesis. You can retry.');
