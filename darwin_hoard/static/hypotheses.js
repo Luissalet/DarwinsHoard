@@ -111,7 +111,7 @@ function card(item) {
     void alternatives.refresh();
     void history?.refresh();
   };
-  view.append(verdicts, actions, workingNote(item), editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
+  view.append(verdicts, actions, workingNote(item), memoryLinks(item.idea_id), editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, updateVerdicts, refresh));
   return view;
 }
@@ -144,6 +144,47 @@ function workingNote(item) {
       save.disabled = false;
     }
   });
+  return panel;
+}
+
+function memoryLinks(ideaId) {
+  const panel = element('details');
+  const status = statusLine();
+  const list = element('ul');
+  const retry = button(label('Reintentar vínculos', 'Retry links'));
+  retry.hidden = true;
+  panel.append(element('summary', label('Vínculos en la memoria', 'Links in central memory')), status, retry, list);
+
+  async function load() {
+    if (!panel.open) return;
+    retry.disabled = true;
+    status.textContent = label('Cargando vínculos…', 'Loading links…');
+    try {
+      const { items } = await call('darwin_hypothesis_links', { idea_id: ideaId });
+      list.replaceChildren(...items.map(item => {
+        const row = element('li');
+        row.append(familyLink(item, item.title));
+        if (item.relation === 'revises') {
+          const caption = item.direction === 'outgoing'
+            ? label('Hipótesis anterior', 'Previous hypothesis')
+            : label('Revisión de esta hipótesis', 'Revision of this hypothesis');
+          row.append(element('span', ' · ' + caption));
+        }
+        return row;
+      }));
+      status.textContent = items.length ? '' : label('Aún no hay vínculos publicados.', 'No published links yet.');
+      if (document.activeElement === retry) panel.querySelector('summary').focus();
+      retry.hidden = true;
+    } catch {
+      status.textContent = label('No se pudieron cargar los vínculos.', 'Could not load links.');
+      retry.hidden = false;
+    } finally {
+      retry.disabled = false;
+    }
+  }
+
+  panel.addEventListener('toggle', load);
+  retry.addEventListener('click', load);
   return panel;
 }
 

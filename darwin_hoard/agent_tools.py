@@ -781,6 +781,8 @@ TOOLS: list[Tool] = [
     Tool("darwin_publish_hypothesis_case_link", _d("Publish a hypothesis and link it to a confirmed Coase case in central memory."),
          hypotheses.SavedCaseArgs, ann(idempotent=True),
          lambda s, a: memory.publish_hypothesis_case_link(s.store, a.idea_id, a.request_id), timeout_s=12),
+    Tool("darwin_hypothesis_links", _d("Read a hypothesis's direct published links in the family memory."),
+         hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: memory.hypothesis_links(s.store, a.idea_id), timeout_s=8),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",

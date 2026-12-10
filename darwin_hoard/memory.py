@@ -10,7 +10,7 @@ from urllib.parse import quote
 from . import hypotheses
 from .canon import family_key
 from .errors import DarwinError
-from .hoard_link import fam_know, fam_open
+from .hoard_link import fam_know, fam_open, family
 from .mopple_shadow import SCOPE, _hits
 from .store import Store
 
@@ -71,6 +71,32 @@ def _remember_hypothesis(item: dict) -> dict:
         },
         "Memory could not save the hypothesis.",
     )
+
+
+def hypothesis_links(store: Store, idea_id: int) -> dict:
+    item = hypotheses.get(store, idea_id)
+    uri = item["ref"]["uri"]
+    scope = item.get("scope", {"sphere": "personal"})
+    answer = family.call("mopple", "mopple_around", {"uri": uri, "scope": scope, "depth": 1}, timeout=5.0)
+    graph = answer.get("result") if answer.get("ok") else None
+    if not isinstance(graph, dict) or graph.get("ok") is False:
+        raise DarwinError("memory_unavailable", "Memory could not load linked items.", status=503)
+    nodes = {node["uri"]: node for node in graph.get("nodes", [])}
+    links = {}
+    for edge in graph.get("edges", []):
+        if edge["from_uri"] == uri:
+            target, direction = edge["to_uri"], "outgoing"
+        elif edge["to_uri"] == uri:
+            target, direction = edge["from_uri"], "incoming"
+        else:
+            continue
+        parsed = fam_open.parse(target)
+        if target == uri or target not in nodes or not parsed or not parsed["id"]:
+            continue
+        links.setdefault(target, {"uri": parsed["uri"], "locator": parsed["locator"],
+                                  "title": nodes[target].get("title") or target,
+                                  "relation": edge["rel"], "direction": direction})
+    return {"items": list(links.values())}
 
 
 def publish_reference(store: Store, source_id: int, address: str) -> dict:

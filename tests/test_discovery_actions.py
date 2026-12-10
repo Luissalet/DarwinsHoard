@@ -1079,3 +1079,38 @@ def test_hypothesis_working_note_can_change_without_revising_the_claim_or_eviden
     assert revised["derived_from"] == original["ref"] and revised["working_note"] == ""
     tool("darwin_save_hypothesis_note", {**args, "working_note": ""})
     assert tool("darwin_hypothesis", args) == original
+
+
+def test_hypothesis_links_reads_the_scoped_native_graph_and_preserves_a_family_locator(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    scope = {"sphere": "work", "project": "test"}
+    result = tool("discovery_from_evidence", {
+        "v": 1, "request_id": "estuary-graph", "flow_id": "estuary-study", "scope": scope,
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "origin": {"uri": "hoard://fixture/note/estuary", "revision": "d2"},
+        "payload": {"claim": "The water rose.", "evidence": [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+        ]},
+    })["result"]
+    uri = result["uri"]
+    address = "hoard://coase/source/test#chars:7-22"
+
+    def graph(app, operation, arguments, **options):
+        assert (app, operation) == ("mopple", "mopple_around")
+        assert arguments == {"uri": uri, "scope": scope, "depth": 1}
+        return {"ok": True, "result": {
+            "nodes": [{"uri": uri}, {"uri": address, "title": "Fictional dossier source"}],
+            "edges": [{"from_uri": uri, "to_uri": address, "rel": "references"}],
+        }}
+
+    monkeypatch.setattr(family, "call", graph)
+    result = tool("darwin_hypothesis_links", {"idea_id": int(uri.rsplit("/", 1)[1])})
+    assert result["items"] == [{
+        "uri": "hoard://coase/source/test", "locator": "chars:7-22", "title": "Fictional dossier source",
+        "relation": "references", "direction": "outgoing",
+    }]
