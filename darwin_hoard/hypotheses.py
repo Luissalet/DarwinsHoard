@@ -96,6 +96,10 @@ class DiscoveryLinkArgs(IdeaArgs):
     source_id: int | None
 
 
+class WorkingNoteArgs(IdeaArgs):
+    working_note: str
+
+
 class SavedCaseArgs(IdeaArgs):
     request_id: Text
 
@@ -119,14 +123,14 @@ def _ref(idea_id: int, revision: str) -> dict:
 def _item(row: dict) -> dict:
     return {"idea_id": row["idea_id"], "source_id": row["source_id"],
             "ref": _ref(row["idea_id"], row["revision"]), "deliveries": json.loads(row["deliveries"]),
-            "verdicts": json.loads(row["verdicts"]), **json.loads(row["data"])}
+            "verdicts": json.loads(row["verdicts"]), "working_note": row["working_note"], **json.loads(row["data"])}
 
 
-_SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id, "
+_SELECT = ("SELECT h.idea_id, h.revision, h.data, i.source_id, COALESCE(n.text, '') AS working_note, "
            "(SELECT json_group_array(json_object('case', json(d.target), 'receipt', json(d.response))) "
            "FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id) AS deliveries, "
            "(SELECT json_group_array(json(v.data)) FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdicts "
-           "FROM hypotheses h JOIN ideas i ON i.id=h.idea_id")
+           "FROM hypotheses h JOIN ideas i ON i.id=h.idea_id LEFT JOIN hypothesis_notes n ON n.idea_id=h.idea_id")
 
 
 def get(store: Store, idea_id: int) -> dict:
@@ -297,6 +301,19 @@ def revisions(store: Store, idea_id: int) -> dict:
     )
     return {"items": [{"idea_id": row["idea_id"], "claim": row["claim"], "ref": _ref(row["idea_id"], row["revision"])}
                       for row in rows]}
+
+
+def save_working_note(store: Store, args: WorkingNoteArgs) -> dict:
+    note = args.working_note if args.working_note.strip() else ""
+    with store.tx() as connection:
+        if not connection.execute("SELECT idea_id FROM hypotheses WHERE idea_id=?", (args.idea_id,)).fetchone():
+            raise DarwinError("not_found", "No such hypothesis.", status=404)
+        if note:
+            connection.execute("INSERT INTO hypothesis_notes(idea_id,text) VALUES (?,?) "
+                               "ON CONFLICT(idea_id) DO UPDATE SET text=excluded.text", (args.idea_id, note))
+        else:
+            connection.execute("DELETE FROM hypothesis_notes WHERE idea_id=?", (args.idea_id,))
+    return {"idea_id": args.idea_id, "working_note": note}
 
 
 def link_discovery(store: Store, args: DiscoveryLinkArgs) -> dict:

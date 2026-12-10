@@ -111,9 +111,40 @@ function card(item) {
     void alternatives.refresh();
     void history?.refresh();
   };
-  view.append(verdicts, actions, editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
+  view.append(verdicts, actions, workingNote(item), editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, updateVerdicts, refresh));
   return view;
+}
+
+function workingNote(item) {
+  const panel = element('details');
+  panel.className = 'hypothesis-working-note';
+  const form = element('form');
+  form.className = 'hypothesis-form';
+  const note = field(form, label('Nota de trabajo', 'Working note'), 'textarea');
+  note.required = false;
+  note.rows = 4;
+  note.value = item.working_note || '';
+  const save = button(label('Guardar nota', 'Save note'), 'submit');
+  const status = statusLine();
+  form.append(save, status);
+  panel.append(element('summary', label('Nota de trabajo', 'Working note')), form);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    save.disabled = true;
+    const submitted = note.value;
+    status.textContent = label('Guardando nota…', 'Saving note…');
+    try {
+      const updated = await call('darwin_save_hypothesis_note', { idea_id: item.idea_id, working_note: submitted });
+      if (note.value === submitted) note.value = updated.working_note;
+      status.textContent = updated.working_note ? label('Nota guardada.', 'Note saved.') : label('Nota retirada.', 'Note removed.');
+    } catch {
+      status.textContent = label('No se pudo guardar la nota. Puedes reintentar.', 'Could not save the note. You can retry.');
+    } finally {
+      save.disabled = false;
+    }
+  });
+  return panel;
 }
 
 function publishHypothesis(ideaId) {

@@ -756,6 +756,8 @@ TOOLS: list[Tool] = [
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.revision_comparison(s.store, a.idea_id)),
     Tool("darwin_hypothesis_revisions", _d("Read direct revisions of this hypothesis independently of shared citations."),
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.revisions(s.store, a.idea_id)),
+    Tool("darwin_save_hypothesis_note", _d("Save the working note of a hypothesis, or clear it with an empty note."),
+         hypotheses.WorkingNoteArgs, ann(idempotent=True), lambda s, a: hypotheses.save_working_note(s.store, a)),
     Tool("darwin_link_hypothesis", _d("Associate a hypothesis with a discovery, or clear the discovery with null."),
          hypotheses.DiscoveryLinkArgs, ann(idempotent=True), lambda s, a: hypotheses.link_discovery(s.store, a)),
     Tool("darwin_hypothesis_index", _d("List hypotheses, their preceding claims, linked discoveries and assessment states for navigation."),

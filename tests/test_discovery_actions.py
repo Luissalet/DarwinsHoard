@@ -1062,3 +1062,20 @@ def test_publish_hypothesis_case_link_uses_the_confirmed_case_and_native_scope(c
         assert result == {"uri": hypothesis["uri"], "case": case, "status": "linked"}
     assert writes[0] == writes[1] and writes[0]["scope"] == scope
     assert edges[0] == edges[1] and edges[0][:3] == (hypothesis["uri"], case["uri"], "references")
+
+
+def test_hypothesis_working_note_can_change_without_revising_the_claim_or_evidence(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    evidence = [{"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}]
+    original = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": evidence})
+    args = {"idea_id": original["idea_id"]}
+    note = "Check the fictional calibration log.\nCompare the timestamps."
+    assert tool("darwin_save_hypothesis_note", {**args, "working_note": note}) == {**args, "working_note": note}
+    assert tool("darwin_hypothesis", args) == {**original, "working_note": note}
+    revised = tool("darwin_revise_hypothesis", {**args, "claim": "A fictional measurement changed.", "evidence": evidence})
+    assert revised["derived_from"] == original["ref"] and revised["working_note"] == ""
+    tool("darwin_save_hypothesis_note", {**args, "working_note": ""})
+    assert tool("darwin_hypothesis", args) == original

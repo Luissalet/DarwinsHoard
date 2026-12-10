@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS ideas(
   created REAL, updated REAL);
 CREATE TABLE IF NOT EXISTS hypotheses(
   idea_id INTEGER PRIMARY KEY REFERENCES ideas(id), revision TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS hypothesis_notes(
+  idea_id INTEGER PRIMARY KEY REFERENCES hypotheses(idea_id) ON DELETE CASCADE, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_receipts(
   request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, response TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_dispatches(
