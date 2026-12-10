@@ -2,6 +2,7 @@ import { makeAddressCopy, makeSourceBrief } from '/source-brief.js';
 import { makeSourceReferences } from '/source-references.js';
 import { makeSourceEditor } from '/source-editor.js';
 import { rememberDiscovery } from '/recent-discovery.js';
+import { agoraTaskStatus } from '/agora-task-status.js';
 
 import { makeHypotheses, mountHypothesisArrival } from '/hypotheses.js';
 
@@ -159,18 +160,6 @@ function setPinMarker(element, pinned) {
   }
 }
 
-const executionStatuses = {
-  open: label('Abierta', 'Open'),
-  claimed: label('Reclamada', 'Claimed'),
-  in_progress: label('En curso', 'In progress'),
-  review: label('En revisión', 'In review'),
-  changes: label('Cambios solicitados', 'Changes requested'),
-  approved: label('Aprobada', 'Approved'),
-  blocked: label('Bloqueada', 'Blocked'),
-  done: label('Terminada', 'Done'),
-  dropped: label('Descartada', 'Dropped'),
-};
-
 function showExecutionActions() {
   for (const discussion of detail.querySelectorAll('[data-debate]')) {
     if (discussion.parentElement.querySelector('[data-execution-actions]')) continue;
@@ -200,7 +189,7 @@ function showExecutionActions() {
         }
         link.href = task.url;
         link.textContent = label(`Abrir tarea #${task.id}`, `Open task #${task.id}`);
-        const taskStatus = executionStatuses[task.status] || task.status || label('Estado no disponible', 'Status unavailable');
+        const taskStatus = agoraTaskStatus(task.status);
         status.textContent = `${task.space} · ${taskStatus}`;
       } catch {
         status.textContent = label('No se pudo obtener la tarea. Reintentar.', 'Could not get the task. Try again.');

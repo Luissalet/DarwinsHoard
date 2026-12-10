@@ -23,6 +23,11 @@ def _request(hub: str, headers: dict, fetch: Fetch, path: str, payload: dict | N
     return response
 
 
+def _task(hub: str, headers: dict, fetch: Fetch, task_id: int, space: str) -> dict:
+    response = _request(hub, headers, fetch, f"/api/agora/tasks/{task_id}?{urlencode({'space_id': space})}")
+    return response["task"]
+
+
 def _reserve_space(store: Store, proposal: dict, hub: str, headers: dict, fetch: Fetch) -> str:
     declared = proposal.get("declared") or {}
     if declared.get("handoff_space"):
@@ -50,12 +55,16 @@ def _receipt(hub: str, space: str, task_id: int, thread_id: int, *, existing: bo
 def hypothesis_steps(store: Store, idea_id: int, hub: str) -> dict:
     result = hypotheses.steps(store, idea_id)
     tasks = store.q(
-        "SELECT t.step_id, t.agora_task, t.agora_thread FROM hypothesis_step_tasks t "
+        "SELECT t.step_id, t.agora_task, t.agora_thread, t.agora_status FROM hypothesis_step_tasks t "
         "JOIN hypothesis_steps s ON s.id=t.step_id WHERE s.idea_id=?",
         (idea_id,),
     )
-    receipts = {item["step_id"]: _receipt(hub, SPACE, item["agora_task"], item["agora_thread"], existing=True)
-                for item in tasks}
+    receipts = {}
+    for item in tasks:
+        receipt = _receipt(hub, SPACE, item["agora_task"], item["agora_thread"], existing=True)
+        if item["agora_status"]:
+            receipt["status"] = item["agora_status"]
+        receipts[item["step_id"]] = receipt
     for step in result["items"]:
         if step["id"] in receipts:
             step["task"] = receipts[step["id"]]
@@ -93,6 +102,31 @@ def create_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: s
     return _receipt(hub, SPACE, task["id"], task["thread_id"], existing=bool(response.get("existing")))
 
 
+def refresh_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: str, headers: dict, fetch: Fetch) -> dict:
+    linked = store.one(
+        "SELECT t.agora_task, t.agora_thread FROM hypothesis_step_tasks t "
+        "JOIN hypothesis_steps s ON s.id=t.step_id WHERE s.idea_id=? AND s.id=?",
+        (idea_id, step_id),
+    )
+    if not linked:
+        raise DarwinError("not_found", "No task is linked to this step.")
+    task_id = linked["agora_task"]
+    status = _task(hub, headers, fetch, task_id, SPACE).get("status")
+    if not status:
+        raise DarwinError("unavailable", "The Agora did not report a task status.")
+
+    with store.tx() as c:
+        if status == "done":
+            # A later manual reopening stays in effect until a new closing transition.
+            c.execute("UPDATE hypothesis_steps SET done=1 WHERE id=? AND "
+                      "(SELECT agora_status FROM hypothesis_step_tasks WHERE step_id=?) IS NOT 'done'",
+                      (step_id, step_id))
+        c.execute("UPDATE hypothesis_step_tasks SET agora_status=? WHERE step_id=?", (status, step_id))
+        done = c.execute("SELECT done FROM hypothesis_steps WHERE id=?", (step_id,)).fetchone()["done"]
+    receipt = _receipt(hub, SPACE, task_id, linked["agora_thread"], existing=True)
+    return {"task": {**receipt, "status": status}, "done": bool(done)}
+
+
 def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch, *, with_status: bool = False) -> dict:
     proposal = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
     if not proposal:
@@ -104,8 +138,7 @@ def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch
         task = {}
         if with_status or not thread_id:
             try:
-                response = _request(hub, headers, fetch, f"/api/agora/tasks/{task_id}?{urlencode({'space_id': space})}")
-                task = response["task"]
+                task = _task(hub, headers, fetch, task_id, space)
                 thread_id = task.get("thread_id") or thread_id
             except DarwinError:
                 if not thread_id:

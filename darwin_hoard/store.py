@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS hypothesis_steps(
   title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, UNIQUE(idea_id, title));
 CREATE TABLE IF NOT EXISTS hypothesis_step_tasks(
   step_id INTEGER PRIMARY KEY REFERENCES hypothesis_steps(id) ON DELETE CASCADE,
-  agora_task INTEGER NOT NULL, agora_thread INTEGER NOT NULL);
+  agora_task INTEGER NOT NULL, agora_thread INTEGER NOT NULL, agora_status TEXT);
 CREATE TABLE IF NOT EXISTS hypothesis_receipts(
   request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, response TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_dispatches(
@@ -157,6 +157,10 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        with self.tx() as connection:
+            step_task_columns = connection.execute("PRAGMA table_info(hypothesis_step_tasks)").fetchall()
+            if "agora_status" not in {column["name"] for column in step_task_columns}:
+                connection.execute("ALTER TABLE hypothesis_step_tasks ADD COLUMN agora_status TEXT")
         self.owner_label = ""
         self.whatsapp_account = ""
         # Old manual proposals stored the owner identifier as an unqualified origin.

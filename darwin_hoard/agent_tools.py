@@ -760,6 +760,8 @@ TOOLS: list[Tool] = [
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: s.hypothesis_steps(a.idea_id)),
     Tool("darwin_send_hypothesis_step_to_agora", _d("Create an Agora task for one next step or return its existing receipt."),
          hypotheses.StepArgs, ann(idempotent=True), lambda s, a: s.create_hypothesis_step_task(a.idea_id, a.step_id), timeout_s=18),
+    Tool("darwin_refresh_hypothesis_step_task", _d("Read a linked Agora task status and complete the step when the task closes."),
+         hypotheses.StepArgs, ann(idempotent=True), lambda s, a: s.refresh_hypothesis_step_task(a.idea_id, a.step_id)),
     Tool("darwin_add_hypothesis_step", _d("Add a next step to a hypothesis, or return the existing step with that title."),
          hypotheses.AddStepArgs, ann(idempotent=True), lambda s, a: hypotheses.add_step(s.store, a)),
     Tool("darwin_edit_hypothesis_step", _d("Edit a next step without changing its link or completion state."),

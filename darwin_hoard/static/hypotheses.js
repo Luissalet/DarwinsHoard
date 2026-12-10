@@ -1,4 +1,5 @@
 import '/api/family/uri-links.js';
+import { agoraTaskStatus } from '/agora-task-status.js';
 import { makeAddressCopy, makeMarkdownBrief } from '/source-brief.js';
 
 function element(tag, text) {
@@ -185,8 +186,8 @@ function nextSteps(ideaId) {
     done.checked = item.done;
     const text = element('span', item.title);
     caption.append(done, ' ', text);
-    const send = item.task ? null : sendStep(item);
-    row.append(caption, ' ', editStep(item, text, send), ' ', send || taskLink(item.task));
+    const send = item.task ? null : sendStep(item, done);
+    row.append(caption, ' ', editStep(item, text, send), ' ', send || taskControls(item, done));
     done.addEventListener('change', async () => {
       done.disabled = true;
       const checked = done.checked;
@@ -251,19 +252,43 @@ function nextSteps(ideaId) {
     return controls;
   }
 
-  function taskLink(task) {
+  function taskControls(item, done) {
+    const group = element('span');
+    const task = item.task;
     const link = element('a', label('Abrir tarea #' + task.id, 'Open task #' + task.id));
     link.href = task.url;
     link.target = '_blank';
     link.rel = 'noopener';
-    return link;
+    const current = element('span', task.status ? agoraTaskStatus(task.status) : '');
+    current.className = 'meta';
+    const refresh = button(label('Actualizar tarea', 'Refresh task'));
+    group.append(link, ' ', current, ' ', refresh);
+    refresh.addEventListener('click', async () => {
+      if (done.disabled) return;
+      refresh.disabled = done.disabled = true;
+      result.textContent = label('Consultando tarea…', 'Checking task…');
+      try {
+        const updated = await call('darwin_refresh_hypothesis_step_task', { idea_id: ideaId, step_id: item.id });
+        item.task = updated.task;
+        current.textContent = agoraTaskStatus(updated.task.status);
+        result.textContent = updated.done && !done.checked
+          ? label('La tarea ha terminado. Paso hecho.', 'Task closed. Step completed.')
+          : label('Estado de la tarea actualizado.', 'Task status updated.');
+        done.checked = updated.done;
+      } catch {
+        result.textContent = label('No se pudo consultar la tarea. Puedes reintentar.', 'Could not check the task. You can retry.');
+      } finally {
+        refresh.disabled = done.disabled = false;
+      }
+    });
+    return group;
   }
 
   function sendLabel(title) {
     return label('Enviar al Ágora ' + title, 'Send to Agora ' + title);
   }
 
-  function sendStep(item) {
+  function sendStep(item, done) {
     const send = button(label('Enviar al Ágora', 'Send to Agora'));
     send.setAttribute('aria-label', sendLabel(item.title));
     send.addEventListener('click', async () => {
@@ -271,9 +296,10 @@ function nextSteps(ideaId) {
       result.textContent = label('Abriendo tarea…', 'Opening task…');
       try {
         const task = await call('darwin_send_hypothesis_step_to_agora', { idea_id: ideaId, step_id: item.id });
-        const link = taskLink(task);
-        send.replaceWith(link);
-        link.focus();
+        item.task = task;
+        const group = taskControls(item, done);
+        send.replaceWith(group);
+        group.querySelector('a').focus();
         result.textContent = label('Tarea enlazada al paso.', 'Task linked to the step.');
       } catch {
         result.textContent = label('No se pudo enviar el paso. Puedes reintentar.', 'Could not send the step. You can retry.');

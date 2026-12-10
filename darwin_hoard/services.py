@@ -475,6 +475,11 @@ class Services:
         hub, headers, fetch = self._hub_io()
         return task_handoff.create_hypothesis_step_task(self.store, idea_id, step_id, hub, headers, fetch)
 
+    def refresh_hypothesis_step_task(self, idea_id: int, step_id: int) -> dict[str, Any]:
+        from . import task_handoff
+        hub, headers, fetch = self._hub_io()
+        return task_handoff.refresh_hypothesis_step_task(self.store, idea_id, step_id, hub, headers, fetch)
+
     def proposal_thread(self, proposal_id: int) -> dict[str, Any]:
         from . import debate
         hub, headers, fetch = self._hub_io()

@@ -1182,10 +1182,52 @@ def test_edit_hypothesis_step_preserves_its_completion_and_linked_task(client):
     args = {**scope, "step_id": step["id"]}
     tool("darwin_set_hypothesis_step_state", {**args, "done": True})
     with client.app.state.services.store.tx() as connection:
-        connection.execute("INSERT INTO hypothesis_step_tasks VALUES (?,?,?)", (step["id"], 31, 60))
+        connection.execute("INSERT INTO hypothesis_step_tasks(step_id,agora_task,agora_thread) VALUES (?,?,?)",
+                           (step["id"], 31, 60))
 
     title = "Check the fictional buoy at dawn."
     assert tool("darwin_edit_hypothesis_step", {**args, "title": title}) == {**step, "title": title, "done": True}
     saved, = tool("darwin_hypothesis_steps", scope)["items"]
     assert (saved["id"], saved["title"], saved["done"], saved["task"]["id"]) == (step["id"], title, True, 31)
     assert tool("darwin_hypothesis", scope) == idea
+
+
+def test_refresh_hypothesis_step_task_saves_status_and_only_completes_on_a_new_closure(client, monkeypatch):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    status = "in_progress"
+
+    def hub(url, payload=None, **options):
+        assert url.endswith("/api/agora/tasks/31?space_id=darwin") and options["method"] == "GET"
+        if status is None:
+            return None, None, "timeout"
+        return 200, {"ok": True, "task": {"id": 31, "thread_id": 60, "status": status}}, ""
+
+    monkeypatch.setattr(client.app.state.services, "_hub_io", lambda: ("https://example.test", {}, hub))
+    idea = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": [
+        {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+         "excerpt": "A fictional reading."},
+    ]})
+    scope = {"idea_id": idea["idea_id"]}
+    step = tool("darwin_add_hypothesis_step", {**scope, "title": "Check the fictional buoy."})
+    with client.app.state.services.store.tx() as connection:
+        connection.execute("INSERT INTO hypothesis_step_tasks(step_id,agora_task,agora_thread) VALUES (?,?,?)",
+                           (step["id"], 31, 60))
+
+    args = {**scope, "step_id": step["id"]}
+    operation = "darwin_refresh_hypothesis_step_task"
+    active = tool(operation, args)
+    assert active["task"]["status"] == "in_progress" and not active["done"]
+
+    status = None
+    response = client.post("/api/ui/call", json={"name": operation, "arguments": args})
+    assert response.status_code == 503
+    assert tool("darwin_hypothesis_steps", scope)["items"] == [{**step, "task": active["task"]}]
+
+    status = "done"
+    closed = tool(operation, args)
+    assert closed["task"]["status"] == "done" and closed["done"]
+    assert tool("darwin_hypothesis_steps", scope)["items"] == [{**step, "done": True, "task": closed["task"]}]
+    tool("darwin_set_hypothesis_step_state", {**args, "done": False})
+    assert tool(operation, args) == {**closed, "done": False}
