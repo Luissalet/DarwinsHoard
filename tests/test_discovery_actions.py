@@ -1135,3 +1135,34 @@ def test_hypothesis_next_steps_can_be_reopened_without_changing_the_hypothesis(c
     assert tool("darwin_hypothesis", args) == original
     revision = tool("darwin_revise_hypothesis", {**args, "claim": "The fictional sensor changed.", "evidence": evidence})
     assert tool("darwin_hypothesis_steps", {"idea_id": revision["idea_id"]})["items"] == []
+
+
+def test_send_hypothesis_step_to_agora_replays_the_same_origin_and_keeps_the_receipt(client, monkeypatch):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    attempts = []
+
+    def hub(url, payload, **options):
+        assert url.endswith("/api/agora/task_add") and options["method"] == "POST"
+        attempts.append(payload)
+        if len(attempts) == 1:
+            return None, None, "timeout"
+        return 200, {"ok": True, "task": {"id": 31, "thread_id": 60}, "existing": True}, ""
+
+    monkeypatch.setattr(client.app.state.services, "_hub_io", lambda: ("https://example.test", {}, hub))
+    evidence = [{"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}]
+    idea = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": evidence})
+    title = "Compare the fictional flood baseline."
+    step = tool("darwin_add_hypothesis_step", {"idea_id": idea["idea_id"], "title": title})
+    args = {"idea_id": idea["idea_id"], "step_id": step["id"]}
+    error = client.post("/api/ui/call", json={"name": "darwin_send_hypothesis_step_to_agora", "arguments": args})
+    assert error.status_code == 503
+    receipt = tool("darwin_send_hypothesis_step_to_agora", args)
+    assert tool("darwin_send_hypothesis_step_to_agora", args) == receipt
+    assert receipt == {"id": 31, "space": "darwin", "url": "https://example.test/?space_id=darwin#agora-60", "existing": True}
+    assert attempts[0] == attempts[1] and len(attempts) == 2
+    assert attempts[0]["origin_ref"] == f"{idea['ref']['uri']}#step:{step['id']}"
+    assert "<hoard://fixture/document/buoy#page:8> · Revisión r3" in attempts[0]["body"]
+    assert tool("darwin_hypothesis_steps", {"idea_id": idea["idea_id"]})["items"] == [{**step, "task": receipt}]

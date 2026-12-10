@@ -184,7 +184,7 @@ function nextSteps(ideaId) {
     done.type = 'checkbox';
     done.checked = item.done;
     caption.append(done, ' ', item.title);
-    row.append(caption);
+    row.append(caption, ' ', item.task ? taskLink(item.task) : sendStep(item));
     done.addEventListener('change', async () => {
       done.disabled = true;
       const checked = done.checked;
@@ -199,6 +199,35 @@ function nextSteps(ideaId) {
       }
     });
     return row;
+  }
+
+  function taskLink(task) {
+    const link = element('a', label('Abrir tarea #' + task.id, 'Open task #' + task.id));
+    link.href = task.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    return link;
+  }
+
+  function sendStep(item) {
+    const send = button(label('Enviar al Ágora', 'Send to Agora'));
+    send.setAttribute('aria-label', label('Enviar al Ágora ' + item.title, 'Send to Agora ' + item.title));
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      result.textContent = label('Abriendo tarea…', 'Opening task…');
+      try {
+        const task = await call('darwin_send_hypothesis_step_to_agora', { idea_id: ideaId, step_id: item.id });
+        const link = taskLink(task);
+        send.replaceWith(link);
+        link.focus();
+        result.textContent = label('Tarea enlazada al paso.', 'Task linked to the step.');
+      } catch {
+        result.textContent = label('No se pudo enviar el paso. Puedes reintentar.', 'Could not send the step. You can retry.');
+      } finally {
+        send.disabled = false;
+      }
+    });
+    return send;
   }
 
   panel.addEventListener('toggle', load);

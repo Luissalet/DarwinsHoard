@@ -1,10 +1,12 @@
-"""Send a discovery proposal to its execution space in the Agora."""
+"""Send Darwin proposals and hypothesis steps to the Agora."""
 
 from __future__ import annotations
 
 import time
 from urllib.parse import urlencode
 
+from . import hypotheses
+from .brief import _markdown_ref
 from .debate import SPACE, Fetch
 from .errors import DarwinError
 from .store import Store
@@ -43,6 +45,52 @@ def _reserve_space(store: Store, proposal: dict, hub: str, headers: dict, fetch:
 def _receipt(hub: str, space: str, task_id: int, thread_id: int, *, existing: bool) -> dict:
     return {"id": task_id, "space": space, "url": f"{hub}/?{urlencode({'space_id': space})}#agora-{thread_id}",
             "existing": existing}
+
+
+def hypothesis_steps(store: Store, idea_id: int, hub: str) -> dict:
+    result = hypotheses.steps(store, idea_id)
+    tasks = store.q(
+        "SELECT t.step_id, t.agora_task, t.agora_thread FROM hypothesis_step_tasks t "
+        "JOIN hypothesis_steps s ON s.id=t.step_id WHERE s.idea_id=?",
+        (idea_id,),
+    )
+    receipts = {item["step_id"]: _receipt(hub, SPACE, item["agora_task"], item["agora_thread"], existing=True)
+                for item in tasks}
+    for step in result["items"]:
+        if step["id"] in receipts:
+            step["task"] = receipts[step["id"]]
+    return result
+
+
+def create_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: str, headers: dict, fetch: Fetch) -> dict:
+    step = store.one(
+        "SELECT s.title, t.agora_task, t.agora_thread FROM hypothesis_steps s "
+        "LEFT JOIN hypothesis_step_tasks t ON t.step_id=s.id WHERE s.idea_id=? AND s.id=?",
+        (idea_id, step_id),
+    )
+    if not step:
+        raise DarwinError("not_found", "No such step on this hypothesis.", status=404)
+    if step["agora_task"] is not None:
+        return _receipt(hub, SPACE, step["agora_task"], step["agora_thread"], existing=True)
+
+    item = hypotheses.get(store, idea_id)
+    source = item["ref"]["uri"]
+    citations = "\n".join("- " + _markdown_ref(passage["source"], "Revisión") for passage in item["evidence"])
+    body = "\n\n".join((f"Hipótesis de Darwin: <{source}>", item["claim"], f"Próximo paso: {step['title']}",
+                        "Pasajes citados:\n" + citations))
+    response = _request(hub, headers, fetch, "/api/agora/task_add", {
+        "agent": "darwin",
+        "space_id": SPACE,
+        "title": step["title"][:300],
+        "body": body,
+        "origin_ref": f"{source}#step:{step_id}",
+        "kind": "research",
+    })
+    task = response["task"]
+    with store.tx() as c:
+        c.execute("INSERT INTO hypothesis_step_tasks(step_id,agora_task,agora_thread) VALUES (?,?,?) "
+                  "ON CONFLICT(step_id) DO NOTHING", (step_id, task["id"], task["thread_id"]))
+    return _receipt(hub, SPACE, task["id"], task["thread_id"], existing=bool(response.get("existing")))
 
 
 def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch, *, with_status: bool = False) -> dict:

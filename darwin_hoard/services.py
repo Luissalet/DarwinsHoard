@@ -465,6 +465,16 @@ class Services:
         hub, headers, fetch = self._hub_io()
         return task_handoff.create(self.store, proposal_id, hub, headers, fetch, with_status=with_status)
 
+    def hypothesis_steps(self, idea_id: int) -> dict[str, Any]:
+        from . import task_handoff
+        hub, _, _ = self._hub_io()
+        return task_handoff.hypothesis_steps(self.store, idea_id, hub)
+
+    def create_hypothesis_step_task(self, idea_id: int, step_id: int) -> dict[str, Any]:
+        from . import task_handoff
+        hub, headers, fetch = self._hub_io()
+        return task_handoff.create_hypothesis_step_task(self.store, idea_id, step_id, hub, headers, fetch)
+
     def proposal_thread(self, proposal_id: int) -> dict[str, Any]:
         from . import debate
         hub, headers, fetch = self._hub_io()

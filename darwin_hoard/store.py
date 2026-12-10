@@ -58,6 +58,9 @@ CREATE TABLE IF NOT EXISTS hypothesis_notes(
 CREATE TABLE IF NOT EXISTS hypothesis_steps(
   id INTEGER PRIMARY KEY, idea_id INTEGER NOT NULL REFERENCES hypotheses(idea_id) ON DELETE CASCADE,
   title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, UNIQUE(idea_id, title));
+CREATE TABLE IF NOT EXISTS hypothesis_step_tasks(
+  step_id INTEGER PRIMARY KEY REFERENCES hypothesis_steps(id) ON DELETE CASCADE,
+  agora_task INTEGER NOT NULL, agora_thread INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_receipts(
   request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, response TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_dispatches(
