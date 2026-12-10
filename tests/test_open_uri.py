@@ -25,8 +25,14 @@ CASES = [
     ("hoard://darwin/proposal/4", None, "/?item=proposal:4#history"),
     ("hoard://darwin/delivery/5", None, "/?item=delivery:5#history"),
     ("hoard://darwin/gap/9", None, "/?item=gap:9#gaps"),
+    ("hoard://darwin/entity/2", None, "/?item=entity:2#tree"),
+    ("hoard://darwin/suit/1", None, "/?item=suit:1#suits"),
+    ("hoard://darwin/suit-evaluation/1", None, "/?item=suit-evaluation:1#suits"),
+    ("hoard://darwin/watch/3", None, "/?item=watch:3#research"),
+    ("hoard://darwin/history/4", None, "/?item=history:4#changes"),
+    ("hoard://darwin/import/5", None, "/?item=import:5#overview"),
 ]
-NOT_LINKED = ["hoard://darwin/entity/2", "hoard://darwin/suit/1", "hoard://darwin/history/4"]
+NOT_LINKED = ["hoard://darwin/knowledge-index/2", "hoard://darwin/migration/knowledge-v1"]
 
 RESOLVER = r'''
 import json, sys
@@ -61,7 +67,7 @@ def _hub_resolve(tmp_path: Path, cases: list) -> dict:
 
 def test_open_patterns_are_valid_for_the_hub(tmp_path):
     answer = _hub_resolve(tmp_path, [])
-    assert answer["errors"] == [] and answer["patterns"] == len(_manifest()["x-family"]["open"]) == 7
+    assert answer["errors"] == [] and answer["patterns"] == len(_manifest()["x-family"]["open"]) == len(CASES)
 
 
 def test_each_uri_opens_the_page_that_shows_it(tmp_path):
@@ -98,11 +104,13 @@ def test_locate_finds_the_discovery_of_each_item(client):
     assert client.get("/api/locate/entity/1").status_code == 404
 
 
-def test_the_page_handles_the_parameters_the_patterns_use(client):
-    page = client.get("/")
-    assert page.status_code == 200
-    js = (ROOT / "darwin_hoard" / "static" / "app.js").read_text(encoding="utf-8")
-    assert "+PAGE.get('open')" in js and "focusItem(PAGE.get('item')); return;" in js
-    for element in ('id="proposal-${p.id}"', 'id="delivery-${d.id}"', 'id="capture-${c.id}"', 'id="gap-${g.id}"'):
-        assert element in js, element
-    assert "/api/locate/${encodeURIComponent(kind)}/${id}" in js
+def test_addresses_for_unlinked_records_are_readable_without_a_discovery(client):
+    store = client.app.state.services.store
+    capture, _ = store.add_capture(capture_key="loose-note", channel="manual", text="Invented loose note")
+    where = client.get(f"/api/locate/capture/{capture}").json()
+    assert where["source_id"] is None
+    assert where["record"]["text"] == "Invented loose note"
+    assert client.get("/api/locate/capture/0").status_code == 404
+    assert client.get("/api/locate/capture/" + "9" * 24).status_code == 404
+    assert client.get("/api/locate/capture/part%2F1").status_code == 404
+    assert client.get("/api/locate/sources/1").status_code == 404

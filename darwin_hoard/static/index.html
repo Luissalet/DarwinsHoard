@@ -30,6 +30,12 @@
   </header>
 
   <main id="views">
+    <p id="family-announcement" class="sr-only" role="status"></p>
+    <section class="card family-arrival" id="family-arrival" tabindex="-1" aria-labelledby="family-error" hidden>
+      <h2 id="family-error"></h2>
+      <p id="family-record"></p>
+      <button type="button" class="btn small" id="family-back"></button>
+    </section>
     <!-- Resumen -->
     <section class="view" id="view-overview">
       <form class="card ask" id="ask-form" autocomplete="off">
@@ -113,7 +119,7 @@
           </table>
           <div class="pager"><button class="btn ghost" id="pg-prev">Anterior</button><span id="pg-info"></span><button class="btn ghost" id="pg-next">Siguiente</button></div>
         </div>
-        <aside class="detail" id="detail"><div class="empty">Elige un descubrimiento para ver de dónde vino, qué se propuso, qué se entregó y su historia.</div></aside>
+        <aside class="detail" id="detail" tabindex="-1"><div class="empty">Elige un descubrimiento para ver de dónde vino, qué se propuso, qué se entregó y su historia.</div></aside>
       </div>
     </section>
 
@@ -188,7 +194,7 @@
       </form>
       <div class="split">
         <div class="tree-wrap"><div id="cap-results"></div><ul class="tree" id="tree"></ul></div>
-        <aside class="detail" id="node-detail"><div class="empty">Elige una rama o una capacidad.</div></aside>
+        <aside class="detail" id="node-detail" tabindex="-1"><div class="empty">Elige una rama o una capacidad.</div></aside>
       </div>
     </section>
 
@@ -217,7 +223,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <aside class="detail" id="su-detail"><div class="empty">Elige un traje para ver sus operaciones, criterios de aceptación y qué le falta.</div></aside>
+        <aside class="detail" id="su-detail" tabindex="-1"><div class="empty">Elige un traje para ver sus operaciones, criterios de aceptación y qué le falta.</div></aside>
       </div>
     </section>
 
@@ -248,7 +254,7 @@
 
   <div class="toasts" id="toasts"></div>
   <script src="/app.js"></script>
-  <script type="module" src="/api/family/related.js"></script>
+  <script type="module" src="/family-detail.js"></script>
   <script src="/skill-impacts.js"></script>
 </body>
 </html>

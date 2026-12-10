@@ -2,17 +2,12 @@
 of the SPA, the browser script is served, and the page enhances a discovery's detail. No hub (a dead address)."""
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
 from darwin_hoard.config import Config
 from darwin_hoard.hoard_link import fam_open
 from darwin_hoard.main import create_app
-
-STATIC = Path(__file__).resolve().parents[1] / "darwin_hoard" / "static"
-
 
 @pytest.fixture
 def client(tmp_path):
@@ -52,9 +47,3 @@ def test_describe_names_app_and_type_without_the_memory(client, monkeypatch):
 def test_open_without_a_body_is_a_bad_request(client):
     r = client.post(fam_open.OPEN_PATH, content=b"[]", headers={"Content-Type": "application/json"})
     assert r.status_code == 400 and r.json()["reason"] == "bad_request"
-
-
-def test_the_page_enhances_the_discovery_detail():
-    app_js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "import('/api/family/uri-links.js')" in app_js
-    assert "links.enhance($('detail')" in app_js

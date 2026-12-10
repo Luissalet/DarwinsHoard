@@ -41,7 +41,13 @@
       {"uri": "hoard://darwin/idea/{id}", "path": "/?item=idea:{id}#history"},
       {"uri": "hoard://darwin/proposal/{id}", "path": "/?item=proposal:{id}#history"},
       {"uri": "hoard://darwin/delivery/{id}", "path": "/?item=delivery:{id}#history"},
-      {"uri": "hoard://darwin/gap/{id}", "path": "/?item=gap:{id}#gaps"}
+      {"uri": "hoard://darwin/gap/{id}", "path": "/?item=gap:{id}#gaps"},
+      {"uri": "hoard://darwin/entity/{id}", "path": "/?item=entity:{id}#tree"},
+      {"uri": "hoard://darwin/suit/{id}", "path": "/?item=suit:{id}#suits"},
+      {"uri": "hoard://darwin/suit-evaluation/{id}", "path": "/?item=suit-evaluation:{id}#suits"},
+      {"uri": "hoard://darwin/watch/{id}", "path": "/?item=watch:{id}#research"},
+      {"uri": "hoard://darwin/history/{id}", "path": "/?item=history:{id}#changes"},
+      {"uri": "hoard://darwin/import/{id}", "path": "/?item=import:{id}#overview"}
     ]
   },
   "placeholders": [

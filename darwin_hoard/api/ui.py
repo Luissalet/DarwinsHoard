@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any, Optional
 
@@ -73,10 +74,30 @@ LOCATE_TABLES = {"capture": "captures", "idea": "ideas", "proposal": "proposals"
 
 @router.get("/api/locate/{kind}/{item_id}")
 def locate(request: Request, kind: str, item_id: int):
+    if not 0 < item_id <= 2**63 - 1:
+        raise HTTPException(404, "Invalid item ID")
+    store = services(request).store
     table = LOCATE_TABLES.get(kind)
     if table is None:
-        raise HTTPException(404, f"Darwin cannot place a {kind[:40]}")
-    store = services(request).store
+        statement = {
+            "entity": "SELECT key FROM capabilities WHERE id=?",
+            "suit": "SELECT slug FROM suits WHERE id=?",
+            "suit-evaluation": "SELECT s.slug, e.eval_id, e.imported, e.payload, e.backing_at_import "
+                               "FROM suit_evaluations e JOIN suits s ON s.id=e.suit_id WHERE e.id=?",
+            "watch": "SELECT question FROM watches WHERE id=?",
+            "history": "SELECT field, old, new, at, note FROM history WHERE id=?",
+            "import": "SELECT name, at, counts FROM imports WHERE id=?",
+        }.get(kind)
+        row = store.one(statement, (item_id,)) if statement else None
+        if row is None:
+            raise HTTPException(404, "Item not found")
+        if kind == "suit-evaluation":
+            payload = json.loads(row.pop("payload"))
+            row["evaluation"] = {"eval_id": row.pop("eval_id"), "imported": row.pop("imported"),
+                                 "backing_at_import": json.loads(row.pop("backing_at_import") or "null"),
+                                 "cases_scored": payload.get("cases_scored"), "excluded": payload.get("excluded") or [],
+                                 "payload": {"aggregate": payload.get("aggregate") or {}}}
+        return row
     row = store.one(f"SELECT id, source_id FROM {table} WHERE id=?", (item_id,))
     if row is None:
         raise HTTPException(404, f"No {kind} {item_id}")
@@ -84,7 +105,12 @@ def locate(request: Request, kind: str, item_id: int):
     if source_id is None and kind == "capture":
         linked = store.one("SELECT min(source_id) AS source_id FROM capture_sources WHERE capture_id=?", (item_id,))
         source_id = linked["source_id"] if linked else None
-    return {"kind": kind, "id": item_id, "source_id": source_id}
+    target = {"kind": kind, "id": item_id, "source_id": source_id}
+    if source_id is None:
+        fields = {"capture": "channel, at, text", "idea": "title, benefit", "proposal": "target, state, reason",
+                  "delivery": "target, implementation, commit_sha"}[kind]
+        target["record"] = store.one(f"SELECT {fields} FROM {table} WHERE id=?", (item_id,))
+    return target
 
 
 @router.get("/api/tree")
@@ -258,9 +284,9 @@ def panel_get(request: Request, app: str = "", space: str = "", project: str = "
 @router.get("/api/targets")
 def targets(request: Request):
     store = services(request).store
-    names = {r["app_id"]: r["name"] for r in store.q("SELECT app_id, name FROM capabilities WHERE level IN ('app','module','hub','root')")}
+    names = {r["app_id"]: r["name"] for r in store.q("SELECT app_id, name FROM capabilities WHERE level IN ('app','module','hub','root') AND app_id IS NOT NULL")}
     rows = query.overview(store)["targets"]
-    return {"targets": [{**r, "name": names.get(r["target"], r["target"])} for r in rows]}
+    return {"targets": [{**r, "name": names.get(r["target"], r["target"])} for r in rows], "names": names}
 
 
 @router.get("/api/changes")

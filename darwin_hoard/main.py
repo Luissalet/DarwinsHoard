@@ -4,11 +4,12 @@ Hoard Link)."""
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from . import APP_ID, SERVICE, __version__
@@ -18,12 +19,29 @@ from .errors import DarwinError
 from .hoard_link import fam_open, fam_related, family
 from .hoard_link.agentkit import format_issues, issues_of
 from .hoard_link.guard import install_guard
+from .hoard_link.related_element import RELATED_JS
 from .hoard_link.service import health_router, install_error_handlers, install_pwa, install_spa
 from .services import Services
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 #: the memory scope of every discovery: the related panel never asks in another one
 RELATED_SCOPE = {"sphere": "personal"}
+RELATED_TIMEOUT = 4.0
+_DISCOVERY_URI = re.compile(r"hoard://darwin/source/([1-9][0-9]{0,17})")
+
+
+def _related_discovery(request: Request, uri: str, limit: str):
+    if not uri:
+        return fam_related.related(scope=RELATED_SCOPE)
+    match = _DISCOVERY_URI.fullmatch(uri)
+    source = request.app.state.services.store.source(int(match[1])) if match else None
+    if not source or (source.get("meta") or {}).get("private") or (source.get("meta") or {}).get("archived"):
+        return fam_related.declined()
+    title = source["title"] or source["repo"]
+    if len(fam_related.query_for(title)["terms"]) < 2:
+        return fam_related.related(scope=RELATED_SCOPE)
+    return fam_related.related(uri=uri, title=title, scope=RELATED_SCOPE, exclude_app=APP_ID,
+                               timeout_s=RELATED_TIMEOUT, limit=limit)
 
 
 def create_app(config: Config | None = None, services: Services | None = None, background: bool = True) -> FastAPI:
@@ -65,7 +83,18 @@ def create_app(config: Config | None = None, services: Services | None = None, b
                 lang="es", static_dir=STATIC_DIR, version=__version__)
     # Related across the family (the discovery detail): every discovery lives in the personal sphere (the memory
     # importer's rule), so the scope is fixed here whatever the page sends; Darwin itself is left out.
-    fam_related.install_fastapi(app, scope=RELATED_SCOPE, exclude_app=APP_ID)
+    @app.get(fam_related.RELATED_PATH, include_in_schema=False)
+    def related_discovery(request: Request, uri: str = "", limit: str = "6"):
+        return JSONResponse(_related_discovery(request, uri, limit), headers={"Cache-Control": "no-store"})
+
+    @app.get(fam_related.RELATED_PATH + fam_related.OPEN_SUFFIX, include_in_schema=False)
+    def related_open(uri: str = "", locator: str = ""):
+        return fam_related.open_target(uri, locator or None, timeout_s=RELATED_TIMEOUT)
+
+    @app.get(fam_related.SCRIPT_PATH, include_in_schema=False)
+    def related_script():
+        return Response(RELATED_JS, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
     # Family links: hoard://app/type/id written in a discovery (summary, captures, proposals) open the exact place in its app.
     fam_open.install_fastapi(app)
     install_spa(app, STATIC_DIR)

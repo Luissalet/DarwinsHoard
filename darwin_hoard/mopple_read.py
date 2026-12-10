@@ -42,7 +42,7 @@ import re
 import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional, Union
 
@@ -187,19 +187,17 @@ class MoppleRead:
         text = " ".join(terms)
         with self._lock:
             self._stats["last_terms"] = len(terms)
-        recall = self._recall_of()
         started = time.perf_counter()
         deadline = started + self.timeout_s
-        rest: list[Any] = []
+        requests: list[Future] = []
 
         def ask(offset: int):
-            return self._executor().submit(recall, text, self.page, self.timeout_s, offset=offset, **options)
-
-        def left() -> float:
-            return max(0.0, deadline - time.perf_counter())
+            future = self._submit(deadline, text, self.page, offset=offset, **options)
+            requests.append(future)
+            return future
 
         try:
-            first = self._envelope(ask(0).result(left()))
+            first = self._envelope(ask(0).result(self._remaining(deadline)))
             if isinstance(first, str):
                 return self._fallback(local_of, first)
             total = first.get("total")
@@ -210,7 +208,7 @@ class MoppleRead:
             uris = [hit.get("uri") for hit in _hits({"result": first})]
             rest = [ask(offset) for offset in range(self.page, total, self.page)]
             for future in rest:
-                page = self._envelope(future.result(left()))
+                page = self._envelope(future.result(self._remaining(deadline)))
                 if isinstance(page, str):
                     return self._fallback(local_of, page)
                 uris += [hit.get("uri") for hit in _hits({"result": page})]
@@ -218,10 +216,13 @@ class MoppleRead:
             return self._fallback(local_of, "timeout")
         except Exception as exc:  # noqa: BLE001
             return self._fallback(local_of, f"error: {type(exc).__name__}")
+        finally:
+            for future in requests:
+                future.cancel()
         with self._lock:
             self._stats["last_mopple_ms"] = round((time.perf_counter() - started) * 1000, 1)
-            self._stats["last_mopple_calls"] = 1 + len(rest)
-        if len(uris) < total:
+            self._stats["last_mopple_calls"] = len(requests)
+        if len(uris) != total or len({uri for uri in uris if isinstance(uri, str) and uri}) != total:
             return self._fallback(local_of, "incomplete")
         ids, _ = resolve(uris, lambda c: captures_to_sources(self.store, c))
         seen = set(ids)
@@ -258,12 +259,16 @@ class MoppleRead:
     # ------------------------------------------------------------------ semantic (the earlier behaviour)
     def _serve_semantic(self, args: dict[str, Any], local_of: _Once) -> dict[str, Any]:
         started = time.perf_counter()
+        deadline = started + self.timeout_s
+        future = self._submit(deadline, str(args["query"]).strip(), self.window)
         try:
-            envelope = self._executor().submit(self._recall_of(), str(args["query"]).strip(), self.window, self.timeout_s).result(self.timeout_s)
+            envelope = future.result(self._remaining(deadline))
         except FutureTimeout:
             return self._fallback(local_of, "timeout")
         except Exception as exc:  # noqa: BLE001
             return self._fallback(local_of, f"error: {type(exc).__name__}")
+        finally:
+            future.cancel()
         with self._lock:
             self._stats["last_mopple_ms"] = round((time.perf_counter() - started) * 1000, 1)
             self._stats["last_mopple_calls"] = 1
@@ -288,6 +293,21 @@ class MoppleRead:
         return {"total": len(rows), "offset": offset, "limit": limit, "items": rows[offset:offset + limit]}
 
     # ------------------------------------------------------------------ plumbing
+    @staticmethod
+    def _remaining(deadline: float) -> float:
+        return max(0.0, deadline - time.perf_counter())
+
+    def _submit(self, deadline: float, text: str, limit: int, **options: Any) -> Future:
+        recall = self._recall_of()
+
+        def run():
+            remaining = self._remaining(deadline)
+            if not remaining:
+                raise FutureTimeout()
+            return recall(text, limit, remaining, **options)
+
+        return self._executor().submit(run)
+
     def _executor(self) -> ThreadPoolExecutor:
         with self._lock:
             if self._pool is None:

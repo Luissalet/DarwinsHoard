@@ -9,6 +9,15 @@ const dateLocale = label('es-ES', navigator.language);
 document.documentElement.lang = label('es', 'en');
 const plain = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/`/g, '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function webLink(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' || url.protocol === 'http:') {
+      return `<a href="${esc(url.href)}" target="_blank" rel="noopener">${esc(value)}</a>`;
+    }
+  } catch { /* render invalid addresses as text */ }
+  return esc(value);
+}
 const STATE_LABEL = {
   integrada: label('Integrada', 'Integrated'), mixta: label('En parte', 'In part'), parcial: label('Parcial', 'Partial'),
   aceptada: label('Aceptada', 'Accepted'), investigando: label('En marcha', 'In progress'), debatida: label('Debatida', 'Discussed'),
@@ -42,7 +51,7 @@ async function api(path, opts = {}) {
   const text = await res.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text }; }
-  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.hint = data.hint || ''; throw e; }
+  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.hint = data.hint || ''; e.status = res.status; throw e; }
   return data;
 }
 const call = (name, args = {}) => api('/api/ui/call', { method: 'POST', body: { name, arguments: args } });
@@ -62,17 +71,31 @@ function store(key, value) { try { if (value === undefined) return localStorage.
 const VIEW_ALIASES = { resumen: 'overview', historial: 'history', bandeja: 'inbox', arbol: 'tree', 'árbol': 'tree', novedades: 'changes', carencias: 'gaps', trajes: 'suits', suits: 'suits',
   propuestas: 'proposals', investigaciones: 'research', radar: 'research' };
 const VIEWS = ['overview', 'history', 'proposals', 'inbox', 'tree', 'changes', 'gaps', 'research', 'suits', 'panel'];
+if (english) {
+  const tabs = { overview: 'Overview', history: 'Discoveries', proposals: 'Proposals', inbox: 'Inbox',
+    tree: 'Capability tree', changes: 'Changes', gaps: 'Gaps', research: 'Research', suits: 'Suits' };
+  document.querySelectorAll('.tab').forEach((tab) => {
+    if (tabs[tab.dataset.view]) tab.firstChild.textContent = tabs[tab.dataset.view] + ' ';
+  });
+}
 const PAGE = new URLSearchParams(location.search);
 const EMBED = PAGE.get('embed') === 'panel';
 
-function show(view) {
-  view = VIEW_ALIASES[decodeURIComponent(view || '').toLowerCase()] || view;
+function show(view, { load = true } = {}) {
+  try { view = VIEW_ALIASES[decodeURIComponent(view || '').toLowerCase()] || view; } catch { view = 'overview'; }
   if (!VIEWS.includes(view)) view = 'overview';
   state.view = view;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
+  $('family-arrival').hidden = true;
+  document.querySelectorAll('.tab').forEach((t) => {
+    const active = t.dataset.view === view;
+    t.classList.toggle('active', active);
+    if (active) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
+  });
   document.querySelector('.tab.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   if (location.hash !== `#${view}`) history.replaceState(null, '', `${location.search}#${view}`);
+  if (!load) return;
   return ({ overview: loadOverview, history: loadHistory, proposals: loadProposals, inbox: loadInbox, tree: loadTree, changes: loadChanges, gaps: loadGaps,
     research: loadResearch, suits: loadSuits, panel: loadPanel })[view]?.();
 }
@@ -84,13 +107,8 @@ document.addEventListener('click', (ev) => {
 });
 
 async function loadNames() {
-  try {
-    const t = await api('/api/tree?root=hoardhub&depth=2&tools=false');
-    const walk = (n) => { if (n.app_id && ['app', 'module', 'hub', 'root'].includes(n.level)) state.names[n.app_id] = n.name; (n.children || []).forEach(walk); };
-    walk(t.tree);
-  } catch { /* the tree may be empty on first start */ }
-  state.names.faustus = 'Faustus';
   const targets = await api('/api/targets');
+  state.names = { ...targets.names, faustus: 'Faustus' };
   state.targets = targets.targets;
   for (const sel of [$('f-target'), $('add-target'), $('gap-target'), $('p-target')]) {
     const keep = sel.value;
@@ -299,64 +317,84 @@ async function loadHistory() {
     const tb = $('list').querySelector('tbody');
     tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" class="${state.selected === i.id ? 'sel' : ''}">
       <td class="num">${i.radar_no ?? ''}</td>
-      <td><div class="t-title">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</div>${i.own_comment ? `<div class="t-owner" title="${esc(i.own_comment)}">${esc(i.own_comment)}</div>` : ''}<div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
+      <td><div class="t-title"><button type="button" class="discovery-link">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</button></div>${i.own_comment ? `<div class="t-owner" title="${esc(i.own_comment)}">${esc(i.own_comment)}</div>` : ''}<div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
       <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">💬 ${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${chip(i.state)}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
       <td>${i.targets.map(appChip).join('')}</td>
       <td class="num">${i.captures}</td><td class="meta">${when(i.last_seen)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada con esos filtros.</td></tr>';
-    tb.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => openDetail(+tr.dataset.id)));
+    tb.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', async (event) => {
+      if (await openDetail(+tr.dataset.id) && event.target.closest('.discovery-link')) $('detail').focus();
+    }));
   } catch (e) { fail(e); }
 }
 
-async function openDetail(id, { preserveDrafts = false } = {}) {
+let detailRequest = 0;
+async function openDetail(id, { preserveDrafts = false, reportError = true } = {}) {
+  const request = ++detailRequest;
   state.selected = id;
   document.querySelectorAll('#list tr').forEach((tr) => tr.classList.toggle('sel', +tr.dataset.id === id));
   const el = $('detail');
-  if (!preserveDrafts) el.innerHTML = '<div class="empty">Cargando…</div>';
+  if (!preserveDrafts) el.innerHTML = `<div class="empty">${label('Cargando…', 'Loading…')}</div>`;
   try {
     const g = await api(`/api/discoveries/${id}`);
-    if (state.selected !== id) return;
+    if (request !== detailRequest || state.selected !== id) return false;
     // Read drafts after the request: typing while the refresh was pending must survive too.
     const drafts = preserveDrafts ? [...el.querySelectorAll('input, select')].filter((field) => field.tagName === 'INPUT' ? field.value !== field.defaultValue : field.value !== ([...field.options].find((option) => option.defaultSelected) || field.options[0])?.value)
       .map((field) => ({ selector: field.id ? `#${field.id}` : field.dataset.note ? `[data-note="${field.dataset.note}"]` : `[data-pid="${field.dataset.pid}"]`, value: field.value, focused: field === document.activeElement, start: field.selectionStart, end: field.selectionEnd })) : [];
     const s = g.source;
     const meta = s.meta && typeof s.meta === 'object' ? s.meta : {};
-    el.innerHTML = `
-      <h2>${meta.pinned ? '📌 ' : ''}${esc(s.title || s.repo)}</h2>
+    const title = s.title || s.repo || label('Descubrimiento', 'Discovery');
+    const isPrivate = !!(meta.private || meta.archived);
+    const previousPanel = preserveDrafts ? el.querySelector('.related-wrap') : null;
+    const keepPanel = previousPanel?.hasAttribute('data-private') === isPrivate &&
+      previousPanel.firstElementChild.getAttribute('item-title') === title;
+    const content = `
+      <div class="detail-heading"><h2>${meta.pinned ? '📌 ' : ''}${esc(title)}</h2><button class="btn small ghost related-jump" type="button" hidden></button></div>
       <div>${chip(g.state)} ${proofChip(g.proof)} ${s.kind ? `<span class="chip">${esc(s.kind)}</span>` : ''} ${s.legacy_radar_no ? `<span class="chip">radar #${s.legacy_radar_no}</span>` : ''}</div>
       <dl class="kv" style="margin-top:10px">
-        ${s.url ? `<dt>Enlace</dt><dd><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></dd>` : ''}
-        ${s.stars ? `<dt>Estrellas</dt><dd>${esc(s.stars)}</dd>` : ''}
-        <dt>Primera vez</dt><dd>${whenFull(s.first_seen)}</dd><dt>Última vez</dt><dd>${whenFull(s.last_seen)}</dd>
-        <dt>Clave</dt><dd class="mono">${esc(s.key)}</dd>${g.aliases.length ? `<dt>Alias</dt><dd class="mono">${g.aliases.map(esc).join(', ')}</dd>` : ''}
+        ${s.url ? `<dt>${label('Enlace', 'Link')}</dt><dd>${webLink(s.url)}</dd>` : ''}
+        ${s.stars ? `<dt>${label('Estrellas', 'Stars')}</dt><dd>${esc(s.stars)}</dd>` : ''}
+        <dt>${label('Visto por primera vez', 'First seen')}</dt><dd>${whenFull(s.first_seen)}</dd><dt>${label('Visto por última vez', 'Last seen')}</dt><dd>${whenFull(s.last_seen)}</dd>
+        <dt>${label('Clave', 'Key')}</dt><dd class="mono">${esc(s.key)}</dd>${g.aliases.length ? `<dt>Alias</dt><dd class="mono">${g.aliases.map(esc).join(', ')}</dd>` : ''}
       </dl>
       ${s.summary ? `<p class="t-sub" id="detail-summary" style="-webkit-line-clamp:unset">${esc(plain(s.summary))}</p>` : ''}
       ${g.fitness && g.fitness.score ? `<p class="meta">Puntuación ${g.fitness.score}/100: ${esc(g.fitness.reasons.join(' · '))}</p>` : ''}
-      <div class="coverage"><button class="btn small" id="cov-btn" type="button" title="Compara sus palabras con el árbol de capacidades">¿Ya lo cubre alguna app?</button><div id="cov-out"></div></div>
+      <div class="coverage"><button class="btn small" id="cov-btn" type="button" title="Compara sus palabras con el árbol de capacidades">${label('¿Ya lo cubre alguna app?', 'Does an app already cover it?')}</button><div id="cov-out"></div></div>
       ${meta.triage ? `<p class="meta">Triaje automático: ${meta.triage.app ? `propuesto para ${esc(appName(meta.triage.app))}` : (meta.triage.useful === false ? 'parece ruido' : 'ninguna app encaja')} — ${esc(meta.triage.reason || '')}${meta.triage.already_covered ? ` <span class="chip st-parcial" title="${esc(meta.triage.already_covered.join(', '))}">quizá ya cubierto</span>` : ''}</p>` : ''}
       ${g.comments && g.comments.length ? `<h4>Comentarios en el chat (${g.comments.length})</h4>${g.comments.map(commentCard).join('')}` : ''}
-      <h4>Propuestas (${g.proposals.length})</h4>
+      ${g.ideas?.length ? `<h4>Ideas (${g.ideas.length})</h4>${g.ideas.map((idea) => `<div class="item" id="idea-${idea.id}" tabindex="-1"><b>${esc(idea.title || 'Idea')}</b>${idea.benefit ? `<div class="body">${esc(idea.benefit)}</div>` : ''}</div>`).join('')}` : ''}
+      <h4>${label('Propuestas', 'Proposals')} (${g.proposals.length})</h4>
       ${g.proposals.map((p) => `<div class="item" id="proposal-${p.id}" tabindex="-1"><div class="head">${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}${chip(p.state)}
           <span class="meta">${esc(CHANNEL_LABEL[p.origin] || p.origin || '')}${p.agora_task ? ` · Ágora ${esc(p.agora_space)} #${p.agora_task}` : ''}</span></div>
         ${p.reason ? `<div class="body">${esc(p.reason)}</div>` : ''}
         ${p.history.length ? `<div class="hist">${p.history.map((h) => `${whenFull(h.at)}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)}${h.note ? ` (${esc(h.note)})` : ''}`).join('<br>')}</div>` : ''}
         <div class="inline-form"><select data-pid="${p.id}">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select>
-          <input data-note="${p.id}" placeholder="Motivo del cambio"><button class="btn small" data-save="${p.id}">Cambiar</button></div>
-        <div class="debate" data-debate="${p.id}">${p.agora_thread ? `<button class="btn small" data-thread="${p.id}">Ver debate (Ágora #${p.agora_thread})</button>` : `<button class="btn small" data-discuss="${p.id}">Debatir en el Ágora</button>`}</div></div>`).join('') || '<div class="empty">Sin propuestas.</div>'}
-      <div class="inline-form"><select id="new-target"><option value="">Proponer para…</option>${Object.keys(state.names).sort((a, b) => appName(a).localeCompare(appName(b))).map((a) => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select>
-        <input id="new-reason" placeholder="Por qué"><button class="btn small" id="new-propose">Proponer</button></div>
-      <div class="inline-form"><input id="fix-into" inputmode="numeric" aria-label="Número del hallazgo correcto" placeholder="Nº del hallazgo correcto"><button class="btn small" id="fix-source" type="button" title="Esta fuente es una mala lectura de otra: sus apariciones, propuestas y entregas pasan a la correcta">Es una corrección de…</button></div>
+          <input data-note="${p.id}" placeholder="${label('Motivo del cambio', 'Reason for the change')}"><button class="btn small" data-save="${p.id}">${label('Cambiar','Change')}</button></div>
+        <div class="debate" data-debate="${p.id}">${p.agora_thread ? `<button class="btn small" data-thread="${p.id}">${label('Ver debate', 'View discussion')} (Ágora #${p.agora_thread})</button>` : `<button class="btn small" data-discuss="${p.id}">${label('Debatir en el Ágora', 'Discuss in Ágora')}</button>`}</div></div>`).join('') || `<div class="empty">${label('Sin propuestas.', 'No proposals.')}</div>`}
+      <div class="inline-form"><select id="new-target"><option value="">${label('Proponer para…', 'Propose for…')}</option>${Object.keys(state.names).sort((a, b) => appName(a).localeCompare(appName(b))).map((a) => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select>
+        <input id="new-reason" placeholder="${label('Por qué', 'Why')}"><button class="btn small" id="new-propose">${label('Proponer','Propose')}</button></div>
+      <div class="inline-form"><input id="fix-into" inputmode="numeric" aria-label="${label('Número del hallazgo correcto', 'Correct discovery number')}" placeholder="${label('Nº del hallazgo correcto', 'Correct discovery no.')}"><button class="btn small" id="fix-source" type="button" title="Esta fuente es una mala lectura de otra: sus apariciones, propuestas y entregas pasan a la correcta">${label('Es una corrección de…', 'Corrects discovery…')}</button></div>
       ${Array.isArray(meta.corrections) && meta.corrections.length ? `<div class="hist">Corregido: ${meta.corrections.map((c) => `#${c.id} ${esc(c.key)}${c.note ? ` (${esc(c.note)})` : ''}`).join(' · ')}</div>` : ''}
-      <h4>Entregas (${g.deliveries.length})</h4>
+      <h4>${label('Entregas', 'Deliveries')} (${g.deliveries.length})</h4>
       ${g.deliveries.map((d) => `<div class="item" id="delivery-${d.id}" tabindex="-1"><div class="head">${appChip(d.target)}${chip(d.implementation)}<span class="chip">${esc(VERIF_LABEL[d.verification] || d.verification)}</span>
           <span class="meta">${esc(RELATION_LABEL[d.relation] || d.relation)}</span></div>
-        <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : 'sin commit'}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
+        <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : `${label('sin commit', 'no commit')}`}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
         ${ancestry(d)}
-        ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}</div>`).join('') || '<div class="empty">Nada entregado todavía.</div>'}
-      <h4>Apariciones (${g.captures.length})</h4>
+        ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
+      <h4>${label('Apariciones', 'Captures')} (${g.captures.length})</h4>
       ${g.captures.map((c) => `<div class="item" id="capture-${c.id}" tabindex="-1"><div class="head"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span><span class="meta">${whenFull(c.at)}${c.author ? ' · ' + esc(c.author) : ''}</span></div>
         <div class="body">${esc((c.text || '').slice(0, 600))}</div>${c.reply ? quoteBlock(c.reply) : ''}
         <div class="prov">${c.provenance?.file ? `${esc(c.provenance.file)}:${c.provenance.line}` : ''}${c.provenance?.task ? `Ágora ${esc(c.provenance.space)} #${c.provenance.task}` : ''}${c.provenance?.file_sha256 ? ` · sha256 ${esc(c.provenance.file_sha256.slice(0, 12))}…` : ''}</div></div>`).join('')}
-      <div class="related-wrap"><hoard-related uri="hoard://darwin/source/${id}" title="${esc(s.title || s.repo || '')}" text-from="#detail-summary" lang="es" limit="6"></hoard-related></div>`;
+      `;
+    if (keepPanel) {
+      // Replace the detail above the panel without disconnecting the panel during a refresh.
+      while (el.firstChild !== previousPanel) el.firstChild.remove();
+      previousPanel.insertAdjacentHTML('beforebegin', content);
+      previousPanel.firstElementChild.updateJump?.();
+    } else {
+      el.innerHTML = content + `<div class="related-wrap" ${isPrivate ? 'data-private' : ''}>
+        <darwin-related uri="hoard://darwin/source/${id}" item-title="${esc(title)}" lang="${label('es', 'en')}" limit="6"
+          private-label="${label('Elemento privado: no se consulta la memoria.', 'Private item: the memory is not asked.')}"></darwin-related></div>`;
+    }
     el.querySelectorAll('[data-discuss]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.discuss, true)));
     el.querySelectorAll('[data-thread]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.thread, false)));
     el.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', async () => {
@@ -384,13 +422,20 @@ async function openDetail(id, { preserveDrafts = false } = {}) {
       field.value = draft.value;
       if (draft.focused) { field.focus(); if (typeof draft.start === 'number') field.setSelectionRange(draft.start, draft.end); }
     }
-  } catch (e) { fail(e); if (!preserveDrafts && state.selected === id) el.innerHTML = '<div class="empty">No se pudo cargar.</div>'; }
+    return true;
+  } catch (e) {
+    if (request !== detailRequest) return false;
+    if (!reportError) throw e;
+    fail(e);
+    if (!preserveDrafts) el.innerHTML = `<div class="empty">${label('No se pudo cargar.', 'Could not load.')}</div>`;
+    return false;
+  }
 }
 
 const COVERAGE = { covered: ['Ya cubierto', 'st-integrada'], partial: ['Cubierto en parte', 'st-parcial'], gap: ['Nadie lo hace', 'st-aplazada'], unknown: ['Sin datos para comparar', 'st-pendiente'] };
 function coverageHtml(r) {
   const [label, cls] = COVERAGE[r.verdict] || [r.verdict, ''];
-  return `<div class="item"><div class="head"><span class="chip ${cls}">${label}</span><span class="meta">${esc(r.reason || '')}</span></div>
+  return `<div class="item"><div class="head"><span class="chip ${cls}">${esc(label)}</span><span class="meta">${esc(r.reason || '')}</span></div>
     ${(r.apps || []).slice(0, 3).map((a) => `<div class="body">${appChip(a.app_id)} <span class="meta">${a.matched_groups}/${a.of} ideas${a.strong_evidence ? ', con nodos vivos o probados' : ', solo declarado'}</span>
       ${a.nodes.slice(0, 4).map((n) => `<span class="chip" title="${esc(n.key)}">${n.level === 'tool' ? '🔧 ' : ''}${esc(n.name)}</span>`).join('')}</div>`).join('')}
     <div class="meta">Palabras comparadas: ${esc((r.terms || []).join(', '))}</div></div>`;
@@ -496,12 +541,13 @@ async function toggleNode(li, n) {
     li.appendChild(ul); tw.textContent = '▾';
   } catch (e) { fail(e); }
 }
-async function selectNode(n) {
+async function selectNode(n, { reportError = true } = {}) {
   state.treeSel = n.key;
   document.querySelectorAll('.node').forEach((el) => el.classList.toggle('sel', el.dataset.key === n.key));
   const el = $('node-detail');
   try {
     const t = await api(`/api/tree?root=${encodeURIComponent(n.key)}&depth=1&tools=true`);
+    if (state.treeSel !== n.key) return false;
     const node = t.tree;
     const isApp = ['app', 'module', 'hub', 'root'].includes(node.level);
     let disc = '';
@@ -522,9 +568,10 @@ async function selectNode(n) {
       ${tools.length ? `<h4>Herramientas que ve Faustus (${tools.length})</h4>${tools.map((c) => `<div class="item"><div class="head"><code>${esc(c.name)}</code><span class="ev ${esc(c.evidence)}">${esc(c.evidence)}</span></div>${c.detail ? `<div class="body">${esc(c.detail)}</div>` : ''}</div>`).join('')}` : ''}
       ${disc}`;
     el.querySelectorAll('[data-open]').forEach((d) => d.addEventListener('click', () => { show('history'); openDetail(+d.dataset.open); }));
-  } catch (e) { fail(e); }
+    return true;
+  } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
-async function loadTree() {
+async function loadTree({ selectDefault = true } = {}) {
   try {
     const t = await api(`/api/tree?root=faustus&depth=1&tools=${$('t-tools').checked}`);
     const ul = $('tree'); ul.innerHTML = '';
@@ -533,7 +580,7 @@ async function loadTree() {
     li.appendChild(sub); li.querySelector('.twisty').textContent = '▾';
     $('tree-meta').textContent = t.refreshed_at ? `Árbol actualizado ${whenFull(t.refreshed_at)}` : '';
     const hub = sub.querySelector('[data-key="hoardhub"]');
-    if (hub) hub.click();
+    if (hub && selectDefault) hub.click();
   } catch (e) { fail(e); }
 }
 $('t-tools').addEventListener('change', loadTree);
@@ -564,7 +611,7 @@ async function loadChanges() {
     const r = await api(`/api/changes?since=${since}`);
     const block = (title, rows, fn) => `<div class="card"><h3>${title} (${rows.length})</h3>${rows.map(fn).join('') || '<div class="empty">Nada.</div>'}</div>`;
     $('changes').innerHTML = block('Descubrimientos nuevos', r.new_sources, (s) => `<div class="item" data-open="${s.id}" style="cursor:pointer"><b>${esc(s.title)}</b> <span class="meta">${s.legacy_radar_no ? '#' + s.legacy_radar_no + ' · ' : ''}${whenFull(s.created)}</span></div>`)
-      + block('Cambios de estado', r.state_changes, (h) => `<div class="item"><span class="meta">${whenFull(h.at)}</span> ${esc(h.entity)} ${h.entity_id}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)} ${h.note ? `<span class="meta">(${esc(h.note)})</span>` : ''}</div>`)
+      + block('Cambios de estado', r.state_changes, (h) => `<div class="item" id="history-${h.id}" tabindex="-1"><span class="meta">${whenFull(h.at)}</span> ${esc(h.entity)} ${h.entity_id}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)} ${h.note ? `<span class="meta">(${esc(h.note)})</span>` : ''}</div>`)
       + block('Entregas nuevas', r.new_deliveries, (d) => `<div class="item">${appChip(d.target)}${chip(d.implementation)} <span class="mono">${esc(d.commit_sha || '')}</span></div>`)
       + block('Apariciones nuevas', r.new_captures.slice(0, 80), (c) => `<div class="item"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span> ${esc(c.text)}</div>`);
     $('changes').querySelectorAll('[data-open]').forEach((d) => d.addEventListener('click', () => { show('history'); openDetail(+d.dataset.open); }));
@@ -588,7 +635,7 @@ function gapOrigin(g) {
   return ` · <span title="${esc(w.file)}">${esc(name)}${w.section ? ' · ' + esc(String(w.section).slice(0, 70)) : ''}${w.line ? ' · línea ' + w.line : ''}</span>${w.classified === 'heuristic' ? ' · sin revisar por el modelo' : ''}`;
 }
 
-async function loadGaps() {
+async function loadGaps({ reportError = true } = {}) {
   try {
     const r = await call('darwin_gaps');
     const stale = r.gaps.filter((g) => g.possibly_stale && g.state === 'abierta');
@@ -621,7 +668,8 @@ async function loadGaps() {
     $('gaps-badge').hidden = !stale.length; $('gaps-badge').textContent = stale.length;
     $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3 style="text-transform:none;font-size:15px;color:var(--hoard-text)">${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
       ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta">${g.target ? 'Para ' + esc(appName(g.target)) + ' · ' : ''}${whenFull(g.created)}${g.watch?.condition ? ' · Se podrá cuando: ' + esc(g.watch.condition) : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
-  } catch (e) { fail(e); }
+    return true;
+  } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
 $('gap-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
@@ -644,14 +692,15 @@ async function loadSuits() {
 $('su-status').addEventListener('change', loadSuits);
 const list = (items, fn) => (items || []).length ? `<ul class="plain">${items.map((i) => `<li>${fn(i)}</li>`).join('')}</ul>` : '<p class="hint">—</p>';
 
-async function openSuit(slug) {
+async function openSuit(slug, { evaluation, reportError = true } = {}) {
   state.suit = slug;
   document.querySelectorAll('#su-list tr[data-slug]').forEach((tr) => tr.classList.toggle('sel', tr.dataset.slug === slug));
   const el = $('su-detail');
   try {
     const s = await api(`/api/suits/${encodeURIComponent(slug)}`);
+    if (state.suit !== slug) return false;
     const st = s.state;
-    const ev = s.evaluation;
+    const ev = evaluation ?? s.evaluation;
     const arms = ev?.payload?.aggregate || {};
     el.innerHTML = `<h2>${esc(s.name)}</h2><div>${chip(SUIT_STATUS[s.status][1].replace('st-', ''), SUIT_STATUS[s.status][0])}<span class="chip">${st.backed}/${st.required} operaciones con prueba</span>${s.proposal || s.origin ? `<span class="chip">${esc(s.proposal || s.origin)}</span>` : ''}</div>
       <p>${esc(s.objective)}</p>
@@ -665,11 +714,12 @@ async function openSuit(slug) {
       <h4>Criterios de aceptación</h4>${list(s.acceptance, (a) => `<b>${esc(a.id)}</b> <span class="chip">${a.kind === 'judge' ? 'juicio de modelo' : 'ejecutable'}</span> ${esc(a.check || '')}`)}
       <h4>Receta de ejecución</h4>${list(s.recipe, (r) => `${esc(r.step)}${r.op ? ` <span class="meta">(${esc(r.op)})</span>` : ''}`)}
       <h4>Dónde hace falta juicio del modelo</h4>${list(s.judgement, (j) => `<b>${esc(j.point)}</b> <span class="meta">${esc(j.why || '')}</span>`)}
-      <h4>Evaluación</h4>${ev ? `<p>Importada ${whenFull(ev.imported)} (${esc(ev.eval_id)}). Casos puntuados: ${ev.cases_scored}. Respaldo al importar: ${esc(ev.backing_at_import?.backing || '—')}${ev.backing_at_import?.missing?.length ? ' (faltaba: ' + esc(ev.backing_at_import.missing.join(', ')) + ')' : ''}.</p>
+      <section id="suit-evaluation" tabindex="-1"><h4>${label("Evaluación", "Evaluation")}</h4>${ev ? `<p>Importada ${whenFull(ev.imported)} (${esc(ev.eval_id)}). Casos puntuados: ${esc(ev.cases_scored)}. Respaldo al importar: ${esc(ev.backing_at_import?.backing || '—')}${ev.backing_at_import?.missing?.length ? ' (faltaba: ' + esc(ev.backing_at_import.missing.join(', ')) + ')' : ''}.</p>
         ${ev.excluded.length ? `<p class="meta">Excluidos de la puntuación por haberse usado para construir la mejora: ${esc(ev.excluded.map((e) => e.case).join(', '))}.</p>` : ''}
-        <div class="table-wrap"><table><thead><tr><th>Brazo</th><th class="num">Casos</th><th class="num">Éxito</th></tr></thead><tbody>${Object.entries(arms).map(([a, v]) => `<tr><td>${esc(a)}</td><td class="num">${v.cases}</td><td class="num">${v.success_rate == null ? '—' : (100 * v.success_rate).toFixed(0) + ' %'}</td></tr>`).join('')}</tbody></table></div>`
-        : '<p class="hint">Sin evaluación. Se define y se ejecuta en Pygmalion\'s Hoard y sus resultados se importan aquí.</p>'}`;
-  } catch (e) { fail(e); }
+        <div class="table-wrap"><table><thead><tr><th>Brazo</th><th class="num">Casos</th><th class="num">Éxito</th></tr></thead><tbody>${Object.entries(arms).map(([a, v]) => `<tr><td>${esc(a)}</td><td class="num">${esc(v.cases)}</td><td class="num">${v.success_rate == null ? '—' : (100 * v.success_rate).toFixed(0) + ' %'}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="hint">Sin evaluación. Se define y se ejecuta en Pygmalion\'s Hoard y sus resultados se importan aquí.</p>'}</section>`;
+    return true;
+  } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
 
 // ------------------------------------------------------------------ add
@@ -694,43 +744,108 @@ loadWaSettings();
 api('/api/inbox?limit=1').then((r) => { $('inbox-badge').hidden = !r.total; $('inbox-badge').textContent = r.total; }).catch(() => {});
 call('darwin_gaps').then((r) => { const n = r.possibly_stale; $('gaps-badge').hidden = !n; $('gaps-badge').textContent = n; }).catch(() => {});
 loadSavedFilters();
-// Family links: every hoard://app/type/id in a discovery's detail (summary, captures, proposals, deliveries) becomes a link
-// «app · title» that opens the exact place in the app that owns it. The script is the shared one, served by this app's
-// own server; it keeps linking what the detail draws later (the detail is rebuilt with innerHTML, which is safe).
-import('/api/family/uri-links.js').then((links) => { if (links && links.enhance) links.enhance($('detail'), { lang: english ? 'en' : 'es' }); }).catch(() => {});
 if (EMBED) document.body.classList.add('embed');
 else api('/api/watches').then((r) => { $('research-badge').hidden = !r.with_news; $('research-badge').textContent = r.with_news; }).catch(() => {});
 loadNames().catch(fail).finally(() => {
   if (PAGE.get('app')) { $('f-target').value = PAGE.get('app'); $('p-target').value = PAGE.get('app'); }
-  // ?item= shows its own view (a second load of the same view would redraw it over the marked item)
-  if (!EMBED && PAGE.get('item') && !+PAGE.get('open')) { updateBadge(); focusItem(PAGE.get('item')); return; }
+  const address = PAGE.get('open') == null ? PAGE.get('item') : `source:${PAGE.get('open')}`;
+  if (!EMBED && address) { updateBadge(); focusItem(address); return; }
   show(EMBED ? 'panel' : (location.hash || '#overview').slice(1)); updateBadge();
-  if (!EMBED && +PAGE.get('open')) { show('history'); openDetail(+PAGE.get('open')); }
 });
 
-// ?item=<kind>:<id> (what a hoard://darwin/<kind>/<id> URI of the family memory opens): the page that shows the item, with the item marked.
-function markItem(elementId) {
-  const el = document.getElementById(elementId);
+const FAMILY_VIEWS = { source: 'history', capture: 'history', idea: 'history', proposal: 'history',
+  delivery: 'history', gap: 'gaps', entity: 'tree', suit: 'suits', 'suit-evaluation': 'suits',
+  watch: 'research', history: 'changes', import: 'overview' };
+let arrivalTimer;
+function markItem(elementId, name) {
+  const el = $(elementId);
   if (!el) return false;
-  document.querySelectorAll('.item-focus').forEach((x) => { x.classList.remove('item-focus'); x.removeAttribute('aria-current'); });
-  el.classList.add('item-focus');
-  el.setAttribute('aria-current', 'true');
+  clearTimeout(arrivalTimer);
+  document.querySelectorAll('[data-hoard-arrived]').forEach((item) => item.removeAttribute('data-hoard-arrived'));
+  el.setAttribute('data-hoard-arrived', '');
   el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  const title = name || el.querySelector('h2, h3, b')?.textContent ||
+    el.querySelector('.head')?.textContent.trim() || label('Elemento', 'Item');
+  $('family-announcement').textContent = label(`Abierto desde la familia: ${title}`, `Opened from the family: ${title}`);
+  arrivalTimer = setTimeout(() => el.removeAttribute('data-hoard-arrived'), 4000);
   return true;
 }
-async function focusItem(item) {
-  const [kind, raw] = String(item).split(':');
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) return;
+function familyNotice(view, message, retry) {
+  const box = $('family-arrival');
+  box.hidden = false;
+  $('family-error').textContent = message;
+  const button = $('family-back');
+  button.textContent = retry ? label('Reintentar', 'Retry') : label('Abrir la lista', 'Open the list');
+  button.onclick = retry || (() => {
+    const params = new URLSearchParams(location.search);
+    params.delete('item'); params.delete('open');
+    history.replaceState(null, '', `${location.pathname}${params.size ? '?' + params : ''}#${view}`);
+    show(view);
+    document.querySelector('.tab.active')?.focus();
+  });
+  box.focus();
+}
+function showAddressRecord(view, title, body, date) {
+  $('family-record').textContent = [date && whenFull(date), body].filter(Boolean).join(' · ');
+  familyNotice(view, title);
+  markItem('family-arrival', title);
+}
+async function focusItem(address) {
+  const m = /^([a-z-]+):([1-9][0-9]*)$/.exec(address);
+  const kind = m?.[1];
+  const id = Number(m?.[2]);
+  const known = Object.hasOwn(FAMILY_VIEWS, kind);
+  const view = known ? FAMILY_VIEWS[kind] : 'overview';
+  const missing = () => familyNotice(view, label('Este elemento ya no está.', 'This item is no longer available.'));
+  $('family-record').textContent = '';
+  if (!known || !Number.isSafeInteger(id)) {
+    show(view);
+    missing();
+    return;
+  }
+  show(view, { load: !['gap', 'watch', 'history', 'entity'].includes(kind) });
+  if (kind === 'entity') loadTree({ selectDefault: false });
   try {
-    if (kind === 'gap') { await show('gaps'); if (!markItem(`gap-${id}`)) toast('Esa carencia ya no está.'); return; }
-    const where = await api(`/api/locate/${encodeURIComponent(kind)}/${id}`);
-    if (!where.source_id) { toast('Ese elemento no pertenece a ningún hallazgo.'); return; }
-    show('history');
-    await openDetail(where.source_id);
-    if (kind !== 'idea') markItem(`${kind}-${id}`);
-  } catch (e) { fail(e); }
+    if (kind === 'gap') {
+      await loadGaps({ reportError: false });
+      if (state.view === view && !markItem(`gap-${id}`)) missing();
+      return;
+    }
+    const where = kind === 'source' ? { source_id: id } : await api(`/api/locate/${kind}/${id}`);
+    if (state.view !== view) return;
+    if (where.source_id) {
+      if (await openDetail(where.source_id, { reportError: false }) && state.view === view &&
+          !markItem(kind === 'source' ? 'detail' : `${kind}-${id}`)) missing();
+    } else if (kind === 'entity') {
+      if (await selectNode({ key: where.key }, { reportError: false }) && state.view === view) markItem('node-detail');
+    } else if (kind === 'suit' || kind === 'suit-evaluation') {
+      if (await openSuit(where.slug, { evaluation: where.evaluation, reportError: false }) && state.view === view) {
+        markItem(kind === 'suit' ? 'su-detail' : 'suit-evaluation', where.evaluation?.eval_id);
+      }
+    } else if (kind === 'watch') {
+      loadRadar();
+      await loadWatches({ reportError: false });
+      if (state.view === view && !markItem(`watch-${id}`, where.question)) missing();
+    } else if (kind === 'history') {
+      await loadChanges();
+      if (state.view !== view) return;
+      if (!markItem(`history-${id}`, label('Cambio de estado', 'Status change'))) {
+        const transition = [STATE_LABEL[where.old] || where.old, STATE_LABEL[where.new] || where.new].filter(Boolean).join(' → ');
+        showAddressRecord(view, label('Cambio de estado', 'Status change'), [transition, where.note].filter(Boolean).join(' · '), where.at);
+      }
+    } else if (kind === 'import') {
+      showAddressRecord(view, where.name || label('Importación', 'Import'), '', where.at);
+    } else {
+      const row = where.record;
+      const titles = { capture: label('Captura', 'Capture'), idea: 'Idea', proposal: label('Propuesta', 'Proposal'), delivery: label('Entrega', 'Delivery') };
+      showAddressRecord(view, row.title || titles[kind], row.text || row.benefit || row.reason || row.commit_sha, row.at);
+    }
+  } catch (error) {
+    if (state.view !== view) return;
+    if (error.status === 404) missing();
+    else familyNotice(view, label('No se ha podido cargar el elemento.', 'The item could not be loaded.'), () => focusItem(address));
+  }
 }
 if (!store('darwin.lastVisit')) store('darwin.lastVisit', String(Date.now() / 1000));
 
@@ -944,11 +1059,11 @@ function newsHtml(n) {
     n.state_changes?.length ? `Cambios: ${n.state_changes.map((c) => `#${c.id} ${esc(STATE_LABEL[c.from] || c.from)} → ${esc(STATE_LABEL[c.to] || c.to)}`).join(' · ')}` : '',
     n.apps?.length ? `Apps: ${n.apps.map(appChip).join(' ')}` : ''].filter(Boolean).map((x) => `<div class="body">${x}</div>`).join('');
 }
-async function loadWatches() {
+async function loadWatches({ reportError = true } = {}) {
   try {
     const r = await api('/api/watches');
     $('research-badge').hidden = !r.with_news; $('research-badge').textContent = r.with_news;
-    $('wt-list').innerHTML = r.watches.map((w) => `<div class="item"><div class="head"><b>${esc(w.question)}</b>${w.state === 'pausada' ? '<span class="chip">pausada</span>' : ''}
+    $('wt-list').innerHTML = r.watches.map((w) => `<div class="item" id="watch-${w.id}" tabindex="-1"><div class="head"><b>${esc(w.question)}</b>${w.state === 'pausada' ? '<span class="chip">pausada</span>' : ''}
         ${w.last_news ? `<span class="chip st-aceptada">novedades ${when(w.last_news_at)}</span>` : ''}<span class="meta">${w.last_checked ? 'comprobada ' + whenFull(w.last_checked) : ''}</span></div>
       ${newsHtml(w.last_news)}
       <div class="actions">${w.last_news ? `<button class="btn small" data-wread="${w.id}" type="button">Marcar como vistas</button>` : ''}
@@ -959,7 +1074,8 @@ async function loadWatches() {
     $('wt-list').querySelectorAll('[data-wread]').forEach((b) => b.addEventListener('click', () => upd(b.dataset.wread, { clear_news: true })));
     $('wt-list').querySelectorAll('[data-wtoggle]').forEach((b) => b.addEventListener('click', () => upd(b.dataset.wtoggle, { state: b.dataset.st })));
     $('wt-list').querySelectorAll('[data-wdel]').forEach((b) => b.addEventListener('click', () => api(`/api/watches/${b.dataset.wdel}`, { method: 'DELETE' }).then(loadWatches).catch(fail)));
-  } catch (e) { fail(e); }
+    return true;
+  } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
 $('wt-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
