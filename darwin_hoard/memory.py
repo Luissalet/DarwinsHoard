@@ -40,6 +40,17 @@ def publish_revision_link(store: Store, idea_id: int) -> dict:
     return {**result, "status": _relate(result["uri"], previous["ref"]["uri"], "revises")}
 
 
+def publish_hypothesis_case_link(store: Store, idea_id: int, request_id: str) -> dict:
+    item = hypotheses.get(store, idea_id)
+    case = next((delivery["case"] for delivery in item["deliveries"]
+                 if delivery["receipt"]["request_id"] == request_id and delivery["receipt"]["status"] == "done"), None)
+    if case is None:
+        raise DarwinError("not_found", "No confirmed case delivery on this hypothesis.", status=404)
+    result = {"uri": item["ref"]["uri"], "case": case}
+    receipt = _remember_hypothesis(item)
+    return {**result, "status": _relate(result["uri"], case["uri"]) if receipt["status"] == "published" else "queued"}
+
+
 def _remember_hypothesis(item: dict) -> dict:
     meta = {"revision": item["ref"]["revision"], "citations": [quote["source"] for quote in item["evidence"]]}
     if item.get("derived_from"):

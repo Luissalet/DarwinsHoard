@@ -104,7 +104,8 @@ function card(item) {
   const share = makeAddressCopy(new URL(itemURL(item), location.href).href,
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy, publishHypothesis(item.idea_id));
-  if (history) actions.append(publishRevisionLink(item.idea_id));
+  if (history) actions.append(publishMemoryLink('darwin_publish_revision_link', { idea_id: item.idea_id },
+    label('Publicar vínculo con la hipótesis anterior', 'Publish link to the previous hypothesis')));
   const alternatives = comparison(item.idea_id);
   const refresh = () => {
     void alternatives.refresh();
@@ -138,10 +139,10 @@ function publishHypothesis(ideaId) {
   return panel;
 }
 
-function publishRevisionLink(ideaId) {
+function publishMemoryLink(tool, args, caption) {
   const panel = element('span');
   panel.className = 'source-brief';
-  const publish = button(label('Publicar vínculo con la hipótesis anterior', 'Publish link to the previous hypothesis'));
+  const publish = button(caption);
   const status = statusLine();
   panel.append(publish, status);
   const failure = label('No se pudo publicar el vínculo. Puedes reintentar.', 'Could not publish the link. You can retry.');
@@ -149,7 +150,7 @@ function publishRevisionLink(ideaId) {
     publish.disabled = true;
     status.textContent = label('Publicando vínculo…', 'Publishing link…');
     try {
-      const result = await call('darwin_publish_revision_link', { idea_id: ideaId });
+      const result = await call(tool, args);
       const messages = {
         linked: label('Vínculo publicado en la memoria.', 'Link published to central memory.'),
         queued: label('Publicación en cola. Puedes reintentar.', 'Publication queued. You can retry.'),
@@ -852,7 +853,7 @@ export function mountHypothesisArrival() {
 }
 
 
-function deliveriesView(container, deliveries, onResume, onReview, onReviewAll) {
+function deliveriesView(container, deliveries, ideaId, onResume, onReview, onReviewAll) {
   container.replaceChildren(...deliveries.map(({ case: destination, receipt }) => {
     const row = element('div');
     row.className = 'item';
@@ -864,7 +865,10 @@ function deliveriesView(container, deliveries, onResume, onReview, onReviewAll) 
       review.addEventListener('click', () => onReview(receipt.request_id, review));
       const reviewAll = button(label('Actualizar veredictos del expediente', 'Refresh case verdicts'));
       reviewAll.addEventListener('click', () => onReviewAll(receipt.request_id, reviewAll));
-      row.append(' ', review, ' ', reviewAll);
+      const publish = publishMemoryLink('darwin_publish_hypothesis_case_link',
+        { idea_id: ideaId, request_id: receipt.request_id },
+        label('Publicar vínculo con el expediente', 'Publish link to the case'));
+      row.append(' ', review, ' ', reviewAll, ' ', publish);
     } else {
       row.append(' · ', receipt.status === 'pending'
         ? label('Envío pendiente', 'Delivery pending')
@@ -1004,7 +1008,7 @@ function caseAction(item, updateVerdicts, refreshComparison) {
 
   function showDeliveries(values) {
     deliveryRows = values;
-    deliveriesView(deliveries, values, resume, review, reviewAll);
+    deliveriesView(deliveries, values, item.idea_id, resume, review, reviewAll);
   }
 
   function addDelivery(destination, receipt) {

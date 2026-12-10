@@ -1015,3 +1015,50 @@ def test_hypothesis_index_waits_for_a_verdict_on_each_confirmed_delivery(client,
     record(deliveries[1])
     entry, = tool("darwin_hypothesis_index", {})["items"]
     assert not entry["waiting"] and entry["verdict"] and entry["incomplete"]
+
+
+def test_publish_hypothesis_case_link_uses_the_confirmed_case_and_native_scope(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    writes = []
+    edges = []
+
+    def remembered(item, *, idempotency_key, timeout_s):
+        writes.append(item)
+        return {"ok": True}
+
+    def related(a, b, rel, *, idempotency_key, timeout_s):
+        edges.append((a, b, rel, idempotency_key))
+        return {"ok": True}
+
+    def coase(app, operation, arguments, **options):
+        assert (app, operation) == ("coase", "case_attach_hypothesis")
+        result = {"uri": "hoard://coase/hypothesis/test", "revision": "case-r1"}
+        return {"ok": True, "result": {"request_id": arguments["request_id"], "status": "done", "result": result}}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    monkeypatch.setattr(fam_know, "remember", remembered)
+    monkeypatch.setattr(fam_know, "relate", related)
+    monkeypatch.setattr(family, "call", coase)
+    scope = {"sphere": "work", "project": "test"}
+    project = {"uri": "hoard://atlas/project/test", "revision": "p1"}
+    result = tool("discovery_from_evidence", {
+        "v": 1, "request_id": "estuary-coase-link", "flow_id": "estuary-study", "scope": scope, "project": project,
+        "origin": {"uri": "hoard://fixture/note/estuary", "revision": "d2"},
+        "payload": {"claim": "The water rose.", "evidence": [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+        ]},
+    })
+    hypothesis = result["result"]
+    idea_id = int(hypothesis["uri"].rsplit("/", 1)[1])
+    case = {"uri": "hoard://coase/case/test", "revision": "case-r1"}
+    delivery = tool("darwin_send_hypothesis", {"idea_id": idea_id, "scope": scope, "project": project, "case": case})
+    args = {"idea_id": idea_id, "request_id": delivery["request_id"]}
+    for _ in range(2):
+        result = tool("darwin_publish_hypothesis_case_link", args)
+        assert result == {"uri": hypothesis["uri"], "case": case, "status": "linked"}
+    assert writes[0] == writes[1] and writes[0]["scope"] == scope
+    assert edges[0] == edges[1] and edges[0][:3] == (hypothesis["uri"], case["uri"], "references")
