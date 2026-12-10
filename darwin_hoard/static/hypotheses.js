@@ -112,7 +112,7 @@ function card(item) {
     void alternatives.refresh();
     void history?.refresh();
   };
-  view.append(verdicts, actions, workingNote(item), nextSteps(item.idea_id), memoryLinks(item.idea_id),
+  view.append(verdicts, actions, workingNote(item), nextSteps(item.idea_id, item.evidence), memoryLinks(item.idea_id),
     editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, updateVerdicts, refresh));
   return view;
@@ -149,7 +149,7 @@ function workingNote(item) {
   return panel;
 }
 
-function nextSteps(ideaId) {
+function nextSteps(ideaId, quotes) {
   const panel = element('details');
   panel.className = 'hypothesis-steps';
   const form = element('form');
@@ -188,16 +188,26 @@ function nextSteps(ideaId) {
     caption.append(done, ' ', text);
     const send = item.task ? null : sendStep(item, done);
     const outcome = element('p');
-    const outcomeText = element('span', item.outcome);
+    const outcomeText = element('span');
     outcomeText.style.whiteSpace = 'pre-wrap';
     outcomeText.style.overflowWrap = 'anywhere';
     outcome.append(element('strong', label('Resultado del paso', 'Step outcome')), ' · ', outcomeText);
-    outcome.hidden = !item.outcome;
-    row.append(caption, ' ', editStep(item, text, send, showOutcome), ' ', send || taskControls(item, done), outcome);
+    const proof = element('p');
+    row.append(caption, ' ', editStep(item, text, send, showDetails), ' ', send || taskControls(item, done), outcome, proof);
+    showDetails();
 
-    function showOutcome(value) {
-      outcomeText.textContent = value || '';
-      outcome.hidden = !value;
+    function showDetails() {
+      outcomeText.textContent = item.outcome || '';
+      outcome.hidden = !item.outcome;
+      const quote = quotes[item.quote_index];
+      proof.hidden = !quote;
+      proof.replaceChildren();
+      if (quote) {
+        const excerpt = element('q', quote.excerpt);
+        excerpt.style.overflowWrap = 'anywhere';
+        proof.append(familyLink(quote.source, label('Abrir pasaje del paso', 'Open step passage')),
+          element('span', label(' · Revisión ', ' · Revision ') + quote.source.revision + ' · '), excerpt);
+      }
     }
     done.addEventListener('change', async () => {
       done.disabled = true;
@@ -215,7 +225,7 @@ function nextSteps(ideaId) {
     return row;
   }
 
-  function editStep(item, text, send, showOutcome) {
+  function editStep(item, text, send, showDetails) {
     const controls = document.createDocumentFragment();
     const editor = element('div');
     const edit = button(label('Editar paso', 'Edit step'));
@@ -224,6 +234,14 @@ function nextSteps(ideaId) {
     const input = field(form, label('Texto del paso', 'Step text'));
     const outcome = field(form, label('Resultado del paso', 'Step outcome'), 'textarea');
     outcome.required = false;
+    const passage = field(form, label('Pasaje del paso', 'Step passage'), 'select');
+    passage.required = false;
+    passage.style.maxInlineSize = '13rem';
+    passage.add(new Option(label('Sin pasaje', 'No passage'), ''));
+    quotes.forEach((quote, index) => {
+      const excerpt = quote.excerpt.replace(/\s+/g, ' ');
+      passage.add(new Option((index + 1) + ' · ' + excerpt, String(index)));
+    });
     const save = button(label('Guardar paso', 'Save step'), 'submit');
     const cancel = button(label('Cancelar', 'Cancel'));
     form.append(save, cancel);
@@ -240,6 +258,7 @@ function nextSteps(ideaId) {
     edit.addEventListener('click', () => {
       input.value = text.textContent;
       outcome.value = item.outcome || '';
+      passage.value = item.quote_index ?? '';
       editor.hidden = false;
       edit.hidden = true;
       input.focus();
@@ -252,10 +271,14 @@ function nextSteps(ideaId) {
       try {
         const args = { idea_id: ideaId, step_id: item.id, title: input.value };
         if (outcome.value !== (item.outcome || '')) args.outcome = outcome.value;
+        if (passage.value !== String(item.quote_index ?? '')) {
+          args.quote_index = passage.value === '' ? null : Number(passage.value);
+        }
         const saved = await call('darwin_edit_hypothesis_step', args);
         item.title = saved.title;
         item.outcome = saved.outcome;
-        showOutcome(saved.outcome);
+        item.quote_index = saved.quote_index;
+        showDetails();
         text.textContent = saved.title;
         send?.setAttribute('aria-label', sendLabel(saved.title));
         close();

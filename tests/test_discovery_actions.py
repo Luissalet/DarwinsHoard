@@ -1255,3 +1255,27 @@ def test_save_step_outcome_without_replacing_the_hypothesis_or_its_state(client)
     cleared = tool("darwin_edit_hypothesis_step", {**args, "title": title, "outcome": ""})
     assert tool("darwin_hypothesis_steps", scope)["items"] == [cleared] and "outcome" not in cleared
     assert tool("darwin_hypothesis", scope) == idea
+
+
+def test_attach_a_cited_family_passage_to_a_hypothesis_step(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    evidence = [
+        {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+         "excerpt": "A fictional reading."},
+        {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:10", "revision": "r4"},
+         "excerpt": "An amended fictional reading."},
+    ]
+    idea = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": evidence})
+    scope = {"idea_id": idea["idea_id"]}
+    step = tool("darwin_add_hypothesis_step", {**scope, "title": "Check the fictional buoy."})
+    edit = {**scope, "step_id": step["id"], "title": step["title"]}
+    tool("darwin_edit_hypothesis_step", {**edit, "quote_index": 1})
+    tool("darwin_edit_hypothesis_step", {**edit, "outcome": "The amended reading is higher."})
+    linked, = tool("darwin_hypothesis_steps", scope)["items"]
+    assert linked["id"] == step["id"] and linked["evidence"] == evidence[1] and linked["quote_index"] == 1
+    tool("darwin_edit_hypothesis_step", {**edit, "quote_index": None})
+    detached, = tool("darwin_hypothesis_steps", scope)["items"]
+    assert "evidence" not in detached and detached["outcome"] == "The amended reading is higher."
+    assert tool("darwin_hypothesis", scope)["evidence"] == evidence
