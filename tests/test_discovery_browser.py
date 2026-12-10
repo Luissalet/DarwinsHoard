@@ -580,3 +580,38 @@ def test_filter_pending_steps_by_discovery_and_keep_the_filter_on_return(server,
         sync_api.expect(state).to_have_value("pending")
         sync_api.expect(association).to_have_value("unlinked")
         sync_api.expect(index.get_by_text("No hypotheses match these filters.")).to_be_visible()
+
+
+def test_a_step_link_opens_and_focuses_only_the_selected_step_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB",
+                             permissions=["clipboard-read", "clipboard-write"]) as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        idea = tool("darwin_create_hypothesis", {"claim": "The fictional calibration drifted.", "evidence": [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+        ]})
+        args = {"idea_id": idea["idea_id"]}
+        tool("darwin_add_hypothesis_step", {**args, "title": "Retrieve the calibration."})
+        second = tool("darwin_add_hypothesis_step", {**args, "title": "Compare the timestamps."})
+        section_url = server + f"/?hypothesis_steps={idea['idea_id']}"
+        page.goto(section_url + "#history")
+        card = page.locator("[data-hypothesis-arrival]")
+        row = card.locator("li").filter(has=page.get_by_role("checkbox", name="Compare the timestamps.", exact=True))
+        row.get_by_role("button", name="Copy step link").click()
+        sync_api.expect(row.get_by_text("Address copied.")).to_be_visible()
+        link = page.evaluate("navigator.clipboard.readText()")
+        assert link == section_url + f"&step={second['id']}#history"
+
+        page.goto(link)
+        sync_api.expect(row).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        page.goto(section_url + "&step=unavailable#history")
+        sync_api.expect(card.get_by_text("This step could not be found.")).to_be_visible()
+        sync_api.expect(card.get_by_role("textbox", name="New step")).to_be_focused()
+        sync_api.expect(card.get_by_role("checkbox", name="Retrieve the calibration.")).to_be_visible()

@@ -45,6 +45,12 @@ function itemURL(item) {
   return '/?item=idea:' + item.idea_id + '#history';
 }
 
+function stepsURL(ideaId, stepId) {
+  const params = new URLSearchParams({ hypothesis_steps: ideaId });
+  if (stepId !== undefined) params.set('step', stepId);
+  return '/?' + params + '#history';
+}
+
 function familyLink(ref, title) {
   const links = element('hoard-links');
   links.setAttribute('describe', 'false');
@@ -160,26 +166,51 @@ function nextSteps(ideaId, quotes) {
   const result = statusLine();
   const status = statusLine();
   form.append(add);
-  panel.append(element('summary', label('Próximos pasos', 'Next steps')), form, result, list, status);
+  const retry = button(label('Reintentar pasos', 'Retry steps'));
+  retry.hidden = true;
+  panel.append(element('summary', label('Próximos pasos', 'Next steps')), form, result, list, status, retry);
   let request = 0;
 
   async function load() {
     if (!panel.open) return;
     const pending = ++request;
+    retry.disabled = true;
     status.textContent = label('Cargando próximos pasos…', 'Loading next steps…');
     try {
       const { items } = await call('darwin_hypothesis_steps', { idea_id: ideaId });
       if (request !== pending) return;
       list.replaceChildren(...items.map(stepRow));
+      if (document.activeElement === retry) title.focus();
+      retry.hidden = true;
       status.textContent = items.length ? '' : label('Aún no hay próximos pasos.', 'No next steps yet.');
+      focusStep();
     } catch {
-      if (request === pending) status.textContent = label('No se pudieron cargar los pasos. Vuelve a abrir la sección.',
-        'Could not load the steps. Reopen this section.');
+      if (request !== pending) return;
+      status.textContent = label('No se pudieron cargar los pasos.', 'Could not load the steps.');
+      retry.hidden = false;
+    } finally {
+      if (request === pending) retry.disabled = false;
     }
+  }
+
+  function focusStep() {
+    const target = panel.dataset.stepArrival;
+    if (!target || !panel.open) return;
+    delete panel.dataset.stepArrival;
+    const row = Array.from(list.children).find(entry => entry.dataset.stepId === target);
+    if (!row) {
+      status.textContent = label('No se encuentra este paso.', 'This step could not be found.');
+      title.focus();
+      return;
+    }
+    row.id = 'hypothesis-step-arrival';
+    row.tabIndex = -1;
+    markItem(row.id);
   }
 
   function stepRow(item) {
     const row = element('li');
+    row.dataset.stepId = item.id;
     const caption = element('label');
     const done = element('input');
     done.type = 'checkbox';
@@ -193,7 +224,10 @@ function nextSteps(ideaId, quotes) {
     outcomeText.style.overflowWrap = 'anywhere';
     outcome.append(element('strong', label('Resultado del paso', 'Step outcome')), ' · ', outcomeText);
     const proof = element('p');
-    row.append(caption, ' ', editStep(item, text, send, showDetails), ' ', send || taskControls(item, done), outcome, proof);
+    const share = makeAddressCopy(new URL(stepsURL(ideaId, item.id), location.href).href,
+      label('Copiar enlace al paso', 'Copy step link'), label('Enlace directo al paso', 'Direct step link'));
+    row.append(caption, ' ', editStep(item, text, send, showDetails), ' ', send || taskControls(item, done),
+      ' ', share, outcome, proof);
     showDetails();
 
     function showDetails() {
@@ -352,6 +386,7 @@ function nextSteps(ideaId, quotes) {
   }
 
   panel.addEventListener('toggle', load);
+  retry.addEventListener('click', load);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     add.disabled = true;
@@ -1010,7 +1045,7 @@ function mountHypothesisIndex() {
         const caption = count === 1 ? label('1 paso pendiente', '1 pending step')
           : label(count + ' pasos pendientes', count + ' pending steps');
         const steps = element('a', caption);
-        steps.href = '/?hypothesis_steps=' + item.idea_id + '#history';
+        steps.href = stepsURL(item.idea_id);
         steps.setAttribute('aria-label', caption + label(' de ', ' for ') + item.claim);
         row.append(' · ', steps);
       }
@@ -1151,7 +1186,7 @@ export function mountHypothesisArrival() {
   const noteId = PAGE.get('hypothesis_note');
   const stepsId = PAGE.get('hypothesis_steps');
   const shortcut = noteId ? { id: noteId, panel: '.hypothesis-working-note', field: 'textarea' }
-    : stepsId ? { id: stepsId, panel: '.hypothesis-steps', field: 'input' } : null;
+    : stepsId ? { id: stepsId, panel: '.hypothesis-steps', field: 'input', step: PAGE.get('step') } : null;
   const target = shortcut ? 'idea:' + shortcut.id : PAGE.get('item') || '';
   const match = /^idea:([1-9][0-9]*)$/.exec(target);
   if (!match) return;
@@ -1167,8 +1202,9 @@ export function mountHypothesisArrival() {
     document.getElementById('filters').before(view);
     if (shortcut) {
       const panel = view.querySelector(shortcut.panel);
+      if (shortcut.step) panel.dataset.stepArrival = shortcut.step;
       panel.open = true;
-      panel.querySelector(shortcut.field).focus();
+      if (!shortcut.step) panel.querySelector(shortcut.field).focus();
     }
   }).catch(error => {
     if (error.status !== 404) fail(error);
