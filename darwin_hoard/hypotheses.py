@@ -151,6 +151,7 @@ def index(store: Store) -> dict:
         """
         SELECT h.idea_id, i.title AS claim, i.source_id, s.title AS discovery_title,
           previous.title AS previous_claim, json_extract(h.data, '$.derivation') AS derivation,
+          EXISTS(SELECT 1 FROM hypothesis_notes n WHERE n.idea_id=h.idea_id) AS has_note,
           EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
             AND json_extract(d.response, '$.status')='done') AS sent,
           EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id

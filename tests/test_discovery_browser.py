@@ -467,3 +467,42 @@ def test_find_a_revision_by_its_previous_claim_at_mobile_width(server, browser):
         sync_api.expect(query).to_have_value("fictional sunrise")
         sync_api.expect(index.get_by_role("link", name=revised_claim, exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_open_working_note_directly_from_the_filtered_hypothesis_index_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+        claim = "The fictional flood moved the buoy."
+        response = page.request.post(server + "/api/ui/call", data={
+            "name": "darwin_create_hypothesis",
+            "arguments": {"claim": claim, "evidence": [
+                {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."},
+            ]},
+        })
+        assert response.ok
+        page.goto(server + "/?hypotheses=1#overview")
+        index = page.locator(".hypothesis-index")
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        query.fill("fictional flood")
+        index.get_by_role("link", name=claim, exact=True).click()
+        card = page.locator("[data-hypothesis-arrival]")
+        card.locator(".hypothesis-working-note summary").click()
+        editor = card.get_by_role("textbox", name="Working note")
+        note = "Check the fictional flood baseline."
+        editor.fill(note)
+        card.get_by_role("button", name="Save note").click()
+        sync_api.expect(card.get_by_text("Note saved.")).to_be_visible()
+
+        card.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(query).to_have_value("fictional flood")
+        index.get_by_role("link", name="Open note for " + claim).click()
+        sync_api.expect(editor).to_have_value(note)
+        sync_api.expect(editor).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        editor.clear()
+        card.get_by_role("button", name="Save note").click()
+        sync_api.expect(card.get_by_text("Note removed.")).to_be_visible()
+        card.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(index.get_by_role("link", name=claim, exact=True)).to_be_visible()
+        sync_api.expect(index.get_by_role("link", name="Open note for " + claim)).to_have_count(0)

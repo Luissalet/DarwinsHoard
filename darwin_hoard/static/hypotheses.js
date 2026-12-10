@@ -773,6 +773,12 @@ function mountHypothesisIndex() {
       const hint = element('span', ' · ' + metadata.join(' · '));
       hint.className = 'meta';
       row.append(link, hint);
+      if (item.has_note) {
+        const note = element('a', label('Abrir nota', 'Open note'));
+        note.href = '/?hypothesis_note=' + item.idea_id + '#history';
+        note.setAttribute('aria-label', label('Abrir nota de ' + item.claim, 'Open note for ' + item.claim));
+        row.append(' · ', note);
+      }
       return row;
     }));
     if (loading || loadFailed) return;
@@ -907,7 +913,9 @@ function discoveryAssociation(item) {
 
 export function mountHypothesisArrival() {
   if (!EMBED) mountHypothesisIndex();
-  const match = /^idea:([1-9][0-9]*)$/.exec(PAGE.get('item') || '');
+  const noteId = PAGE.get('hypothesis_note');
+  const target = noteId ? 'idea:' + noteId : PAGE.get('item') || '';
+  const match = /^idea:([1-9][0-9]*)$/.exec(target);
   if (!match) return;
   call('darwin_hypothesis', { idea_id: Number(match[1]) }).then(item => {
     const view = card(item);
@@ -919,6 +927,11 @@ export function mountHypothesisArrival() {
       view.append(discoveryAssociation(item));
     }
     document.getElementById('filters').before(view);
+    if (noteId) {
+      const note = view.querySelector('.hypothesis-working-note');
+      note.open = true;
+      note.querySelector('textarea').focus();
+    }
   }).catch(error => {
     if (error.status !== 404) fail(error);
   });
