@@ -977,3 +977,41 @@ def test_publish_revision_link_publishes_both_scoped_records_and_a_replayable_re
     assert writes[1][0]["meta"]["derived_from"] == previous
     assert writes[:2] == writes[2:] and edges[0] == edges[1]
     assert edges[0][:3] == (revised["ref"]["uri"], previous["uri"], "revises")
+
+
+def test_hypothesis_index_waits_for_a_verdict_on_each_confirmed_delivery(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    def coase(app, operation, arguments, **options):
+        assert (app, operation) == ("coase", "case_attach_hypothesis")
+        case = arguments["payload"]["case"]["uri"].rsplit("/", 1)[1]
+        receipt = {"request_id": arguments["request_id"], "status": "pending"}
+        if case != "pending":
+            receipt.update(status="done", result={"uri": f"hoard://coase/hypothesis/{case}", "revision": "case-r1"})
+        return {"ok": True, "result": receipt}
+
+    monkeypatch.setattr(family, "call", coase)
+    quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."}
+    hypothesis = tool("darwin_create_hypothesis", {"claim": "The water rose.", "evidence": [quote]})
+    project = {"uri": "hoard://atlas/project/test", "revision": "p1"}
+    deliveries = [tool("darwin_send_hypothesis", {"idea_id": hypothesis["idea_id"], "project": project,
+                 "case": {"uri": "hoard://coase/case/" + name, "revision": "case-r1"}})
+                  for name in ("first", "second", "pending")]
+
+    def record(delivery):
+        tool("hypothesis_verdict_from_case", {
+            "v": 1, "request_id": delivery["request_id"], "flow_id": "estuary-study",
+            "origin": delivery["result"], "scope": {"sphere": "work"}, "project": project,
+            "payload": {"hypothesis": hypothesis["ref"], "verdict": "support", "proof": quote},
+        })
+
+    record(deliveries[0])
+    entry, = tool("darwin_hypothesis_index", {})["items"]
+    assert entry["waiting"] and entry["verdict"]
+    record(deliveries[1])
+    entry, = tool("darwin_hypothesis_index", {})["items"]
+    assert not entry["waiting"] and entry["verdict"] and entry["incomplete"]

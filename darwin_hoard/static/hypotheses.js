@@ -636,6 +636,7 @@ function mountHypothesisIndex() {
     unsent: label('Sin enviar', 'Not sent'),
     incomplete: label('Envío por completar', 'Delivery incomplete'),
     sent: label('En expediente', 'In case'),
+    waiting: label('En espera de veredicto', 'Awaiting verdict'),
     verdict: label('Con veredicto', 'With verdict'),
   };
   Object.entries(states).forEach(([value, name]) => state.add(new Option(name, value)));
@@ -694,10 +695,11 @@ function mountHypothesisIndex() {
         const caption = item.derivation === 'revision' ? label('Revisión de ', 'Revision of ') : label('Alternativa a ', 'Alternative to ');
         preceding = caption + item.previous_claim;
       }
-      const metadata = [preceding, item.discovery_title, ...hypothesisStates(item).map(value => states[value])].filter(Boolean);
-      const badges = element('span', ' · ' + metadata.join(' · '));
-      badges.className = 'meta';
-      row.append(link, badges);
+      const badges = hypothesisStates(item).filter(value => value !== 'sent' || !item.waiting).map(value => states[value]);
+      const metadata = [preceding, item.discovery_title, ...badges].filter(Boolean);
+      const hint = element('span', ' · ' + metadata.join(' · '));
+      hint.className = 'meta';
+      row.append(link, hint);
       return row;
     }));
     if (loading || loadFailed) return;
@@ -751,7 +753,7 @@ function mountHypothesisIndex() {
 }
 
 function hypothesisStates(item) {
-  const values = ['incomplete', 'sent', 'verdict'].filter(value => item[value]);
+  const values = ['incomplete', 'sent', 'waiting', 'verdict'].filter(value => item[value]);
   return values.length ? values : ['unsent'];
 }
 

@@ -151,7 +151,15 @@ def index(store: Store) -> dict:
             AND json_extract(d.response, '$.status')='done') AS sent,
           EXISTS(SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
             AND json_extract(d.response, '$.status')<>'done') AS incomplete,
-          EXISTS(SELECT 1 FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdict
+          EXISTS(SELECT 1 FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id) AS verdict,
+          EXISTS(
+            SELECT 1 FROM hypothesis_dispatches d WHERE d.idea_id=h.idea_id
+            AND json_extract(d.response, '$.status')='done'
+            AND NOT EXISTS (
+              SELECT 1 FROM hypothesis_verdicts v WHERE v.idea_id=h.idea_id
+              AND json_extract(v.data, '$.origin.uri')=json_extract(d.response, '$.result.uri')
+            )
+          ) AS waiting
         FROM hypotheses h JOIN ideas i ON i.id=h.idea_id
         LEFT JOIN sources s ON s.id=i.source_id
         LEFT JOIN ideas previous ON previous.id=CAST(substr(json_extract(h.data, '$.derived_from.uri'),
