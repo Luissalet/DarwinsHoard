@@ -91,9 +91,23 @@ function card(item) {
     const parent = element('p');
     const original = element('a', item.derivation === 'revision'
       ? label('Hipótesis anterior', 'Previous hypothesis') : label('Hipótesis de partida', 'Starting hypothesis'));
-    original.href = itemURL({ idea_id: item.derived_from.uri.split('/').at(-1) });
+    const previousId = item.derived_from.uri.split('/').at(-1);
+    original.href = itemURL({ idea_id: previousId });
     parent.append(original, element('span', label(' · Revisión ', ' · Revision ') + item.derived_from.revision));
     view.append(parent);
+    if (item.source_step) {
+      const basis = element('p');
+      showStepOrigin(basis, item.source_step);
+      const step = element('a', label('Abrir paso de origen', 'Open source step'));
+      step.href = stepsURL(previousId, item.source_step.id);
+      basis.append(' · ', step);
+      if (item.source_step.evidence) {
+        const { source } = item.source_step.evidence;
+        basis.append(' · ', familyLink(source, label('Abrir pasaje de origen', 'Open source passage')),
+          element('span', label(' · Revisión ', ' · Revision ') + source.revision));
+      }
+      view.append(basis);
+    }
   }
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
   const history = item.derivation === 'revision' ? contrastHistory(item.idea_id) : null;
@@ -118,7 +132,7 @@ function card(item) {
     void alternatives.refresh();
     void history?.refresh();
   };
-  view.append(verdicts, actions, workingNote(item), nextSteps(item.idea_id, item.evidence), memoryLinks(item.idea_id),
+  view.append(verdicts, actions, workingNote(item), nextSteps(item.idea_id, item.evidence, editing.useStep), memoryLinks(item.idea_id),
     editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, updateVerdicts, refresh));
   return view;
@@ -155,7 +169,7 @@ function workingNote(item) {
   return panel;
 }
 
-function nextSteps(ideaId, quotes) {
+function nextSteps(ideaId, quotes, onRevise) {
   const panel = element('details');
   panel.className = 'hypothesis-steps';
   const form = element('form');
@@ -224,15 +238,18 @@ function nextSteps(ideaId, quotes) {
     outcomeText.style.overflowWrap = 'anywhere';
     outcome.append(element('strong', label('Resultado del paso', 'Step outcome')), ' · ', outcomeText);
     const proof = element('p');
+    const revise = button(label('Revisar a partir del paso', 'Revise from this step'));
+    revise.addEventListener('click', () => onRevise(item, quotes[item.quote_index]));
     const share = makeAddressCopy(new URL(stepsURL(ideaId, item.id), location.href).href,
       label('Copiar enlace al paso', 'Copy step link'), label('Enlace directo al paso', 'Direct step link'));
     row.append(caption, ' ', editStep(item, text, send, showDetails), ' ', send || taskControls(item, done),
-      ' ', share, outcome, proof);
+      ' ', share, ' ', revise, outcome, proof);
     showDetails();
 
     function showDetails() {
       outcomeText.textContent = item.outcome || '';
       outcome.hidden = !item.outcome;
+      revise.hidden = !item.outcome;
       const quote = quotes[item.quote_index];
       proof.hidden = !quote;
       proof.replaceChildren();
@@ -806,19 +823,54 @@ function revisionHistory(ideaId) {
   return { panel, refresh };
 }
 
+function showStepOrigin(container, step) {
+  container.replaceChildren(element('strong', label('Paso de origen', 'Source step')), ' · ', step.title);
+  if (step.outcome) {
+    const outcome = element('span', step.outcome);
+    outcome.style.overflowWrap = 'anywhere';
+    outcome.style.whiteSpace = 'pre-wrap';
+    container.append(' · ', outcome);
+  }
+}
+
 function revisionForm(item, onSaved) {
   const panel = element('details');
   const feedback = statusLine();
+  const basis = element('div');
+  const details = element('p');
+  const remove = button(label('Quitar paso de origen', 'Remove source step'));
+  let sourceStepId;
+  basis.append(details, remove);
+  basis.hidden = true;
+  function clearStepOrigin() {
+    sourceStepId = undefined;
+    basis.hidden = true;
+  }
   const { form, claim, includeQuote } = hypothesisForm(null, () => {
     feedback.textContent = '';
+    clearStepOrigin();
     void onSaved();
-  }, item);
+  }, item, () => ({ from_step_id: sourceStepId }));
+  remove.addEventListener('click', () => {
+    clearStepOrigin();
+    claim.focus();
+  });
+  form.prepend(basis);
   panel.append(element('summary', label('Revisar afirmación y pasajes', 'Revise claim and passages')), form, feedback);
   panel.addEventListener('toggle', () => {
     if (panel.open && !form.contains(document.activeElement)) claim.focus();
   });
   return {
     panel,
+    useStep(step, proof) {
+      sourceStepId = step.id;
+      showStepOrigin(details, step);
+      basis.hidden = false;
+      if (proof) includeQuote(proof);
+      feedback.textContent = '';
+      panel.open = true;
+      claim.focus();
+    },
     useProof(proof) {
       panel.open = true;
       const { control, added } = includeQuote(proof);
@@ -830,7 +882,7 @@ function revisionForm(item, onSaved) {
   };
 }
 
-function hypothesisForm(sourceId, onSaved, initial = null) {
+function hypothesisForm(sourceId, onSaved, initial = null, revisionContext = () => ({})) {
   const form = element('form');
   form.className = 'hypothesis-form';
   const claim = field(form, label('Afirmación contrastable', 'Testable claim'), 'textarea');
@@ -898,7 +950,7 @@ function hypothesisForm(sourceId, onSaved, initial = null) {
     try {
       const evidence = quotes.map(q => ({ source: asRef(q.ref.value, q.revision.value), excerpt: q.excerpt.value }));
       const tool = initial ? 'darwin_revise_hypothesis' : 'darwin_create_hypothesis';
-      const context = initial ? { idea_id: initial.idea_id } : { source_id: sourceId };
+      const context = initial ? { idea_id: initial.idea_id, ...revisionContext() } : { source_id: sourceId };
       const saved = await call(tool, { ...context, claim: claim.value.trim(), evidence });
       onSaved?.(saved);
       status.replaceChildren(initial ? label('Revisión guardada. ', 'Revision saved. ') : label('Hipótesis guardada. ', 'Hypothesis saved. '));

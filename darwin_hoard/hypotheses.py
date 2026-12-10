@@ -91,6 +91,7 @@ class VariantArgs(IdeaArgs):
 
 class RevisionArgs(Claim):
     idea_id: int
+    from_step_id: int | None = None
 
 
 class DiscoveryLinkArgs(IdeaArgs):
@@ -271,7 +272,16 @@ def variant(store: Store, args: VariantArgs) -> dict:
 
 def revise(store: Store, args: RevisionArgs) -> dict:
     parent = get(store, args.idea_id)
-    data = args.model_dump(exclude={"idea_id"}, exclude_none=True)
+    data = args.model_dump(exclude={"idea_id", "from_step_id"}, exclude_none=True)
+    if args.from_step_id is not None:
+        step = store.one("SELECT id, title, outcome, quote_index FROM hypothesis_steps WHERE idea_id=? AND id=?",
+                         (args.idea_id, args.from_step_id))
+        if step is None:
+            raise DarwinError("not_found", "No such step on this hypothesis.")
+        source_step = {key: step[key] for key in ("id", "title", "outcome")}
+        if step["quote_index"] is not None:
+            source_step["evidence"] = parent["evidence"][step["quote_index"]]
+        data["source_step"] = source_step
     return _derive(store, parent, {**data, "derivation": "revision"}, "revision")
 
 

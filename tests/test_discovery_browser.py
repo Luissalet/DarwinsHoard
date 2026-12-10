@@ -615,3 +615,51 @@ def test_a_step_link_opens_and_focuses_only_the_selected_step_at_mobile_width(se
         sync_api.expect(card.get_by_text("This step could not be found.")).to_be_visible()
         sync_api.expect(card.get_by_role("textbox", name="New step")).to_be_focused()
         sync_api.expect(card.get_by_role("checkbox", name="Retrieve the calibration.")).to_be_visible()
+
+
+def test_revise_from_a_step_keeps_the_draft_and_opens_its_exact_origin(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        sources = [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:10", "revision": "r4"},
+             "excerpt": "An amended fictional reading."},
+        ]
+        original = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": sources})
+        scope = {"idea_id": original["idea_id"]}
+        step = tool("darwin_add_hypothesis_step", {**scope, "title": "Check the fictional buoy."})
+        edit = {**scope, "step_id": step["id"], "title": step["title"]}
+        outcome = "The later fictional reading corrected the first."
+        tool("darwin_edit_hypothesis_step", {**edit, "outcome": outcome, "quote_index": 1})
+        page.goto(server + f"/?hypothesis_steps={original['idea_id']}#history")
+        card = page.locator("[data-hypothesis-arrival]")
+        card.get_by_text("Revise claim and passages", exact=True).click()
+        claim = card.get_by_role("textbox", name="Testable claim")
+        revised = "The fictional buoy corrected a higher reading."
+        claim.fill(revised)
+        card.get_by_role("group", name="Passage 2").get_by_role("button", name="Remove passage").click()
+        card.get_by_role("button", name="Revise from this step").click()
+        sync_api.expect(claim).to_have_value(revised)
+        sync_api.expect(claim).to_be_focused()
+        restored = card.get_by_role("group", name="Passage 2")
+        sync_api.expect(restored.get_by_role("textbox", name="Passage revision")).to_have_value("r4")
+        sync_api.expect(restored.get_by_role("textbox", name="Quoted text")).to_have_value(sources[1]["excerpt"])
+        card.get_by_role("button", name="Save revision").click()
+        card.get_by_role("link", name="Open saved revision").click()
+
+        tool("darwin_edit_hypothesis_step", {**edit, "outcome": "Updated fictional result."})
+        page.reload()
+        sync_api.expect(card.get_by_text(revised, exact=True)).to_be_visible()
+        sync_api.expect(card.get_by_text(outcome, exact=False)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        card.get_by_role("link", name="Open source step").click()
+        row = card.locator("li").filter(has=page.get_by_role("checkbox", name=step["title"], exact=True))
+        sync_api.expect(row).to_be_focused()
+        sync_api.expect(row.get_by_text("Updated fictional result.")).to_be_visible()
