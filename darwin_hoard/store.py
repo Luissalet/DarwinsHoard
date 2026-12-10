@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS hypothesis_notes(
   idea_id INTEGER PRIMARY KEY REFERENCES hypotheses(idea_id) ON DELETE CASCADE, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hypothesis_steps(
   id INTEGER PRIMARY KEY, idea_id INTEGER NOT NULL REFERENCES hypotheses(idea_id) ON DELETE CASCADE,
-  title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, UNIQUE(idea_id, title));
+  title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL DEFAULT '', UNIQUE(idea_id, title));
 CREATE TABLE IF NOT EXISTS hypothesis_step_tasks(
   step_id INTEGER PRIMARY KEY REFERENCES hypothesis_steps(id) ON DELETE CASCADE,
   agora_task INTEGER NOT NULL, agora_thread INTEGER NOT NULL, agora_status TEXT);
@@ -158,6 +158,9 @@ class Store:
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
         with self.tx() as connection:
+            step_columns = {column["name"] for column in connection.execute("PRAGMA table_info(hypothesis_steps)")}
+            if "outcome" not in step_columns:
+                connection.execute("ALTER TABLE hypothesis_steps ADD COLUMN outcome TEXT NOT NULL DEFAULT ''")
             step_task_columns = connection.execute("PRAGMA table_info(hypothesis_step_tasks)").fetchall()
             if "agora_status" not in {column["name"] for column in step_task_columns}:
                 connection.execute("ALTER TABLE hypothesis_step_tasks ADD COLUMN agora_status TEXT")

@@ -187,7 +187,18 @@ function nextSteps(ideaId) {
     const text = element('span', item.title);
     caption.append(done, ' ', text);
     const send = item.task ? null : sendStep(item, done);
-    row.append(caption, ' ', editStep(item, text, send), ' ', send || taskControls(item, done));
+    const outcome = element('p');
+    const outcomeText = element('span', item.outcome);
+    outcomeText.style.whiteSpace = 'pre-wrap';
+    outcomeText.style.overflowWrap = 'anywhere';
+    outcome.append(element('strong', label('Resultado del paso', 'Step outcome')), ' · ', outcomeText);
+    outcome.hidden = !item.outcome;
+    row.append(caption, ' ', editStep(item, text, send, showOutcome), ' ', send || taskControls(item, done), outcome);
+
+    function showOutcome(value) {
+      outcomeText.textContent = value || '';
+      outcome.hidden = !value;
+    }
     done.addEventListener('change', async () => {
       done.disabled = true;
       const checked = done.checked;
@@ -204,13 +215,15 @@ function nextSteps(ideaId) {
     return row;
   }
 
-  function editStep(item, text, send) {
+  function editStep(item, text, send, showOutcome) {
     const controls = document.createDocumentFragment();
     const editor = element('div');
     const edit = button(label('Editar paso', 'Edit step'));
     const form = element('form');
     form.className = 'inline-form';
     const input = field(form, label('Texto del paso', 'Step text'));
+    const outcome = field(form, label('Resultado del paso', 'Step outcome'), 'textarea');
+    outcome.required = false;
     const save = button(label('Guardar paso', 'Save step'), 'submit');
     const cancel = button(label('Cancelar', 'Cancel'));
     form.append(save, cancel);
@@ -226,6 +239,7 @@ function nextSteps(ideaId) {
 
     edit.addEventListener('click', () => {
       input.value = text.textContent;
+      outcome.value = item.outcome || '';
       editor.hidden = false;
       edit.hidden = true;
       input.focus();
@@ -236,8 +250,12 @@ function nextSteps(ideaId) {
       save.disabled = cancel.disabled = true;
       result.textContent = label('Guardando paso…', 'Saving step…');
       try {
-        const saved = await call('darwin_edit_hypothesis_step', { idea_id: ideaId, step_id: item.id, title: input.value });
+        const args = { idea_id: ideaId, step_id: item.id, title: input.value };
+        if (outcome.value !== (item.outcome || '')) args.outcome = outcome.value;
+        const saved = await call('darwin_edit_hypothesis_step', args);
         item.title = saved.title;
+        item.outcome = saved.outcome;
+        showOutcome(saved.outcome);
         text.textContent = saved.title;
         send?.setAttribute('aria-label', sendLabel(saved.title));
         close();

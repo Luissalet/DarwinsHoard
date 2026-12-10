@@ -1231,3 +1231,27 @@ def test_refresh_hypothesis_step_task_saves_status_and_only_completes_on_a_new_c
     assert tool("darwin_hypothesis_steps", scope)["items"] == [{**step, "done": True, "task": closed["task"]}]
     tool("darwin_set_hypothesis_step_state", {**args, "done": False})
     assert tool(operation, args) == {**closed, "done": False}
+
+
+def test_save_step_outcome_without_replacing_the_hypothesis_or_its_state(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    idea = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": [
+        {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+         "excerpt": "A fictional reading."},
+    ]})
+    scope = {"idea_id": idea["idea_id"]}
+    step = tool("darwin_add_hypothesis_step", {**scope, "title": "Check the fictional buoy."})
+    args = {**scope, "step_id": step["id"]}
+    outcome = "The fictional buoy recorded a higher tide.\nThe wind did not change."
+    saved = tool("darwin_edit_hypothesis_step", {**args, "title": step["title"], "outcome": outcome})
+    assert saved == {**step, "outcome": outcome}
+    title = "Compare the fictional buoy at dusk."
+    assert tool("darwin_edit_hypothesis_step", {**args, "title": title})["outcome"] == outcome
+    completed = tool("darwin_set_hypothesis_step_state", {**args, "done": True})
+    assert tool("darwin_hypothesis_steps", scope)["items"] == [completed]
+    assert completed == {**saved, "done": True, "title": title}
+    cleared = tool("darwin_edit_hypothesis_step", {**args, "title": title, "outcome": ""})
+    assert tool("darwin_hypothesis_steps", scope)["items"] == [cleared] and "outcome" not in cleared
+    assert tool("darwin_hypothesis", scope) == idea

@@ -111,6 +111,7 @@ class StepArgs(IdeaArgs):
 
 class EditStepArgs(StepArgs):
     title: Text
+    outcome: str | None = None
 
 
 class StepStateArgs(StepArgs):
@@ -323,12 +324,15 @@ def revisions(store: Store, idea_id: int) -> dict:
 
 
 def _step(row) -> dict:
-    return {**dict(row), "done": bool(row["done"])}
+    item = {**dict(row), "done": bool(row["done"])}
+    if not item["outcome"]:
+        del item["outcome"]
+    return item
 
 
 def steps(store: Store, idea_id: int) -> dict:
     get(store, idea_id)
-    rows = store.q("SELECT id, title, done FROM hypothesis_steps WHERE idea_id=? ORDER BY id", (idea_id,))
+    rows = store.q("SELECT id, title, done, outcome FROM hypothesis_steps WHERE idea_id=? ORDER BY id", (idea_id,))
     return {"items": [_step(row) for row in rows]}
 
 
@@ -345,7 +349,7 @@ def add_step(store: Store, args: AddStepArgs) -> dict:
     with store.tx() as connection:
         connection.execute("INSERT INTO hypothesis_steps(idea_id,title) VALUES (?,?) "
                            "ON CONFLICT(idea_id,title) DO NOTHING", (args.idea_id, title))
-        row = connection.execute("SELECT id, title, done FROM hypothesis_steps WHERE idea_id=? AND title=?",
+        row = connection.execute("SELECT id, title, done, outcome FROM hypothesis_steps WHERE idea_id=? AND title=?",
                                  (args.idea_id, title)).fetchone()
     return _step(row)
 
@@ -355,8 +359,9 @@ def edit_step(store: Store, args: EditStepArgs) -> dict:
     with store.tx() as connection:
         try:
             row = connection.execute(
-                "UPDATE hypothesis_steps SET title=? WHERE idea_id=? AND id=? RETURNING id, title, done",
-                (title, args.idea_id, args.step_id),
+                "UPDATE hypothesis_steps SET title=?, outcome=COALESCE(?, outcome) "
+                "WHERE idea_id=? AND id=? RETURNING id, title, done, outcome",
+                (title, args.outcome, args.idea_id, args.step_id),
             ).fetchone()
         except sqlite3.IntegrityError as exc:
             raise DarwinError("conflict", "A step already has this title.") from exc
@@ -368,7 +373,7 @@ def edit_step(store: Store, args: EditStepArgs) -> dict:
 def set_step_state(store: Store, args: StepStateArgs) -> dict:
     with store.tx() as connection:
         row = connection.execute(
-            "UPDATE hypothesis_steps SET done=? WHERE idea_id=? AND id=? RETURNING id, title, done",
+            "UPDATE hypothesis_steps SET done=? WHERE idea_id=? AND id=? RETURNING id, title, done, outcome",
             (args.done, args.idea_id, args.step_id),
         ).fetchone()
         if row is None:
