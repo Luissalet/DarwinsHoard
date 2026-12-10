@@ -7,7 +7,7 @@ import json
 import re
 import sqlite3
 from time import monotonic, time
-from typing import Annotated, Generic, Literal, TypeVar
+from typing import Annotated, Generic, Iterator, Literal, TypeVar
 from urllib.parse import quote
 
 from pydantic import BaseModel, Field
@@ -92,6 +92,11 @@ class VariantArgs(IdeaArgs):
 class RevisionArgs(Claim):
     idea_id: int
     from_step_id: int | None = None
+
+
+class CompareRevisionArgs(IdeaArgs):
+    against_idea_id: int | None = None
+    include_earlier: bool = False
 
 
 class DiscoveryLinkArgs(IdeaArgs):
@@ -292,29 +297,37 @@ def preceding_revision(store: Store, item: dict) -> dict:
     return get(store, previous_id)
 
 
-def revision_comparison(store: Store, idea_id: int) -> dict:
-    current = get(store, idea_id)
-    previous = preceding_revision(store, current)
+def _earlier_revisions(store: Store, item: dict) -> Iterator[dict]:
+    while item.get("derivation") == "revision":
+        item = preceding_revision(store, item)
+        yield item
+
+
+def revision_comparison(store: Store, args: CompareRevisionArgs) -> dict:
+    current = get(store, args.idea_id)
+    previous = (preceding_revision(store, current) if args.against_idea_id is None
+                else get(store, args.against_idea_id))
     before = {_json(passage): passage for passage in previous["evidence"]}
     after = {_json(passage): passage for passage in current["evidence"]}
-    return {
-        "previous": {key: previous[key] for key in ("idea_id", "claim", "ref")},
-        "current": {key: current[key] for key in ("idea_id", "claim", "ref")},
+    columns = ("idea_id", "claim", "ref", "source_step")
+    changes = {
+        "previous": {key: previous[key] for key in columns if key in previous},
+        "current": {key: current[key] for key in columns if key in current},
         "added": [passage for key, passage in after.items() if key not in before],
         "removed": [passage for key, passage in before.items() if key not in after],
         "kept": [passage for key, passage in after.items() if key in before],
     }
+    if args.include_earlier:
+        changes["earlier"] = [{key: item[key] for key in ("idea_id", "claim", "ref")}
+                              for item in reversed(list(_earlier_revisions(store, current)))]
+    return changes
 
 
 def contrast_history(store: Store, idea_id: int) -> dict:
-    item = get(store, idea_id)
-    steps = []
-    while True:
-        steps.append({key: item[key] for key in ("idea_id", "claim", "ref", "deliveries", "verdicts")})
-        if item.get("derivation") != "revision":
-            break
-        item = preceding_revision(store, item)
-    return {"items": list(reversed(steps))}
+    current = get(store, idea_id)
+    items = [current, *_earlier_revisions(store, current)]
+    return {"items": [{key: item[key] for key in ("idea_id", "claim", "ref", "deliveries", "verdicts")}
+                      for item in reversed(items)]}
 
 
 def previous_cases(store: Store, idea_id: int) -> dict:

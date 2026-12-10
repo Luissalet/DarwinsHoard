@@ -796,20 +796,45 @@ function revisionComparison(ideaId) {
   const panel = element('details');
   const content = element('div');
   const status = statusLine();
-  panel.append(element('summary', label('Comparar con la hipótesis anterior', 'Compare with the previous hypothesis')), status, content);
+  const fields = element('div');
+  fields.hidden = true;
+  const earlier = field(fields, label('Comparar con', 'Compare with'), 'select');
+  earlier.required = false;
+  earlier.style.maxInlineSize = 'min(100%, 20rem)';
+  panel.append(element('summary', label('Comparar revisiones', 'Compare revisions')), fields, status, content);
+  let request = 0;
 
-  panel.addEventListener('toggle', async () => {
+  async function load() {
     if (!panel.open) return;
+    const pending = ++request;
     status.textContent = label('Cargando comparación…', 'Loading comparison…');
     try {
-      const result = await call('darwin_compare_hypothesis_revision', { idea_id: ideaId });
+      const args = { idea_id: ideaId };
+      if (earlier.value) args.against_idea_id = Number(earlier.value);
+      else args.include_earlier = true;
+      const result = await call('darwin_compare_hypothesis_revision', args);
+      if (pending !== request) return;
+      if (result.earlier) {
+        earlier.replaceChildren(...result.earlier.map((item, index) => new Option(
+          (index + 1) + ' · ' + item.claim, String(item.idea_id),
+        )));
+        earlier.value = String(result.previous.idea_id);
+        fields.hidden = earlier.options.length < 2;
+      }
       const claims = element('dl');
       const before = element('dd');
       const previous = element('a', result.previous.claim);
       previous.href = itemURL(result.previous);
       before.append(previous);
+      const after = element('dd', result.current.claim);
+      for (const [summary, item] of [[before, result.previous], [after, result.current]]) {
+        if (!item.source_step) continue;
+        const origin = element('p');
+        showStepOrigin(origin, item.source_step);
+        summary.append(origin);
+      }
       claims.append(element('dt', label('Afirmación anterior', 'Previous claim')), before,
-        element('dt', label('Afirmación revisada', 'Revised claim')), element('dd', result.current.claim));
+        element('dt', label('Afirmación revisada', 'Revised claim')), after);
       content.replaceChildren(claims);
       const groups = [
         [label('Pasajes añadidos', 'Added passages'), result.added],
@@ -825,10 +850,15 @@ function revisionComparison(ideaId) {
       }
       status.textContent = '';
     } catch {
-      status.textContent = label('No se pudo comparar la revisión. Vuelve a abrir la sección.',
-        'Could not compare the revision. Reopen this section.');
+      if (pending === request) {
+        status.textContent = label('No se pudo comparar la revisión. Vuelve a abrir la sección.',
+          'Could not compare the revision. Reopen this section.');
+      }
     }
-  });
+  }
+
+  panel.addEventListener('toggle', load);
+  earlier.addEventListener('change', load);
   return panel;
 }
 

@@ -702,3 +702,42 @@ def test_filter_hypothesis_steps_as_their_state_changes(server, browser):
         sync_api.expect(row).to_be_focused()
         sync_api.expect(pending_box).not_to_be_checked()
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+
+def test_compare_a_revision_with_the_original_claim_across_intermediate_revisions(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        first = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A first fictional reading."}
+        second = {"source": {**first["source"], "revision": "r4"}, "excerpt": "A second fictional reading."}
+        third = {"source": {**first["source"], "revision": "r5"}, "excerpt": "A third fictional reading."}
+        original = tool("darwin_create_hypothesis", {"claim": "Initial fictional tide.", "evidence": [first]})
+        middle = tool("darwin_revise_hypothesis", {
+            "idea_id": original["idea_id"], "claim": "Intermediate fictional tide.", "evidence": [second],
+        })
+        step = tool("darwin_add_hypothesis_step", {"idea_id": middle["idea_id"], "title": "Check the fictional tide."})
+        outcome = "The later fictional reading corrected the first."
+        tool("darwin_edit_hypothesis_step", {"idea_id": middle["idea_id"], "step_id": step["id"], "title": step["title"],
+                                            "outcome": outcome, "quote_index": 0})
+        latest = tool("darwin_revise_hypothesis", {"idea_id": middle["idea_id"], "claim": "Latest fictional tide.",
+                                                    "evidence": [third], "from_step_id": step["id"]})
+        page.goto(server + f"/?item=idea:{latest['idea_id']}#history")
+        card = page.locator("[data-hypothesis-arrival]")
+        summary = card.get_by_text("Compare revisions", exact=True)
+        summary.click()
+        comparison = summary.locator("..")
+        selector = comparison.get_by_label("Compare with")
+        sync_api.expect(selector).to_have_value(str(middle["idea_id"]))
+        sync_api.expect(comparison.get_by_text(outcome, exact=True)).to_be_visible()
+        selector.select_option(str(original["idea_id"]))
+        sync_api.expect(comparison.get_by_role("link", name=original["claim"], exact=True)).to_be_visible()
+        sync_api.expect(comparison.get_by_text(first["excerpt"], exact=True)).to_be_visible()
+        sync_api.expect(comparison.get_by_text(third["excerpt"], exact=True)).to_be_visible()
+        sync_api.expect(comparison.get_by_text(second["excerpt"], exact=True)).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
