@@ -89,6 +89,7 @@ function card(item) {
     view.append(parent);
   }
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
+  if (item.derivation === 'revision') view.append(revisionComparison(item.idea_id));
   const verdicts = element('section');
   verdicts.className = 'hypothesis-verdicts';
   const revisions = revisionHistory(item.idea_id);
@@ -283,6 +284,46 @@ function savedCaseAction(ideaId, savedCases) {
 
 function showItems(container, items) {
   container.replaceChildren(...items.map(card));
+}
+
+function revisionComparison(ideaId) {
+  const panel = element('details');
+  const content = element('div');
+  const status = statusLine();
+  panel.append(element('summary', label('Comparar con la hipótesis anterior', 'Compare with the previous hypothesis')), status, content);
+
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    status.textContent = label('Cargando comparación…', 'Loading comparison…');
+    try {
+      const result = await call('darwin_compare_hypothesis_revision', { idea_id: ideaId });
+      const claims = element('dl');
+      const before = element('dd');
+      const previous = element('a', result.previous.claim);
+      previous.href = itemURL(result.previous);
+      before.append(previous);
+      claims.append(element('dt', label('Afirmación anterior', 'Previous claim')), before,
+        element('dt', label('Afirmación revisada', 'Revised claim')), element('dd', result.current.claim));
+      content.replaceChildren(claims);
+      const groups = [
+        [label('Pasajes añadidos', 'Added passages'), result.added],
+        [label('Pasajes retirados', 'Removed passages'), result.removed],
+        [label('Pasajes conservados', 'Kept passages'), result.kept],
+      ];
+      for (const [title, passages] of groups) {
+        if (!passages.length) continue;
+        const heading = element('h4', title);
+        const list = element('ol');
+        list.append(...passages.map(showQuote));
+        content.append(heading, list);
+      }
+      status.textContent = '';
+    } catch {
+      status.textContent = label('No se pudo comparar la revisión. Vuelve a abrir la sección.',
+        'Could not compare the revision. Reopen this section.');
+    }
+  });
+  return panel;
 }
 
 function revisionHistory(ideaId) {

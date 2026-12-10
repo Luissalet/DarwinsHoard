@@ -234,6 +234,27 @@ def revise(store: Store, args: RevisionArgs) -> dict:
     return _derive(store, parent, {**data, "derivation": "revision"}, "revision")
 
 
+def _previous_revision(store: Store, item: dict) -> dict:
+    if item.get("derivation") != "revision" or not item.get("derived_from"):
+        raise DarwinError("not_found", "This hypothesis has no preceding revision.", status=404)
+    previous_id = int(item["derived_from"]["uri"].rsplit("/", 1)[1])
+    return get(store, previous_id)
+
+
+def revision_comparison(store: Store, idea_id: int) -> dict:
+    current = get(store, idea_id)
+    previous = _previous_revision(store, current)
+    before = {_json(passage): passage for passage in previous["evidence"]}
+    after = {_json(passage): passage for passage in current["evidence"]}
+    return {
+        "previous": {key: previous[key] for key in ("idea_id", "claim", "ref")},
+        "current": {key: current[key] for key in ("idea_id", "claim", "ref")},
+        "added": [passage for key, passage in after.items() if key not in before],
+        "removed": [passage for key, passage in before.items() if key not in after],
+        "kept": [passage for key, passage in after.items() if key in before],
+    }
+
+
 def revisions(store: Store, idea_id: int) -> dict:
     parent = get(store, idea_id)["ref"]
     rows = store.q(

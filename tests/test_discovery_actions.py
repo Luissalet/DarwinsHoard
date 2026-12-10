@@ -847,3 +847,21 @@ def test_revision_history_opens_revisions_even_when_all_citations_changed(client
     assert history == [{key: item[key] for key in ("idea_id", "claim", "ref")} for item in (later, earlier)]
     opened = tool("darwin_hypothesis", {"idea_id": history[0]["idea_id"]})
     assert opened["derived_from"] == original["ref"] and opened["evidence"] == [new_quote]
+
+
+def test_revision_comparison_reports_added_removed_and_kept_exact_passages(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    old = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+           "excerpt": "A fictional reading."}
+    kept = {"source": {"uri": "hoard://fixture/document/log", "locator": "section:Spring", "revision": "r9"},
+            "excerpt": "Another fictional reading."}
+    edited = {**old, "source": {**old["source"], "revision": "r4"}}
+    original = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": [old, kept]})
+    revised = tool("darwin_revise_hypothesis", {"idea_id": original["idea_id"],
+                                                "claim": "It rose at dawn.", "evidence": [edited, kept]})
+    changes = tool("darwin_compare_hypothesis_revision", {"idea_id": revised["idea_id"]})
+    assert changes["previous"] == {key: original[key] for key in ("idea_id", "claim", "ref")}
+    assert changes["current"] == {key: revised[key] for key in ("idea_id", "claim", "ref")}
+    assert changes["added"] == [edited] and changes["removed"] == [old] and changes["kept"] == [kept]
