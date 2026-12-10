@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 from time import monotonic, time
 from typing import Annotated, Generic, Literal, TypeVar
 from urllib.parse import quote
@@ -106,6 +107,10 @@ class AddStepArgs(IdeaArgs):
 
 class StepArgs(IdeaArgs):
     step_id: int
+
+
+class EditStepArgs(StepArgs):
+    title: Text
 
 
 class StepStateArgs(StepArgs):
@@ -327,16 +332,36 @@ def steps(store: Store, idea_id: int) -> dict:
     return {"items": [_step(row) for row in rows]}
 
 
-def add_step(store: Store, args: AddStepArgs) -> dict:
-    get(store, args.idea_id)
-    title = args.title.strip()
+def _step_title(title: str) -> str:
+    title = title.strip()
     if not title:
         raise DarwinError("invalid", "A step needs a title.")
+    return title
+
+
+def add_step(store: Store, args: AddStepArgs) -> dict:
+    get(store, args.idea_id)
+    title = _step_title(args.title)
     with store.tx() as connection:
         connection.execute("INSERT INTO hypothesis_steps(idea_id,title) VALUES (?,?) "
                            "ON CONFLICT(idea_id,title) DO NOTHING", (args.idea_id, title))
         row = connection.execute("SELECT id, title, done FROM hypothesis_steps WHERE idea_id=? AND title=?",
                                  (args.idea_id, title)).fetchone()
+    return _step(row)
+
+
+def edit_step(store: Store, args: EditStepArgs) -> dict:
+    title = _step_title(args.title)
+    with store.tx() as connection:
+        try:
+            row = connection.execute(
+                "UPDATE hypothesis_steps SET title=? WHERE idea_id=? AND id=? RETURNING id, title, done",
+                (title, args.idea_id, args.step_id),
+            ).fetchone()
+        except sqlite3.IntegrityError as exc:
+            raise DarwinError("conflict", "A step already has this title.") from exc
+        if row is None:
+            raise DarwinError("not_found", "No such step on this hypothesis.", status=404)
     return _step(row)
 
 

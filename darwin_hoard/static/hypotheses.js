@@ -183,8 +183,10 @@ function nextSteps(ideaId) {
     const done = element('input');
     done.type = 'checkbox';
     done.checked = item.done;
-    caption.append(done, ' ', item.title);
-    row.append(caption, ' ', item.task ? taskLink(item.task) : sendStep(item));
+    const text = element('span', item.title);
+    caption.append(done, ' ', text);
+    const send = item.task ? null : sendStep(item);
+    row.append(caption, ' ', editStep(item, text, send), ' ', send || taskLink(item.task));
     done.addEventListener('change', async () => {
       done.disabled = true;
       const checked = done.checked;
@@ -201,6 +203,54 @@ function nextSteps(ideaId) {
     return row;
   }
 
+  function editStep(item, text, send) {
+    const controls = document.createDocumentFragment();
+    const editor = element('div');
+    const edit = button(label('Editar paso', 'Edit step'));
+    const form = element('form');
+    form.className = 'inline-form';
+    const input = field(form, label('Texto del paso', 'Step text'));
+    const save = button(label('Guardar paso', 'Save step'), 'submit');
+    const cancel = button(label('Cancelar', 'Cancel'));
+    form.append(save, cancel);
+    editor.hidden = true;
+    editor.append(form);
+    controls.append(edit, editor);
+
+    function close() {
+      editor.hidden = true;
+      edit.hidden = false;
+      edit.focus();
+    }
+
+    edit.addEventListener('click', () => {
+      input.value = text.textContent;
+      editor.hidden = false;
+      edit.hidden = true;
+      input.focus();
+    });
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      save.disabled = cancel.disabled = true;
+      result.textContent = label('Guardando paso…', 'Saving step…');
+      try {
+        const saved = await call('darwin_edit_hypothesis_step', { idea_id: ideaId, step_id: item.id, title: input.value });
+        item.title = saved.title;
+        text.textContent = saved.title;
+        send?.setAttribute('aria-label', sendLabel(saved.title));
+        close();
+        result.textContent = label('Paso actualizado.', 'Step updated.');
+      } catch {
+        result.textContent = label('No se pudo guardar el paso. Puedes revisar el texto y reintentar.',
+          'Could not save the step. Check the text and retry.');
+      } finally {
+        save.disabled = cancel.disabled = false;
+      }
+    });
+    return controls;
+  }
+
   function taskLink(task) {
     const link = element('a', label('Abrir tarea #' + task.id, 'Open task #' + task.id));
     link.href = task.url;
@@ -209,9 +259,13 @@ function nextSteps(ideaId) {
     return link;
   }
 
+  function sendLabel(title) {
+    return label('Enviar al Ágora ' + title, 'Send to Agora ' + title);
+  }
+
   function sendStep(item) {
     const send = button(label('Enviar al Ágora', 'Send to Agora'));
-    send.setAttribute('aria-label', label('Enviar al Ágora ' + item.title, 'Send to Agora ' + item.title));
+    send.setAttribute('aria-label', sendLabel(item.title));
     send.addEventListener('click', async () => {
       send.disabled = true;
       result.textContent = label('Abriendo tarea…', 'Opening task…');

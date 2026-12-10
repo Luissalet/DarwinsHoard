@@ -762,6 +762,8 @@ TOOLS: list[Tool] = [
          hypotheses.StepArgs, ann(idempotent=True), lambda s, a: s.create_hypothesis_step_task(a.idea_id, a.step_id), timeout_s=18),
     Tool("darwin_add_hypothesis_step", _d("Add a next step to a hypothesis, or return the existing step with that title."),
          hypotheses.AddStepArgs, ann(idempotent=True), lambda s, a: hypotheses.add_step(s.store, a)),
+    Tool("darwin_edit_hypothesis_step", _d("Edit a next step without changing its link or completion state."),
+         hypotheses.EditStepArgs, ann(idempotent=True), lambda s, a: hypotheses.edit_step(s.store, a)),
     Tool("darwin_set_hypothesis_step_state", _d("Complete or reopen a next step without revising the hypothesis."),
          hypotheses.StepStateArgs, ann(idempotent=True), lambda s, a: hypotheses.set_step_state(s.store, a)),
     Tool("darwin_save_hypothesis_note", _d("Save the working note of a hypothesis, or clear it with an empty note."),

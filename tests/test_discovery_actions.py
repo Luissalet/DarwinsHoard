@@ -1166,3 +1166,26 @@ def test_send_hypothesis_step_to_agora_replays_the_same_origin_and_keeps_the_rec
     assert attempts[0]["origin_ref"] == f"{idea['ref']['uri']}#step:{step['id']}"
     assert "<hoard://fixture/document/buoy#page:8> · Revisión r3" in attempts[0]["body"]
     assert tool("darwin_hypothesis_steps", {"idea_id": idea["idea_id"]})["items"] == [{**step, "task": receipt}]
+
+
+
+def test_edit_hypothesis_step_preserves_its_completion_and_linked_task(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    idea = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": [
+        {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+         "excerpt": "A fictional reading."},
+    ]})
+    scope = {"idea_id": idea["idea_id"]}
+    step = tool("darwin_add_hypothesis_step", {**scope, "title": "Check the fictional buoy."})
+    args = {**scope, "step_id": step["id"]}
+    tool("darwin_set_hypothesis_step_state", {**args, "done": True})
+    with client.app.state.services.store.tx() as connection:
+        connection.execute("INSERT INTO hypothesis_step_tasks VALUES (?,?,?)", (step["id"], 31, 60))
+
+    title = "Check the fictional buoy at dawn."
+    assert tool("darwin_edit_hypothesis_step", {**args, "title": title}) == {**step, "title": title, "done": True}
+    saved, = tool("darwin_hypothesis_steps", scope)["items"]
+    assert (saved["id"], saved["title"], saved["done"], saved["task"]["id"]) == (step["id"], title, True, 31)
+    assert tool("darwin_hypothesis", scope) == idea
