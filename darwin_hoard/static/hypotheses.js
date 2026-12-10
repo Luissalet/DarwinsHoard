@@ -246,16 +246,51 @@ function comparison(ideaId) {
 function savedCaseAction(ideaId, savedCases) {
   const panel = element('details');
   const heading = element('summary', label('Enviar a un expediente ya usado', 'Send to a previously used case'));
+  panel.append(heading, savedCaseForm(ideaId, savedCases));
+  return panel;
+}
+
+function previousCaseAction(ideaId, onReceipt) {
+  const panel = element('details');
+  const status = statusLine();
+  const content = element('div');
+  panel.append(element('summary', label('Contrastar en el expediente anterior', 'Compare in the previous case')), status, content);
+
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    status.textContent = label('Cargando expedientes anteriores…', 'Loading previous cases…');
+    try {
+      const { items } = await call('darwin_previous_hypothesis_cases', { idea_id: ideaId });
+      content.replaceChildren();
+      if (items.length) {
+        content.append(savedCaseForm(ideaId, items, {
+          onReceipt, caseLabel: label('Expediente anterior', 'Previous case'),
+        }));
+        status.textContent = '';
+      } else {
+        status.textContent = label('La hipótesis anterior aún no tiene un envío confirmado reutilizable.',
+          'The preceding hypothesis has no reusable confirmed delivery yet.');
+      }
+    } catch {
+      status.textContent = label('No se pudieron cargar los expedientes anteriores. Vuelve a abrir la sección.',
+        'Could not load previous cases. Reopen this section.');
+    }
+  });
+  return panel;
+}
+
+function savedCaseForm(ideaId, savedCases, {
+  onReceipt, caseLabel = label('Expediente de la hipótesis inicial', 'Case of the original hypothesis'),
+} = {}) {
   const form = element('form');
   form.className = 'hypothesis-form';
-  const cases = field(form, label('Expediente de la hipótesis inicial', 'Case of the original hypothesis'), 'select');
+  const cases = field(form, caseLabel, 'select');
   for (const { case: destination, request_id } of savedCases) {
     cases.add(new Option(address(destination) + ' · ' + destination.revision, request_id));
   }
   const send = button(label('Enviar esta hipótesis', 'Send this hypothesis'), 'submit');
   const status = statusLine();
   form.append(send, status);
-  panel.append(heading, form);
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -264,6 +299,8 @@ function savedCaseAction(ideaId, savedCases) {
     status.textContent = label('Enviando hipótesis…', 'Sending hypothesis…');
     try {
       const receipt = await call('darwin_send_hypothesis_to_saved_case', { idea_id: ideaId, request_id: cases.value });
+      const destination = savedCases.find(item => item.request_id === cases.value);
+      onReceipt?.(destination.case, receipt);
       if (receipt.status === 'done') {
         status.replaceChildren(label('Hipótesis incorporada al expediente. ', 'Hypothesis added to case. '),
           familyLink(receipt.result, label('Abrir hipótesis en el expediente', 'Open hypothesis in case')));
@@ -279,7 +316,7 @@ function savedCaseAction(ideaId, savedCases) {
       send.disabled = false;
     }
   });
-  return panel;
+  return form;
 }
 
 function showItems(container, items) {
@@ -819,7 +856,8 @@ function caseAction(item, updateVerdicts, refreshComparison) {
   const panel = element('details');
   const heading = element('summary', label('Expediente de contraste', 'Case for assessment'));
   const deliveries = element('div');
-  deliveriesView(deliveries, item.deliveries, resume, review, reviewAll);
+  let deliveryRows = item.deliveries;
+  showDeliveries(deliveryRows);
   const form = element('form');
   form.className = 'hypothesis-form';
   const caseAddress = field(form, label('Dirección del expediente', 'Case address'));
@@ -876,7 +914,21 @@ function caseAction(item, updateVerdicts, refreshComparison) {
   const status = statusLine();
   form.append(send);
   status.tabIndex = -1;
-  panel.append(heading, deliveries, status, form);
+  panel.append(heading, deliveries, status);
+  if (item.derivation === 'revision') panel.append(previousCaseAction(item.idea_id, addDelivery));
+  panel.append(form);
+
+  function showDeliveries(values) {
+    deliveryRows = values;
+    deliveriesView(deliveries, values, resume, review, reviewAll);
+  }
+
+  function addDelivery(destination, receipt) {
+    const rest = deliveryRows.filter(item => item.receipt.request_id !== receipt.request_id);
+    showDeliveries([...rest, { case: destination, receipt }]);
+    void refreshComparison();
+  }
+
   async function review(requestId, control) {
     control.disabled = true;
     status.textContent = label('Consultando veredicto…', 'Checking verdict…');
@@ -948,7 +1000,7 @@ function caseAction(item, updateVerdicts, refreshComparison) {
     try {
       const result = await call(tool, args());
       const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
-      deliveriesView(deliveries, latest.deliveries, resume, review, reviewAll);
+      showDeliveries(latest.deliveries);
       void refreshComparison();
       const messages = {
         done: label('Hipótesis incorporada al expediente.', 'Hypothesis added to case.'),

@@ -748,6 +748,8 @@ TOOLS: list[Tool] = [
          hypotheses.VariantArgs, ann(idempotent=True), lambda s, a: hypotheses.variant(s.store, a)),
     Tool("darwin_revise_hypothesis", _d("Save amended evidence and claim as a new hypothesis linked to the preceding version."),
          hypotheses.RevisionArgs, ann(idempotent=True), lambda s, a: hypotheses.revise(s.store, a)),
+    Tool("darwin_previous_hypothesis_cases", _d("List the preceding hypothesis's confirmed deliveries that can be used to contrast a revision."),
+         hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.previous_cases(s.store, a.idea_id)),
     Tool("darwin_compare_hypothesis_revision", _d("Compare a revised claim and its exact citations with the preceding hypothesis."),
          hypotheses.IdeaArgs, ann(read_only=True), lambda s, a: hypotheses.revision_comparison(s.store, a.idea_id)),
     Tool("darwin_hypothesis_revisions", _d("Read direct revisions of this hypothesis independently of shared citations."),

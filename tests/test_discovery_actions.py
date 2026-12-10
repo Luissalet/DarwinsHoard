@@ -865,3 +865,45 @@ def test_revision_comparison_reports_added_removed_and_kept_exact_passages(clien
     assert changes["previous"] == {key: original[key] for key in ("idea_id", "claim", "ref")}
     assert changes["current"] == {key: revised[key] for key in ("idea_id", "claim", "ref")}
     assert changes["added"] == [edited] and changes["removed"] == [old] and changes["kept"] == [kept]
+
+
+def test_revision_lists_only_the_preceding_hypothesis_confirmed_case_to_resume(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    envelopes = []
+
+    def coase(app, operation, arguments, **options):
+        assert (app, operation) == ("coase", "case_attach_hypothesis")
+        envelopes.append(arguments)
+        case_uri = arguments["payload"]["case"]["uri"]
+        result = {"status": "pending", "request_id": arguments["request_id"]}
+        if case_uri.endswith("/confirmed"):
+            result.update(status="done", result={"uri": f"hoard://coase/hypothesis/test-{len(envelopes)}",
+                                                  "revision": "case-r3"})
+        return {"ok": True, "result": result}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    monkeypatch.setattr(family, "call", coase)
+    quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."}
+    proof = {"source": {"uri": "hoard://coase/source/test", "locator": "chars:7-22", "revision": "proof-r1"},
+             "excerpt": "A separate fictional reading."}
+    original = tool("darwin_create_hypothesis", {"claim": "The water rose.", "evidence": [quote]})
+    revised = tool("darwin_revise_hypothesis", {"idea_id": original["idea_id"],
+                                                "claim": "The tide rose at dawn.", "evidence": [proof]})
+    scope = {"sphere": "work", "project": "test"}
+    project = {"uri": "hoard://atlas/project/test", "revision": "p1"}
+    confirmed = {"uri": "hoard://coase/case/confirmed", "revision": "case-r3"}
+    context = {"idea_id": original["idea_id"], "scope": scope, "project": project}
+    original_receipt = tool("darwin_send_hypothesis", {**context, "case": confirmed})
+    tool("darwin_send_hypothesis", {**context, "case": {"uri": "hoard://coase/case/pending", "revision": "case-r2"}})
+    candidates = tool("darwin_previous_hypothesis_cases", {"idea_id": revised["idea_id"]})["items"]
+    assert candidates == [{"case": confirmed, "request_id": original_receipt["request_id"]}]
+    receipt = tool("darwin_send_hypothesis_to_saved_case", {
+        "idea_id": revised["idea_id"], "request_id": candidates[0]["request_id"],
+    })
+    assert receipt["status"] == "done" and receipt["result"] != original_receipt["result"]
+    assert envelopes[-1]["scope"] == scope and envelopes[-1]["project"] == project
+    assert envelopes[-1]["payload"] == {"case": confirmed, "claim": revised["claim"], "evidence": [proof]}

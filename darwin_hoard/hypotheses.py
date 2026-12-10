@@ -180,18 +180,22 @@ def comparison(store: Store, idea_id: int) -> dict:
         """,
         (_json(item["evidence"]), idea_id),
     )
-    confirmed = store.q(
-        "SELECT d.request_id, d.target FROM hypothesis_dispatches d JOIN hypothesis_dispatch_inputs i USING(request_id) "
-        "WHERE d.idea_id=? AND json_extract(d.response, '$.status')='done' ORDER BY d.rowid DESC",
-        (idea_id,),
-    )
     return {
         "items": [{"idea_id": row["idea_id"], "ref": _ref(row["idea_id"], row["revision"]),
                    "claim": row["claim"], "shared": json.loads(row["shared"]),
                    "verdicts": json.loads(row["verdicts"]), "origin": json.loads(row["origin"]) if row["origin"] else None}
                   for row in rows],
-        "saved_cases": [{"request_id": row["request_id"], "case": json.loads(row["target"])} for row in confirmed],
+        "saved_cases": _saved_cases(store, idea_id),
     }
+
+
+def _saved_cases(store: Store, idea_id: int) -> list[dict]:
+    confirmed = store.q(
+        "SELECT d.request_id, d.target FROM hypothesis_dispatches d JOIN hypothesis_dispatch_inputs i USING(request_id) "
+        "WHERE d.idea_id=? AND json_extract(d.response, '$.status')='done' ORDER BY d.rowid DESC",
+        (idea_id,),
+    )
+    return [{"request_id": row["request_id"], "case": json.loads(row["target"])} for row in confirmed]
 
 
 def _write(store: Store, connection, key: str, source_id: int | None, data: dict) -> tuple[int, str]:
@@ -253,6 +257,11 @@ def revision_comparison(store: Store, idea_id: int) -> dict:
         "removed": [passage for key, passage in before.items() if key not in after],
         "kept": [passage for key, passage in after.items() if key in before],
     }
+
+
+def previous_cases(store: Store, idea_id: int) -> dict:
+    previous = _previous_revision(store, get(store, idea_id))
+    return {"items": _saved_cases(store, previous["idea_id"])}
 
 
 def revisions(store: Store, idea_id: int) -> dict:
