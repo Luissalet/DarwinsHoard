@@ -111,7 +111,8 @@ function card(item) {
     void alternatives.refresh();
     void history?.refresh();
   };
-  view.append(verdicts, actions, workingNote(item), memoryLinks(item.idea_id), editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
+  view.append(verdicts, actions, workingNote(item), nextSteps(item.idea_id), memoryLinks(item.idea_id),
+    editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
     caseAction(item, updateVerdicts, refresh));
   return view;
 }
@@ -142,6 +143,79 @@ function workingNote(item) {
       status.textContent = label('No se pudo guardar la nota. Puedes reintentar.', 'Could not save the note. You can retry.');
     } finally {
       save.disabled = false;
+    }
+  });
+  return panel;
+}
+
+function nextSteps(ideaId) {
+  const panel = element('details');
+  panel.className = 'hypothesis-steps';
+  const form = element('form');
+  form.className = 'inline-form';
+  const title = field(form, label('Nuevo paso', 'New step'));
+  const add = button(label('Añadir paso', 'Add step'), 'submit');
+  const list = element('ul');
+  const result = statusLine();
+  const status = statusLine();
+  form.append(add);
+  panel.append(element('summary', label('Próximos pasos', 'Next steps')), form, result, list, status);
+  let request = 0;
+
+  async function load() {
+    if (!panel.open) return;
+    const pending = ++request;
+    status.textContent = label('Cargando próximos pasos…', 'Loading next steps…');
+    try {
+      const { items } = await call('darwin_hypothesis_steps', { idea_id: ideaId });
+      if (request !== pending) return;
+      list.replaceChildren(...items.map(stepRow));
+      status.textContent = items.length ? '' : label('Aún no hay próximos pasos.', 'No next steps yet.');
+    } catch {
+      if (request === pending) status.textContent = label('No se pudieron cargar los pasos. Vuelve a abrir la sección.',
+        'Could not load the steps. Reopen this section.');
+    }
+  }
+
+  function stepRow(item) {
+    const row = element('li');
+    const caption = element('label');
+    const done = element('input');
+    done.type = 'checkbox';
+    done.checked = item.done;
+    caption.append(done, ' ', item.title);
+    row.append(caption);
+    done.addEventListener('change', async () => {
+      done.disabled = true;
+      const checked = done.checked;
+      try {
+        await call('darwin_set_hypothesis_step_state', { idea_id: ideaId, step_id: item.id, done: checked });
+        result.textContent = checked ? label('Paso hecho.', 'Step completed.') : label('Paso pendiente.', 'Step reopened.');
+      } catch {
+        done.checked = !checked;
+        result.textContent = label('No se pudo actualizar el paso. Puedes reintentar.', 'Could not update the step. You can retry.');
+      } finally {
+        done.disabled = false;
+      }
+    });
+    return row;
+  }
+
+  panel.addEventListener('toggle', load);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    add.disabled = true;
+    const submitted = title.value;
+    result.textContent = label('Guardando paso…', 'Saving step…');
+    try {
+      await call('darwin_add_hypothesis_step', { idea_id: ideaId, title: submitted });
+      if (title.value === submitted) title.value = '';
+      result.textContent = label('Paso añadido a la hipótesis.', 'Step added to the hypothesis.');
+      void load();
+    } catch {
+      result.textContent = label('No se pudo guardar el paso. Puedes reintentar.', 'Could not save the step. You can retry.');
+    } finally {
+      add.disabled = false;
     }
   });
   return panel;

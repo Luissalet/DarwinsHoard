@@ -100,6 +100,18 @@ class WorkingNoteArgs(IdeaArgs):
     working_note: str
 
 
+class AddStepArgs(IdeaArgs):
+    title: Text
+
+
+class StepArgs(IdeaArgs):
+    step_id: int
+
+
+class StepStateArgs(StepArgs):
+    done: bool
+
+
 class SavedCaseArgs(IdeaArgs):
     request_id: Text
 
@@ -302,6 +314,40 @@ def revisions(store: Store, idea_id: int) -> dict:
     )
     return {"items": [{"idea_id": row["idea_id"], "claim": row["claim"], "ref": _ref(row["idea_id"], row["revision"])}
                       for row in rows]}
+
+
+def _step(row) -> dict:
+    return {**dict(row), "done": bool(row["done"])}
+
+
+def steps(store: Store, idea_id: int) -> dict:
+    get(store, idea_id)
+    rows = store.q("SELECT id, title, done FROM hypothesis_steps WHERE idea_id=? ORDER BY id", (idea_id,))
+    return {"items": [_step(row) for row in rows]}
+
+
+def add_step(store: Store, args: AddStepArgs) -> dict:
+    get(store, args.idea_id)
+    title = args.title.strip()
+    if not title:
+        raise DarwinError("invalid", "A step needs a title.")
+    with store.tx() as connection:
+        connection.execute("INSERT INTO hypothesis_steps(idea_id,title) VALUES (?,?) "
+                           "ON CONFLICT(idea_id,title) DO NOTHING", (args.idea_id, title))
+        row = connection.execute("SELECT id, title, done FROM hypothesis_steps WHERE idea_id=? AND title=?",
+                                 (args.idea_id, title)).fetchone()
+    return _step(row)
+
+
+def set_step_state(store: Store, args: StepStateArgs) -> dict:
+    with store.tx() as connection:
+        row = connection.execute(
+            "UPDATE hypothesis_steps SET done=? WHERE idea_id=? AND id=? RETURNING id, title, done",
+            (args.done, args.idea_id, args.step_id),
+        ).fetchone()
+        if row is None:
+            raise DarwinError("not_found", "No such step on this hypothesis.", status=404)
+    return _step(row)
 
 
 def save_working_note(store: Store, args: WorkingNoteArgs) -> dict:

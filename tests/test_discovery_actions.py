@@ -1114,3 +1114,24 @@ def test_hypothesis_links_reads_the_scoped_native_graph_and_preserves_a_family_l
         "uri": "hoard://coase/source/test", "locator": "chars:7-22", "title": "Fictional dossier source",
         "relation": "references", "direction": "outgoing",
     }]
+
+
+def test_hypothesis_next_steps_can_be_reopened_without_changing_the_hypothesis(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    evidence = [{"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+                 "excerpt": "A fictional reading."}]
+    original = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": evidence})
+    args = {"idea_id": original["idea_id"]}
+    title = "Compare the fictional flood baseline."
+    step = tool("darwin_add_hypothesis_step", {**args, "title": title})
+    assert tool("darwin_add_hypothesis_step", {**args, "title": title}) == step
+    assert step["title"] == title and not step["done"]
+    state = {**args, "step_id": step["id"]}
+    completed = tool("darwin_set_hypothesis_step_state", {**state, "done": True})
+    assert tool("darwin_hypothesis_steps", args)["items"] == [completed] and completed["done"]
+    assert tool("darwin_set_hypothesis_step_state", {**state, "done": False}) == step
+    assert tool("darwin_hypothesis", args) == original
+    revision = tool("darwin_revise_hypothesis", {**args, "claim": "The fictional sensor changed.", "evidence": evidence})
+    assert tool("darwin_hypothesis_steps", {"idea_id": revision["idea_id"]})["items"] == []
