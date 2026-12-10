@@ -663,3 +663,42 @@ def test_revise_from_a_step_keeps_the_draft_and_opens_its_exact_origin(server, b
         row = card.locator("li").filter(has=page.get_by_role("checkbox", name=step["title"], exact=True))
         sync_api.expect(row).to_be_focused()
         sync_api.expect(row.get_by_text("Updated fictional result.")).to_be_visible()
+
+
+def test_filter_hypothesis_steps_as_their_state_changes(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        idea = tool("darwin_create_hypothesis", {"claim": "A fictional tide rose.", "evidence": [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+        ]})
+        scope = {"idea_id": idea["idea_id"]}
+        pending = tool("darwin_add_hypothesis_step", {**scope, "title": "Check the timestamps."})
+        completed = tool("darwin_add_hypothesis_step", {**scope, "title": "Retrieve the readings."})
+        tool("darwin_set_hypothesis_step_state", {**scope, "step_id": completed["id"], "done": True})
+        section_url = server + f"/?hypothesis_steps={idea['idea_id']}"
+        page.goto(section_url + "#history")
+        card = page.locator("[data-hypothesis-arrival]")
+        control = card.get_by_label("Show steps")
+        pending_box = card.get_by_role("checkbox", name="Check the timestamps.")
+        completed_box = card.get_by_role("checkbox", name="Retrieve the readings.")
+        control.select_option("pending")
+        sync_api.expect(completed_box).to_have_count(0)
+        pending_box.check()
+        sync_api.expect(card.get_by_text("No pending steps.", exact=True)).to_be_visible()
+        control.select_option("done")
+        sync_api.expect(completed_box).to_be_checked()
+        pending_box.uncheck()
+        sync_api.expect(pending_box).to_have_count(0)
+
+        page.goto(section_url + f"&step={pending['id']}#history")
+        row = card.locator("li").filter(has=page.get_by_role("checkbox", name="Check the timestamps."))
+        sync_api.expect(row).to_be_focused()
+        sync_api.expect(pending_box).not_to_be_checked()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390

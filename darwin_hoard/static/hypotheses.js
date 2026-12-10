@@ -176,13 +176,21 @@ function nextSteps(ideaId, quotes, onRevise) {
   form.className = 'inline-form';
   const title = field(form, label('Nuevo paso', 'New step'));
   const add = button(label('Añadir paso', 'Add step'), 'submit');
+  const filters = element('div');
+  filters.hidden = true;
+  const filter = field(filters, label('Mostrar pasos', 'Show steps'), 'select');
+  filter.required = false;
+  filter.add(new Option(label('Todos los pasos', 'All steps'), 'all'));
+  filter.add(new Option(label('Pendientes', 'Pending'), 'pending'));
+  filter.add(new Option(label('Hechos', 'Completed'), 'done'));
   const list = element('ul');
+  const filterStatus = statusLine();
   const result = statusLine();
   const status = statusLine();
   form.append(add);
   const retry = button(label('Reintentar pasos', 'Retry steps'));
   retry.hidden = true;
-  panel.append(element('summary', label('Próximos pasos', 'Next steps')), form, result, list, status, retry);
+  panel.append(element('summary', label('Próximos pasos', 'Next steps')), form, result, filters, list, filterStatus, status, retry);
   let request = 0;
 
   async function load() {
@@ -194,6 +202,7 @@ function nextSteps(ideaId, quotes, onRevise) {
       const { items } = await call('darwin_hypothesis_steps', { idea_id: ideaId });
       if (request !== pending) return;
       list.replaceChildren(...items.map(stepRow));
+      applyFilter();
       if (document.activeElement === retry) title.focus();
       retry.hidden = true;
       status.textContent = items.length ? '' : label('Aún no hay próximos pasos.', 'No next steps yet.');
@@ -207,6 +216,25 @@ function nextSteps(ideaId, quotes, onRevise) {
     }
   }
 
+  function applyFilter() {
+    const value = filter.value;
+    let visible = 0;
+    for (const row of list.children) {
+      row.hidden = value !== 'all' && (value === 'done') !== (row.dataset.completed === 'true');
+      if (!row.hidden) visible++;
+    }
+    filters.hidden = !list.childElementCount;
+    filterStatus.textContent = filters.hidden || visible ? '' : value === 'pending'
+      ? label('No hay pasos pendientes.', 'No pending steps.')
+      : label('Aún no hay pasos hechos.', 'No completed steps yet.');
+  }
+
+  function showStepState(row, done, restoreFocus) {
+    row.dataset.completed = String(done);
+    applyFilter();
+    if (row.hidden && restoreFocus) filter.focus();
+  }
+
   function focusStep() {
     const target = panel.dataset.stepArrival;
     if (!target || !panel.open) return;
@@ -217,6 +245,10 @@ function nextSteps(ideaId, quotes, onRevise) {
       title.focus();
       return;
     }
+    if (row.hidden) {
+      filter.value = 'all';
+      applyFilter();
+    }
     row.id = 'hypothesis-step-arrival';
     row.tabIndex = -1;
     markItem(row.id);
@@ -225,6 +257,7 @@ function nextSteps(ideaId, quotes, onRevise) {
   function stepRow(item) {
     const row = element('li');
     row.dataset.stepId = item.id;
+    row.dataset.completed = String(item.done);
     const caption = element('label');
     const done = element('input');
     done.type = 'checkbox';
@@ -261,11 +294,13 @@ function nextSteps(ideaId, quotes, onRevise) {
       }
     }
     done.addEventListener('change', async () => {
+      const restoreFocus = document.activeElement === done;
       done.disabled = true;
       const checked = done.checked;
       try {
         await call('darwin_set_hypothesis_step_state', { idea_id: ideaId, step_id: item.id, done: checked });
         result.textContent = checked ? label('Paso hecho.', 'Step completed.') : label('Paso pendiente.', 'Step reopened.');
+        showStepState(row, checked, restoreFocus);
       } catch {
         done.checked = !checked;
         result.textContent = label('No se pudo actualizar el paso. Puedes reintentar.', 'Could not update the step. You can retry.');
@@ -357,6 +392,7 @@ function nextSteps(ideaId, quotes, onRevise) {
     group.append(link, ' ', current, ' ', refresh);
     refresh.addEventListener('click', async () => {
       if (done.disabled) return;
+      const restoreFocus = document.activeElement === refresh;
       refresh.disabled = done.disabled = true;
       result.textContent = label('Consultando tarea…', 'Checking task…');
       try {
@@ -367,6 +403,7 @@ function nextSteps(ideaId, quotes, onRevise) {
           ? label('La tarea ha terminado. Paso hecho.', 'Task closed. Step completed.')
           : label('Estado de la tarea actualizado.', 'Task status updated.');
         done.checked = updated.done;
+        showStepState(done.closest('li'), updated.done, restoreFocus);
       } catch {
         result.textContent = label('No se pudo consultar la tarea. Puedes reintentar.', 'Could not check the task. You can retry.');
       } finally {
@@ -404,6 +441,7 @@ function nextSteps(ideaId, quotes, onRevise) {
 
   panel.addEventListener('toggle', load);
   retry.addEventListener('click', load);
+  filter.addEventListener('change', applyFilter);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     add.disabled = true;
