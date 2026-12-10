@@ -40,6 +40,19 @@ Forma parte de la familia Hoard (copiloto de Faustus, ventana del Hoard Hub, pue
 - **Preguntas guardadas**: mientras está en marcha, Darwin comprueba las preguntas activas contra sus registros cada cuatro horas por defecto. La primera comprobación fija el punto de partida. Las siguientes muestran hallazgos nuevos, cambios de estado y apps nuevas, y envían un aviso cuando está habilitado y el Hub está disponible.
 - **Skills que mejoran los repos implantados**: en **Investigaciones**, consulta los vínculos entre entregas y skills y las sugerencias, lee la skill publicada y documenta o retira un vínculo con su aportación. Véase [Vínculos con skills](docs/SKILL-IMPACTS.md).
 
+**Hipótesis de trabajo**
+- Una hipótesis nace de un descubrimiento con su evidencia citada, de una cita existente (como alternativa) o de pasajes citados que llegan de otra app. El índice busca por texto y estado, filtra las que tienen pasos pendientes y abre la nota de trabajo de cada una.
+- Cada hipótesis tiene pasos editables en el sitio, con resultado por paso. El progreso de las tareas enlazadas se sincroniza con los pasos, un paso se puede enviar al Ágora y un paso tiene dirección propia que se comparte.
+- Las revisiones conservan la evidencia anterior. Se comparan con su predecesora o con revisiones anteriores, guardan sus propias notas y llevan el historial de evaluaciones de un caso a otro.
+- Casos: una hipótesis se adjunta a un expediente de casos, recupera el recibo si la respuesta se pierde y muestra los veredictos con sus pasajes verificados. Las pruebas de un caso se reutilizan en una revisión y los veredictos se renuevan juntos por caso.
+- Las hipótesis que comparten pasajes o evidencia se comparan entre sí. La evidencia y los resultados se copian como Markdown.
+- Las hipótesis, sus revisiones y sus resultados se publican en la memoria central con su dirección propia.
+
+**Descubrimientos en la familia**
+- Notas de trabajo, título y resumen editables, fijados y ficha copiable en Markdown con sus referencias de la familia.
+- Desde un descubrimiento se busca en la familia, se guardan referencias y se envían sus fuentes web a la biblioteca de lectura. Una propuesta crea tareas de ejecución y muestra su estado.
+- La portada reanuda el último descubrimiento o varios a la vez y abre la búsqueda de la familia. La captura rápida se rellena desde direcciones de la familia.
+
 **Árbol de capacidades y carencias**
 - **Árbol**: Faustus > Hoard Hub > Hoards > módulos absorbidos > capacidades > las herramientas que Faustus ve de verdad, con evidencia (*declarada* desde un manifiesto, *viva* desde el catálogo de herramientas de Faustus) y estado. La búsqueda «¿Quién hace…?» responde qué apps ya cubren algo; las descripciones que niegan una función nunca cuentan como coincidencia.
 - **Carencias**: registra qué falta y qué lo haría posible. Las importaciones de `OBJETIVOS.md` son idempotentes y pueden cerrar las carencias importadas cuyo elemento desaparece. Los registros largos usan una heurística de señales y, cuando está habilitado y disponible, el modelo de la familia para clasificar entradas candidatas.

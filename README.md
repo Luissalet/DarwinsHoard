@@ -40,6 +40,19 @@ Part of the Hoard family (Faustus copilot, Hoard Hub window, MCP bridge). The ap
 - **Saved questions (Preguntas guardadas)**: Darwin checks active questions against its records every four hours by default while running. The first check establishes a baseline. Later checks show new discoveries, state changes and apps, and send a notification when enabled and the Hub is available.
 - **Skills improved by implemented repositories**: under **Investigaciones**, inspect delivery-to-skill links and suggestions, read the published skill, and document or remove a link with its contribution. See [Skill impacts](docs/SKILL-IMPACTS.md).
 
+**Working hypotheses**
+- A hypothesis starts from a discovery with its cited evidence, from an existing citation (as an alternative) or from cited passages received from another app. The index searches by text and status, filters hypotheses with pending steps and opens each working note.
+- Each hypothesis has steps edited in place, with an outcome per step. Progress of linked tasks syncs into the steps, a step can be sent to the Agora and each step has its own shareable address.
+- Revisions keep earlier evidence. They compare with their predecessor or earlier revisions, keep their own notes and carry the assessment history across cases.
+- Cases: a hypothesis is attached to a case file, recovers its receipt if the response is lost and shows verdicts with their verified passages. Case proof is reused in a revision and verdicts are refreshed together per case.
+- Hypotheses that share passages or evidence are compared with each other. Evidence and outcomes copy as Markdown.
+- Hypotheses, revisions and outcomes are published to central memory under their own address.
+
+**Discoveries across the family**
+- Working notes, editable title and summary, pinning and a Markdown brief with its family references.
+- From a discovery you can search the family, save references and send its web sources to the reading library. A proposal creates execution tasks and shows their status.
+- The overview resumes the last discovery or several at once and opens family search. Quick capture is prefilled from family addresses.
+
 **Capability tree and gaps**
 - **Árbol**: Faustus > Hoard Hub > Hoards > absorbed modules > capabilities > the tools Faustus actually sees, with evidence (*declarada* from a manifest, *viva* from Faustus's tool catalogue) and state. The «¿Quién hace…?» search answers which apps already cover something; descriptions that deny a feature never count as a match.
 - **Carencias**: records what is missing and what would make it possible. Imports from `OBJETIVOS.md` are idempotent and can close imported gaps whose item disappears. Long logs use a cue heuristic and, when enabled and available, the family model to classify candidates.
