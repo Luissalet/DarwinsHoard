@@ -907,3 +907,32 @@ def test_revision_lists_only_the_preceding_hypothesis_confirmed_case_to_resume(c
     assert receipt["status"] == "done" and receipt["result"] != original_receipt["result"]
     assert envelopes[-1]["scope"] == scope and envelopes[-1]["project"] == project
     assert envelopes[-1]["payload"] == {"case": confirmed, "claim": revised["claim"], "evidence": [proof]}
+
+
+def test_contrast_history_keeps_each_revision_and_its_own_verdict_in_order(client):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."}
+    proof = {"source": {"uri": "hoard://coase/source/test", "locator": "chars:7-22", "revision": "proof-r1"},
+             "excerpt": "Another fictional reading."}
+    original = tool("darwin_create_hypothesis", {"claim": "The water rose.", "evidence": [quote]})
+    middle = tool("darwin_revise_hypothesis", {"idea_id": original["idea_id"],
+                                                "claim": "The tide rose at dawn.", "evidence": [proof]})
+    final = tool("darwin_revise_hypothesis", {"idea_id": middle["idea_id"],
+                                               "claim": "The buoy recorded the dawn tide.", "evidence": [proof]})
+    tool("darwin_fork_hypothesis", {"idea_id": original["idea_id"], "claim": "Rainfall was observed."})
+    common = {"v": 1, "flow_id": "estuary-study", "scope": {"sphere": "work"},
+              "project": {"uri": "hoard://atlas/project/test", "revision": "p1"}}
+    for item, verdict in ((original, "refute"), (middle, "support")):
+        tool("hypothesis_verdict_from_case", {
+            **common, "request_id": "history-" + verdict,
+            "origin": {"uri": "hoard://coase/hypothesis/" + verdict, "revision": "case-r1"},
+            "payload": {"hypothesis": item["ref"], "verdict": verdict, "proof": proof},
+        })
+    history = tool("darwin_hypothesis_contrast_history", {"idea_id": final["idea_id"]})["items"]
+    assert [step["ref"] for step in history] == [original["ref"], middle["ref"], final["ref"]]
+    assert [step["claim"] for step in history] == [original["claim"], middle["claim"], final["claim"]]
+    assert history[0]["verdicts"][0]["verdict"] == "refute" and history[0]["verdicts"][0]["proof"] == proof
+    assert history[1]["verdicts"][0]["verdict"] == "support" and history[2]["verdicts"] == []

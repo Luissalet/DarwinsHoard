@@ -263,6 +263,17 @@ def revision_comparison(store: Store, idea_id: int) -> dict:
     }
 
 
+def contrast_history(store: Store, idea_id: int) -> dict:
+    item = get(store, idea_id)
+    steps = []
+    while True:
+        steps.append({key: item[key] for key in ("idea_id", "claim", "ref", "deliveries", "verdicts")})
+        if item.get("derivation") != "revision":
+            break
+        item = _previous_revision(store, item)
+    return {"items": list(reversed(steps))}
+
+
 def previous_cases(store: Store, idea_id: int) -> dict:
     previous = _previous_revision(store, get(store, idea_id))
     return {"items": _saved_cases(store, previous["idea_id"])}

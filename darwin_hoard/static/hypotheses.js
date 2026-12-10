@@ -89,7 +89,8 @@ function card(item) {
     view.append(parent);
   }
   view.append(element('h4', label('Pasajes citados', 'Quoted passages')), citations);
-  if (item.derivation === 'revision') view.append(revisionComparison(item.idea_id));
+  const history = item.derivation === 'revision' ? contrastHistory(item.idea_id) : null;
+  if (history) view.append(revisionComparison(item.idea_id), history.panel);
   const verdicts = element('section');
   verdicts.className = 'hypothesis-verdicts';
   const revisions = revisionHistory(item.idea_id);
@@ -104,8 +105,12 @@ function card(item) {
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy, publishHypothesis(item.idea_id));
   const alternatives = comparison(item.idea_id);
+  const refresh = () => {
+    void alternatives.refresh();
+    void history?.refresh();
+  };
   view.append(verdicts, actions, editing.panel, revisions.panel, variantForm(item.idea_id), alternatives.panel,
-    caseAction(item, updateVerdicts, alternatives.refresh));
+    caseAction(item, updateVerdicts, refresh));
   return view;
 }
 
@@ -168,6 +173,16 @@ function drawVerdicts(container, values, useProof) {
   }
 }
 
+function verdictDetails(values) {
+  if (!values.length) return element('p', label('Sin veredicto recibido', 'No verdict received'));
+  const panel = element('details');
+  const outcomes = [...new Set(values.map(review => verdictLabel(review.verdict)))];
+  const verdicts = element('div');
+  drawVerdicts(verdicts, values);
+  panel.append(element('summary', outcomes.join(' · ')), verdicts);
+  return panel;
+}
+
 function variantForm(ideaId) {
   const panel = element('details');
   const heading = element('summary', label('Formular otra hipótesis con las mismas citas', 'Form another hypothesis with the same citations'));
@@ -217,17 +232,7 @@ function comparison(ideaId) {
         link.href = itemURL(peer);
         row.append(link);
         if (peer.origin) row.append(attribution(peer.origin));
-        if (peer.verdicts.length) {
-          const reviews = element('details');
-          const outcomes = [...new Set(peer.verdicts.map(review => verdictLabel(review.verdict)))];
-          const heading = element('summary', outcomes.join(' · '));
-          const verdicts = element('div');
-          drawVerdicts(verdicts, peer.verdicts);
-          reviews.append(heading, verdicts);
-          row.append(reviews);
-        } else {
-          row.append(element('p', label('Sin veredicto recibido', 'No verdict received')));
-        }
+        row.append(verdictDetails(peer.verdicts));
         const quotes = element('ul');
         quotes.append(...peer.shared.map(showQuote));
         row.append(quotes);
@@ -321,6 +326,50 @@ function savedCaseForm(ideaId, savedCases, {
 
 function showItems(container, items) {
   container.replaceChildren(...items.map(card));
+}
+
+function contrastHistory(ideaId) {
+  const panel = element('details');
+  const list = element('ol');
+  const status = statusLine();
+  let request = 0;
+  panel.append(element('summary', label('Recorrido del contraste', 'Assessment history')), status, list);
+
+  async function refresh() {
+    if (!panel.open) return;
+    const pending = ++request;
+    status.textContent = label('Cargando recorrido…', 'Loading assessment history…');
+    try {
+      const { items } = await call('darwin_hypothesis_contrast_history', { idea_id: ideaId });
+      if (pending !== request) return;
+      list.replaceChildren(...items.map(item => {
+        const row = element('li');
+        const claim = element('a', item.claim);
+        claim.href = itemURL(item);
+        if (item.idea_id === ideaId) claim.setAttribute('aria-current', 'page');
+        row.append(claim);
+        for (const { case: destination, receipt } of item.deliveries) {
+          const delivery = element('p');
+          delivery.append(familyLink(destination, label('Abrir expediente', 'Open case')), ' · ');
+          delivery.append(receipt.status === 'done'
+            ? familyLink(receipt.result, label('Abrir hipótesis en el expediente', 'Open hypothesis in case'))
+            : label('Envío por completar', 'Delivery incomplete'));
+          row.append(delivery);
+        }
+        row.append(verdictDetails(item.verdicts));
+        return row;
+      }));
+      status.textContent = '';
+    } catch {
+      if (pending === request) {
+        status.textContent = label('No se pudo cargar el recorrido. Vuelve a abrir la sección.',
+          'Could not load assessment history. Reopen this section.');
+      }
+    }
+  }
+
+  panel.addEventListener('toggle', refresh);
+  return { panel, refresh };
 }
 
 function revisionComparison(ideaId) {
@@ -942,6 +991,7 @@ function caseAction(item, updateVerdicts, refreshComparison) {
       if (result.status === 'received') {
         const latest = await call('darwin_hypothesis', { idea_id: item.idea_id });
         updateVerdicts(latest.verdicts);
+        void refreshComparison();
         status.textContent = label('Veredicto actualizado.', 'Verdict updated.');
       } else {
         status.textContent = result.status === 'awaiting'
