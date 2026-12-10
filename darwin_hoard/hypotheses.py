@@ -125,6 +125,10 @@ class StepStateArgs(StepArgs):
     done: bool
 
 
+class PreviousCasesArgs(IdeaArgs):
+    include_earlier: bool = False
+
+
 class SavedCaseArgs(IdeaArgs):
     request_id: Text
 
@@ -330,9 +334,16 @@ def contrast_history(store: Store, idea_id: int) -> dict:
                       for item in reversed(items)]}
 
 
-def previous_cases(store: Store, idea_id: int) -> dict:
-    previous = preceding_revision(store, get(store, idea_id))
-    return {"items": _saved_cases(store, previous["idea_id"])}
+def previous_cases(store: Store, args: PreviousCasesArgs) -> dict:
+    current = get(store, args.idea_id)
+    if not args.include_earlier:
+        previous = preceding_revision(store, current)
+        return {"items": _saved_cases(store, previous["idea_id"])}
+    items = []
+    for item in _earlier_revisions(store, current):
+        origin = {key: item[key] for key in ("idea_id", "claim", "ref")}
+        items.extend({**saved, "from_hypothesis": origin} for saved in _saved_cases(store, item["idea_id"]))
+    return {"items": items}
 
 
 def revisions(store: Store, idea_id: int) -> dict:

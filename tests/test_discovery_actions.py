@@ -1319,3 +1319,44 @@ def test_publish_revision_with_step_outcome_and_exact_origin_in_its_original_sco
     assert item["meta"]["source_step"] == {"id": step["id"], "title": step["title"], "outcome": outcome,
                                            "evidence": passage}
     assert item["text"] == "\n\n".join((revision["claim"], outcome, passage["excerpt"]))
+
+
+def test_reuse_a_case_from_multiple_revisions_back_with_the_saved_delivery_context(client, monkeypatch):
+    from darwin_hoard.hoard_link import family
+
+    envelopes = []
+
+    def coase(app, operation, arguments, **options):
+        assert (app, operation) == ("coase", "case_attach_hypothesis")
+        envelopes.append(arguments)
+        return {"ok": True, "result": {"status": "done", "request_id": arguments["request_id"],
+                                       "result": {"uri": f"hoard://coase/hypothesis/test-{len(envelopes)}",
+                                                  "revision": "case-r3"}}}
+
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    monkeypatch.setattr(family, "call", coase)
+    quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."}
+    proof = {**quote, "source": {**quote["source"], "revision": "r4"}}
+    original = tool("darwin_create_hypothesis", {"claim": "Initial fictional tide.", "evidence": [quote]})
+    middle = tool("darwin_revise_hypothesis", {"idea_id": original["idea_id"], "claim": "Intermediate fictional tide.",
+                                             "evidence": [quote]})
+    latest = tool("darwin_revise_hypothesis", {"idea_id": middle["idea_id"], "claim": "Latest fictional tide.",
+                                             "evidence": [proof]})
+    case = {"uri": "hoard://coase/case/fictional", "revision": "case-r3"}
+    project = {"uri": "hoard://atlas/project/test", "revision": "p1"}
+    scope = {"sphere": "work", "project": "test"}
+    delivery = tool("darwin_send_hypothesis", {"idea_id": original["idea_id"], "case": case,
+                                               "scope": scope, "project": project})
+    args = {"idea_id": latest["idea_id"]}
+    assert tool("darwin_previous_hypothesis_cases", args)["items"] == []
+    inherited, = tool("darwin_previous_hypothesis_cases", {**args, "include_earlier": True})["items"]
+    assert inherited["case"] == case and inherited["request_id"] == delivery["request_id"]
+    assert inherited["from_hypothesis"]["ref"] == original["ref"]
+    sent = tool("darwin_send_hypothesis_to_saved_case", {**args, "request_id": inherited["request_id"]})
+    assert sent["status"] == "done" and sent["result"] != delivery["result"]
+    envelope = envelopes[-1]
+    assert (envelope["scope"], envelope["project"]) == (scope, project)
+    assert envelope["payload"] == {"case": case, "claim": latest["claim"], "evidence": [proof]}

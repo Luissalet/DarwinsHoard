@@ -679,13 +679,13 @@ function previousCaseAction(ideaId, onReceipt) {
   const panel = element('details');
   const status = statusLine();
   const content = element('div');
-  panel.append(element('summary', label('Contrastar en el expediente anterior', 'Compare in the previous case')), status, content);
+  panel.append(element('summary', label('Contrastar en un expediente anterior', 'Compare in an earlier case')), status, content);
 
   panel.addEventListener('toggle', async () => {
     if (!panel.open) return;
     status.textContent = label('Cargando expedientes anteriores…', 'Loading previous cases…');
     try {
-      const { items } = await call('darwin_previous_hypothesis_cases', { idea_id: ideaId });
+      const { items } = await call('darwin_previous_hypothesis_cases', { idea_id: ideaId, include_earlier: true });
       content.replaceChildren();
       if (items.length) {
         content.append(savedCaseForm(ideaId, items, {
@@ -693,8 +693,8 @@ function previousCaseAction(ideaId, onReceipt) {
         }));
         status.textContent = '';
       } else {
-        status.textContent = label('La hipótesis anterior aún no tiene un envío confirmado reutilizable.',
-          'The preceding hypothesis has no reusable confirmed delivery yet.');
+        status.textContent = label('Las hipótesis anteriores aún no tienen un envío confirmado reutilizable.',
+          'The earlier hypotheses have no reusable confirmed delivery yet.');
       }
     } catch {
       status.textContent = label('No se pudieron cargar los expedientes anteriores. Vuelve a abrir la sección.',
@@ -710,8 +710,10 @@ function savedCaseForm(ideaId, savedCases, {
   const form = element('form');
   form.className = 'hypothesis-form';
   const cases = field(form, caseLabel, 'select');
-  for (const { case: destination, request_id } of savedCases) {
-    cases.add(new Option(address(destination) + ' · ' + destination.revision, request_id));
+  cases.style.maxInlineSize = 'min(100%, 20rem)';
+  for (const { case: destination, request_id, from_hypothesis: origin } of savedCases) {
+    const details = [address(destination), destination.revision, origin?.claim].filter(Boolean).join(' · ');
+    cases.add(new Option(details, request_id));
   }
   const send = button(label('Enviar esta hipótesis', 'Send this hypothesis'), 'submit');
   const status = statusLine();
