@@ -27,8 +27,23 @@ def publish(store: Store, source_id: int) -> dict:
 
 
 def publish_hypothesis(store: Store, idea_id: int) -> dict:
-    item = hypotheses.get(store, idea_id)
+    return _remember_hypothesis(hypotheses.get(store, idea_id))
+
+
+def publish_revision_link(store: Store, idea_id: int) -> dict:
+    current = hypotheses.get(store, idea_id)
+    previous = hypotheses.preceding_revision(store, current)
+    result = {"uri": current["ref"]["uri"], "previous": previous["ref"]}
+    for item in (previous, current):
+        if _remember_hypothesis(item)["status"] != "published":
+            return {**result, "status": "queued"}
+    return {**result, "status": _relate(result["uri"], previous["ref"]["uri"], "revises")}
+
+
+def _remember_hypothesis(item: dict) -> dict:
     meta = {"revision": item["ref"]["revision"], "citations": [quote["source"] for quote in item["evidence"]]}
+    if item.get("derived_from"):
+        meta["derived_from"] = item["derived_from"]
     if item.get("origin"):
         meta["origin"] = item["origin"]
     if item["source_id"] is not None:
@@ -39,7 +54,7 @@ def publish_hypothesis(store: Store, idea_id: int) -> dict:
             "kind": "idea",
             "title": item["claim"],
             "text": "\n\n".join([item["claim"], *(passage["excerpt"] for passage in item["evidence"])]),
-            "source": {"app": "darwin", "table": "ideas", "key": idea_id},
+            "source": {"app": "darwin", "table": "ideas", "key": item["idea_id"]},
             "scope": item.get("scope", {"sphere": "personal"}),
             "meta": meta,
         },
@@ -61,9 +76,9 @@ def publish_reference(store: Store, source_id: int, address: str) -> dict:
     return {"uri": uri, "target": target, "status": status}
 
 
-def _relate(uri: str, target: str) -> str:
-    key = hashlib.sha256(f"{uri} references {target}".encode()).hexdigest()
-    result = fam_know.relate(uri, target, "references", idempotency_key=key, timeout_s=4)
+def _relate(uri: str, target: str, relation: str = "references") -> str:
+    key = hashlib.sha256(f"{uri} {relation} {target}".encode()).hexdigest()
+    result = fam_know.relate(uri, target, relation, idempotency_key=key, timeout_s=4)
     if result.get("ok"):
         return "linked"
     return "queued" if result.get("queued") else "failed"

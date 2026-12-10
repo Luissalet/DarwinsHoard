@@ -774,6 +774,8 @@ TOOLS: list[Tool] = [
          PublishSourceArgs, ann(idempotent=True), lambda s, a: s.save_source_for_reading(a.source_id), timeout_s=90),
     Tool("darwin_publish_hypothesis", _d("Publish a hypothesis, its versioned citations and its scope under its native idea address."),
          hypotheses.IdeaArgs, ann(idempotent=True), lambda s, a: memory.publish_hypothesis(s.store, a.idea_id)),
+    Tool("darwin_publish_revision_link", _d("Publish a hypothesis revision and its predecessor with their relationship in central memory."),
+         hypotheses.IdeaArgs, ann(idempotent=True), lambda s, a: memory.publish_revision_link(s.store, a.idea_id), timeout_s=16),
     Tool("darwin_publish_source", _d("Publish a discovery to central memory under its family address."),
          PublishSourceArgs, ann(idempotent=True), lambda s, a: memory.publish(s.store, a.source_id)),
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",

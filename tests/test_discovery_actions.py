@@ -936,3 +936,44 @@ def test_contrast_history_keeps_each_revision_and_its_own_verdict_in_order(clien
     assert [step["claim"] for step in history] == [original["claim"], middle["claim"], final["claim"]]
     assert history[0]["verdicts"][0]["verdict"] == "refute" and history[0]["verdicts"][0]["proof"] == proof
     assert history[1]["verdicts"][0]["verdict"] == "support" and history[2]["verdicts"] == []
+
+
+def test_publish_revision_link_publishes_both_scoped_records_and_a_replayable_relation(client, monkeypatch):
+    def tool(name, args):
+        return client.post("/api/ui/call", json={"name": name, "arguments": args}).raise_for_status().json()
+
+    writes = []
+    edges = []
+
+    def remember(item, *, idempotency_key, timeout_s):
+        writes.append((item, idempotency_key))
+        return {"ok": True}
+
+    def relate(a, b, rel, *, idempotency_key, timeout_s):
+        edges.append((a, b, rel, idempotency_key))
+        return {"ok": True}
+
+    monkeypatch.setattr(fam_know, "remember", remember)
+    monkeypatch.setattr(fam_know, "relate", relate)
+    quote = {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."}
+    scope = {"sphere": "work", "project": "test"}
+    result = tool("discovery_from_evidence", {
+        "v": 1, "request_id": "estuary-memory-line", "flow_id": "estuary-study", "scope": scope,
+        "project": {"uri": "hoard://atlas/project/test", "revision": "p1"},
+        "origin": {"uri": "hoard://fixture/note/estuary", "revision": "d2"},
+        "payload": {"claim": "The water rose.", "evidence": [quote]},
+    })
+    previous = result["result"]
+    original = int(previous["uri"].rsplit("/", 1)[1])
+    revised = tool("darwin_revise_hypothesis", {"idea_id": original, "claim": "The tide rose at dawn.", "evidence": [quote]})
+    args = {"idea_id": revised["idea_id"]}
+    for _ in range(2):
+        assert tool("darwin_publish_revision_link", args) == {
+            "uri": revised["ref"]["uri"], "previous": previous, "status": "linked",
+        }
+    assert [entry[0]["uri"] for entry in writes[:2]] == [previous["uri"], revised["ref"]["uri"]]
+    assert [entry[0]["scope"] for entry in writes[:2]] == [scope, scope]
+    assert writes[1][0]["meta"]["derived_from"] == previous
+    assert writes[:2] == writes[2:] and edges[0] == edges[1]
+    assert edges[0][:3] == (revised["ref"]["uri"], previous["uri"], "revises")

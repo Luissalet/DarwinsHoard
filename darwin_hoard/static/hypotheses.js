@@ -104,6 +104,7 @@ function card(item) {
   const share = makeAddressCopy(new URL(itemURL(item), location.href).href,
     label('Copiar enlace de hipótesis', 'Copy hypothesis link'), label('Enlace directo a la hipótesis', 'Direct hypothesis link'));
   actions.append(open, share, copy, publishHypothesis(item.idea_id));
+  if (history) actions.append(publishRevisionLink(item.idea_id));
   const alternatives = comparison(item.idea_id);
   const refresh = () => {
     void alternatives.refresh();
@@ -130,6 +131,33 @@ function publishHypothesis(ideaId) {
         : label('Publicación en cola. Puedes reintentar.', 'Publication queued. You can retry.');
     } catch {
       status.textContent = label('No se pudo publicar la hipótesis. Puedes reintentar.', 'Could not publish the hypothesis. You can retry.');
+    } finally {
+      publish.disabled = false;
+    }
+  });
+  return panel;
+}
+
+function publishRevisionLink(ideaId) {
+  const panel = element('span');
+  panel.className = 'source-brief';
+  const publish = button(label('Publicar vínculo con la hipótesis anterior', 'Publish link to the previous hypothesis'));
+  const status = statusLine();
+  panel.append(publish, status);
+  const failure = label('No se pudo publicar el vínculo. Puedes reintentar.', 'Could not publish the link. You can retry.');
+  publish.addEventListener('click', async () => {
+    publish.disabled = true;
+    status.textContent = label('Publicando vínculo…', 'Publishing link…');
+    try {
+      const result = await call('darwin_publish_revision_link', { idea_id: ideaId });
+      const messages = {
+        linked: label('Vínculo publicado en la memoria.', 'Link published to central memory.'),
+        queued: label('Publicación en cola. Puedes reintentar.', 'Publication queued. You can retry.'),
+        failed: failure,
+      };
+      status.textContent = messages[result.status] || failure;
+    } catch {
+      status.textContent = failure;
     } finally {
       publish.disabled = false;
     }

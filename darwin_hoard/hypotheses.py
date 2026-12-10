@@ -242,7 +242,7 @@ def revise(store: Store, args: RevisionArgs) -> dict:
     return _derive(store, parent, {**data, "derivation": "revision"}, "revision")
 
 
-def _previous_revision(store: Store, item: dict) -> dict:
+def preceding_revision(store: Store, item: dict) -> dict:
     if item.get("derivation") != "revision" or not item.get("derived_from"):
         raise DarwinError("not_found", "This hypothesis has no preceding revision.", status=404)
     previous_id = int(item["derived_from"]["uri"].rsplit("/", 1)[1])
@@ -251,7 +251,7 @@ def _previous_revision(store: Store, item: dict) -> dict:
 
 def revision_comparison(store: Store, idea_id: int) -> dict:
     current = get(store, idea_id)
-    previous = _previous_revision(store, current)
+    previous = preceding_revision(store, current)
     before = {_json(passage): passage for passage in previous["evidence"]}
     after = {_json(passage): passage for passage in current["evidence"]}
     return {
@@ -270,12 +270,12 @@ def contrast_history(store: Store, idea_id: int) -> dict:
         steps.append({key: item[key] for key in ("idea_id", "claim", "ref", "deliveries", "verdicts")})
         if item.get("derivation") != "revision":
             break
-        item = _previous_revision(store, item)
+        item = preceding_revision(store, item)
     return {"items": list(reversed(steps))}
 
 
 def previous_cases(store: Store, idea_id: int) -> dict:
-    previous = _previous_revision(store, get(store, idea_id))
+    previous = preceding_revision(store, get(store, idea_id))
     return {"items": _saved_cases(store, previous["idea_id"])}
 
 
