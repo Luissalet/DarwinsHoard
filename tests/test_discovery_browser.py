@@ -506,3 +506,39 @@ def test_open_working_note_directly_from_the_filtered_hypothesis_index_at_mobile
         card.get_by_role("link", name="Back to working hypotheses").click()
         sync_api.expect(index.get_by_role("link", name=claim, exact=True)).to_be_visible()
         sync_api.expect(index.get_by_role("link", name="Open note for " + claim)).to_have_count(0)
+
+
+def test_open_remaining_steps_from_the_filtered_hypothesis_index_at_mobile_width(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
+        page = context.new_page()
+
+        def tool(name, args):
+            response = page.request.post(server + "/api/ui/call", data={"name": name, "arguments": args})
+            assert response.ok
+            return response.json()
+
+        claim = "The fictional calibration drifted at dawn."
+        original = tool("darwin_create_hypothesis", {"claim": claim, "evidence": [
+            {"source": {"uri": "hoard://fixture/document/buoy", "locator": "page:8", "revision": "r3"},
+             "excerpt": "A fictional reading."},
+        ]})
+        args = {"idea_id": original["idea_id"]}
+        completed = tool("darwin_add_hypothesis_step", {**args, "title": "Retrieve the calibration."})
+        tool("darwin_set_hypothesis_step_state", {**args, "step_id": completed["id"], "done": True})
+        tool("darwin_add_hypothesis_step", {**args, "title": "Compare the timestamps."})
+        page.goto(server + "/?hypotheses=1#overview")
+        index = page.locator(".hypothesis-index")
+        query = index.get_by_role("searchbox", name="Search hypotheses")
+        query.fill("fictional calibration")
+        shortcut = index.get_by_role("link", name="1 pending step for " + claim, exact=True)
+        shortcut.click()
+        card = page.locator("[data-hypothesis-arrival]")
+        sync_api.expect(card.get_by_role("textbox", name="New step")).to_be_focused()
+        sync_api.expect(card.get_by_role("checkbox", name="Retrieve the calibration.")).to_be_checked()
+        card.get_by_role("checkbox", name="Compare the timestamps.").check()
+        sync_api.expect(card.get_by_text("Step completed.")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        card.get_by_role("link", name="Back to working hypotheses").click()
+        sync_api.expect(query).to_have_value("fictional calibration")
+        sync_api.expect(index.get_by_role("link", name=claim, exact=True)).to_be_visible()
+        sync_api.expect(shortcut).to_have_count(0)

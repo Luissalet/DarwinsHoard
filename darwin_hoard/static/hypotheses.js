@@ -882,6 +882,15 @@ function mountHypothesisIndex() {
         note.setAttribute('aria-label', label('Abrir nota de ' + item.claim, 'Open note for ' + item.claim));
         row.append(' · ', note);
       }
+      if (item.pending_steps) {
+        const count = item.pending_steps;
+        const caption = count === 1 ? label('1 paso pendiente', '1 pending step')
+          : label(count + ' pasos pendientes', count + ' pending steps');
+        const steps = element('a', caption);
+        steps.href = '/?hypothesis_steps=' + item.idea_id + '#history';
+        steps.setAttribute('aria-label', caption + label(' de ', ' for ') + item.claim);
+        row.append(' · ', steps);
+      }
       return row;
     }));
     if (loading || loadFailed) return;
@@ -1017,7 +1026,10 @@ function discoveryAssociation(item) {
 export function mountHypothesisArrival() {
   if (!EMBED) mountHypothesisIndex();
   const noteId = PAGE.get('hypothesis_note');
-  const target = noteId ? 'idea:' + noteId : PAGE.get('item') || '';
+  const stepsId = PAGE.get('hypothesis_steps');
+  const shortcut = noteId ? { id: noteId, panel: '.hypothesis-working-note', field: 'textarea' }
+    : stepsId ? { id: stepsId, panel: '.hypothesis-steps', field: 'input' } : null;
+  const target = shortcut ? 'idea:' + shortcut.id : PAGE.get('item') || '';
   const match = /^idea:([1-9][0-9]*)$/.exec(target);
   if (!match) return;
   call('darwin_hypothesis', { idea_id: Number(match[1]) }).then(item => {
@@ -1030,10 +1042,10 @@ export function mountHypothesisArrival() {
       view.append(discoveryAssociation(item));
     }
     document.getElementById('filters').before(view);
-    if (noteId) {
-      const note = view.querySelector('.hypothesis-working-note');
-      note.open = true;
-      note.querySelector('textarea').focus();
+    if (shortcut) {
+      const panel = view.querySelector(shortcut.panel);
+      panel.open = true;
+      panel.querySelector(shortcut.field).focus();
     }
   }).catch(error => {
     if (error.status !== 404) fail(error);
