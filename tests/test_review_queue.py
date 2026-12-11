@@ -170,3 +170,62 @@ def test_collect_only_closed_linked_result_and_keep_test_separate(store):
     store.set_state("deliveries", last["id"], "verification", "probada")
     assert collect(scope="integrada")["verification"] == "probada"
     assert views.proposals(store, work="resuelta")["total"] == 1
+
+
+def test_collect_reviewed_main_requires_current_approval_and_exact_commits(store, tmp_path):
+    from darwin_hoard import task_handoff
+    from darwin_hoard.errors import DarwinError
+    from darwin_hoard.hoard_link._process import run_hidden
+    from darwin_hoard.repo_map import RepoMap
+
+    repo = tmp_path / "One's Hoard"
+    repo.mkdir()
+    def git(*args):
+        return run_hidden(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                          cwd=repo, capture_output=True, check=True, text=True).stdout.strip()
+
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "Base")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-b", "topic")
+    git("commit", "--allow-empty", "-m", "Feature")
+    topic = git("rev-parse", "HEAD")
+    inventory = RepoMap(hub_repos={repo.name: str(repo)}, spaces={"one": str(repo)})
+    p = store.upsert_proposal(key="one", source_id=1, target="one", agora_space="one", agora_task=3)
+    task = dict(id=3, space_id="one", status="approved", repo="One", repositories=["One"], commits_by_repo={},
+                reviewer="other", owner="author", reviewed=True, review_state=None,
+                submission_revision=2, reviewed_submission_revision=2, commits=[base], reviewed_commits=[base])
+
+    def collect(enabled=True, **changes):
+        def fetch(*args, **kwargs):
+            return 200, {"ok": True, "task": {**task, **changes}}, ""
+        return task_handoff.collect(store, p, 3, "integrada", "Feature", "http://localhost", {}, fetch,
+                                    verify_main=enabled, repo_map=lambda: inventory)
+
+    with pytest.raises(DarwinError):
+        collect(False)
+    for changes in (dict(reviewed=False), dict(reviewed_submission_revision=1), dict(reviewed_commits=[topic]),
+                    dict(reviewer="author"), dict(repositories=["One", "Two"]), dict(repo="Two", repositories=["Two"]),
+                    dict(status="review"), dict(space_id="two"), dict(id=4)):
+        with pytest.raises(DarwinError):
+            collect(**changes)
+    for hashes in ([base[:8]], [base, topic], [topic, base], [base, "0" * 40]):
+        with pytest.raises(DarwinError):
+            collect(commits=hashes, reviewed_commits=hashes)
+    inventory.hub["One"] = str(tmp_path)
+    with pytest.raises(DarwinError):
+        collect()
+    del inventory.hub["One"]
+    inventory.spaces["one"] = str(tmp_path)
+    with pytest.raises(DarwinError):
+        collect()
+    inventory.spaces["one"] = str(repo)
+    assert not store.q("SELECT id FROM deliveries")
+    git("branch", "-f", "main", topic)
+    task.update(commits=[base, topic], reviewed_commits=[base, topic])
+    receipt = collect()
+    assert receipt["verification"] == "documentada"
+    assert receipt["declared"] == {"what": "Feature", "commits": [base, topic],
+                                              "submission_revision": 2, "main_sha": topic, "agora_status": "approved"}
+    assert collect(status="done")["id"] == receipt["id"]
+    assert len(store.q("SELECT id FROM deliveries")) == 1

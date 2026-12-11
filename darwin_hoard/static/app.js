@@ -408,6 +408,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
           <form class="inline-form" data-collect="${p.id}" data-task="${p.agora_task}">
             <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
             <input name="what" maxlength="1500" required placeholder="${label('Qué se incorporó','What was delivered')}">
+            <label><input type="checkbox" name="verify_main"> ${label('Si aún falta el cierre, comprobar la revisión aprobada en main', 'If still awaiting closure, verify the approved revision on main')}</label>
             <button class="btn small">${label('Recoger commits','Collect commits')}</button>
           </form></details>` : ''}
         <div class="debate" data-debate="${p.id}">${p.agora_thread ? `<button class="btn small" data-thread="${p.id}">${label('Ver debate', 'View discussion')} (Ágora #${p.agora_thread})</button>` : `<button class="btn small" data-discuss="${p.id}">${label('Debatir en el Ágora', 'Discuss in Ágora')}</button>`}</div></div>`).join('') || `<div class="empty">${label('Sin propuestas.', 'No proposals.')}</div>`}
@@ -420,6 +421,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
           <span class="meta">${esc(RELATION_LABEL[d.relation] || d.relation)}</span></div>
         <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : `${label('sin commit', 'no commit')}`}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
         ${ancestry(d)}
+        ${d.declared?.main_sha ? `<div class="prov">${label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · main <code>${esc(d.declared.main_sha)}</code></div>` : ''}
         ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
       <h4>${label('Apariciones', 'Captures')} (${g.captures.length})</h4>
       ${g.captures.map((c) => `<div class="item" id="capture-${c.id}" tabindex="-1"><div class="head"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span><span class="meta">${whenFull(c.at)}${c.author ? ' · ' + esc(c.author) : ''}</span></div>
@@ -459,7 +461,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
       try {
         const receipt = await call('darwin_collect_delivery', {
           proposal_id: +form.dataset.collect, task_id: +form.dataset.task,
-          implementation: form.elements.scope.value, what: form.elements.what.value,
+          verify_main: form.elements.verify_main.checked, implementation: form.elements.scope.value, what: form.elements.what.value,
         });
         toast(`${label('Entrega', 'Delivery')} #${receipt.id} · ${VERIF_LABEL[receipt.verification]}`);
         if (form.isConnected) { openDetail(id); loadHistory(); }

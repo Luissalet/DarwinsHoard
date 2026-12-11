@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
+from subprocess import SubprocessError
 import time
 from urllib.parse import urlencode
 
@@ -10,6 +12,8 @@ from . import hypotheses
 from .brief import _markdown_ref
 from .debate import SPACE, Fetch
 from .errors import DarwinError
+from .hoard_link._process import run_hidden
+from .repo_map import norm
 from .store import Store
 
 
@@ -128,8 +132,40 @@ def refresh_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: 
     return {"task": {**receipt, "status": status}, "done": bool(done)}
 
 
+def _approved_main(task: dict, repo_map) -> dict:
+    """Only attest a reviewed snapshot in the registered space's local main."""
+    repo, revision, commits = task.get("repo"), task.get("submission_revision"), task["commits"]
+    if (task.get("reviewed") is not True or not task.get("reviewer") or not task.get("owner")
+            or task["owner"] == task["reviewer"] or type(revision) is not int or revision < 1
+            or task.get("reviewed_submission_revision") != revision or task.get("reviewed_commits") != commits
+            or not repo or task.get("repositories") != [repo] or task.get("commits_by_repo")
+            or not all(len(sha) in (40, 64) for sha in commits)):
+        raise DarwinError("conflict", "A current approval for exact commits in one repository is required.")
+    inventory = repo_map()
+    workspace = inventory.spaces.get(task["space_id"])
+    names = {norm(repo), norm(f"{repo} Hoard")}
+    matches = [Path(path).resolve() for name, path in inventory.hub.items() if norm(name) in names]
+    if (not workspace or len(matches) != 1 or matches[0] != Path(workspace).resolve()
+            or not (matches[0] / ".git").exists()):
+        raise DarwinError("conflict", "The repository must match the registered workspace unambiguously.")
+
+    def git(*args):
+        return run_hidden(["git", "--no-replace-objects", "-C", str(matches[0]), *args],
+                          timeout=10, capture_output=True, check=True).stdout.strip()
+
+    try:
+        main = git("rev-parse", "--verify", "refs/heads/main^{commit}").decode("ascii")
+        for sha in commits:
+            if len(sha) != len(main) or git("cat-file", "-t", sha) != b"commit":
+                raise DarwinError("conflict", "Expected a full commit ID.")
+            git("merge-base", "--is-ancestor", sha, main)
+    except (OSError, SubprocessError) as exc:
+        raise DarwinError("conflict", "Could not confirm all reviewed commits on local main.") from exc
+    return {"main_sha": main, "submission_revision": revision}
+
+
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
-            hub: str, headers: dict, fetch: Fetch) -> dict:
+            hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None) -> dict:
     """Collect a declared result only from the linked task. Tests remain a separate decision."""
     p = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
     if not p:
@@ -140,12 +176,21 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         raise DarwinError("invalid", "Specify the delivered change and its scope.")
     task = _task(hub, headers, fetch, task_id, p["agora_space"])
     if (task.get("id") != task_id or task.get("space_id") != p["agora_space"]
-            or task.get("status") != "done"):
+            or (task.get("status") != "done" and not (
+                verify_main and repo_map and task.get("status") == "approved"))):
         raise DarwinError("conflict", "The linked task must be closed in its own space.")
     commits = task.get("commits")
     if not isinstance(commits, list) or not commits or not all(
             isinstance(sha, str) and re.fullmatch(r"[a-fA-F0-9]{7,64}", sha) for sha in commits):
         raise DarwinError("conflict", "The task has no usable commit list.")
+    proof = {}
+    if task["status"] == "approved":
+        proof = _approved_main(task, repo_map)
+        latest = _task(hub, headers, fetch, task_id, p["agora_space"])
+        if any(latest.get(k) != task.get(k) for k in (
+                "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
+                "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
+            raise DarwinError("conflict", "The task changed while checking main. Reload before collecting.")
     # Use the same key as the historical importer. A repeated collection cannot
     # author a second receipt or silently promote a previously partial delivery.
     key = f"{p['key']}@{commits[-1]}"
@@ -154,7 +199,7 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         capability_key=p["capability_key"], repo=task.get("repo") or p["target"],
         commit_sha=commits[-1], implementation=implementation, verification="documentada",
         agora_space=p["agora_space"], agora_task=task_id,
-        declared={"what": what.strip(), "commits": commits, "agora_status": "done"})
+        declared={"what": what.strip(), "commits": commits, "agora_status": task["status"], **proof})
     return store.one("SELECT * FROM deliveries WHERE id=?", (did,))
 
 

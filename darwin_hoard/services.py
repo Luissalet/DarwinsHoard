@@ -468,7 +468,7 @@ class Services:
     def collect_delivery(self, **args) -> dict[str, Any]:
         from . import task_handoff
         hub, headers, fetch = self._hub_io()
-        return task_handoff.collect(self.store, hub=hub, headers=headers, fetch=fetch, **args)
+        return task_handoff.collect(self.store, repo_map=self.repo_map, hub=hub, headers=headers, fetch=fetch, **args)
 
     def hypothesis_steps(self, idea_id: int) -> dict[str, Any]:
         from . import task_handoff

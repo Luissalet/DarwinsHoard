@@ -350,6 +350,7 @@ class PostsArgs(BaseModel):
 
 
 class CollectArgs(BaseModel):
+    verify_main: bool = Field(False, strict=True, description="For an approved task awaiting closure, verify every reviewed commit on local main.")
     proposal_id: int = Field(ge=1)
     task_id: int = Field(ge=1)
     implementation: Literal["parcial", "integrada"]
@@ -835,7 +836,7 @@ TOOLS: list[Tool] = [
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
                           "A browser link to /?capture=<encoded address or text> prefills the quick-add form.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
-    Tool("darwin_collect_delivery", _d("Record a partial or complete delivery from the proposal's linked, closed Agora task. "
+    Tool("darwin_collect_delivery", _d("Record a partial or complete delivery from the proposal's linked Agora task. Requires closure unless verify_main is enabled for a reviewed integration. "
                                        "Uses the published commits and records what was delivered. Does not certify a test."),
          CollectArgs, ann(idempotent=True), lambda s, a: s.collect_delivery(**a.model_dump())),
     Tool("darwin_create_execution_task", _d("Open an execution task for a proposal or return the linked task, with its current status on request."),
