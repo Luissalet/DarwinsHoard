@@ -106,7 +106,57 @@ def proof_of(deliveries: list[dict[str, Any]]) -> str:
     return "documentos"
 
 
-def find(store: Store, *, query: str = "", state: str = "", target: str = "", channel: str = "", kind: str = "",
+def follow_up(row: dict, proposals: list[dict], deliveries: list[dict], target: str = "") -> dict:
+    """Separate evidence of exploration from work outstanding on specific proposals."""
+    record = (row.get("meta") or {}).get("review") or {}
+    verdict = record.get("verdict")
+    has_target = any(p.get("target") for p in proposals)
+    superseded = [p["id"] for p in proposals if not p.get("target") and p.get("origin") == "radar"
+                  and p["state"] == "pendiente" and (has_target or verdict == "sin_accion")]
+    units = [p for p in proposals if p["id"] not in superseded]
+    if target:
+        units = [p for p in units if p.get("target") == target]
+        deliveries = [d for d in deliveries if d.get("target") == target]
+    active = [p for p in units if p["state"] not in CLOSED_PROPOSAL_STATES]
+    remaining = []
+    for p in active:
+        count = sum(other.get("target") == p.get("target") for other in active)
+        if any(d["implementation"] == "integrada" and _delivers(d, p, count) for d in deliveries):
+            continue
+        remaining.append(p)
+    evidence = any(p["state"] != "pendiente" for p in units) or bool(deliveries)
+    if verdict == "reabrir" or (record and row["captures"] != record.get("captures")):
+        stage = "revisar"
+    elif verdict == "faltan_datos":
+        stage = "faltan_datos"
+    elif verdict:
+        stage = "revisada"
+    elif evidence:
+        stage = "con_decision"
+    else:
+        stage = "sin_revision"
+    actions = set()
+    for p in remaining:
+        actions.add({"aceptada": "implementar", "aplazada": "aplazada"}.get(p["state"], "decidir"))
+    if not units and not deliveries and verdict == "revisada":
+        actions.add("decidir")
+    for d in deliveries:
+        if d["implementation"] not in ("parcial", "sin_implementar"):
+            continue
+        if not any(other["implementation"] == "integrada" and
+                   all(other.get(k) == d.get(k) for k in ("proposal_id", "target", "capability_key")) for other in deliveries):
+            actions.add("implementar")
+    if any(d["implementation"] == "integrada" and d["verification"] != "probada" for d in deliveries):
+        actions.add("verificar")
+    if not actions and stage in ("revisada", "con_decision"):
+        actions.add("resuelta")
+    return {"stage": stage, "record": record, "actions": sorted(actions),
+            "open_ids": [p["id"] for p in remaining],
+            "pending_targets": sorted({p["target"] for p in remaining if p.get("target")}),
+            "superseded_ids": superseded}
+
+
+def find(store: Store, *, queue: str = "", query: str = "", state: str = "", target: str = "", channel: str = "", kind: str = "",
          pinned: Optional[bool] = None, radar_from: Optional[int] = None, radar_to: Optional[int] = None,
          order: str = "recent", limit: int = 50, offset: int = 0, with_fitness: bool = False,
          commented: Optional[bool] = None, ids: Optional[list[int]] = None) -> dict[str, Any]:
@@ -168,7 +218,10 @@ def find(store: Store, *, query: str = "", state: str = "", target: str = "", ch
         agg = _aggregate(p, d)
         if state and state != agg and state not in {x["state"] for x in p} and state not in {x["implementation"] for x in d}:
             continue
-        items.append(_summary(r, p, d, agg))
+        follow = follow_up(r, p, d, target)
+        if queue and queue != follow["stage"] and queue not in follow["actions"]:
+            continue
+        items.append({**_summary(r, p, d, agg), "follow_up": follow})
     said = replies.counts_by_source(store, [i["id"] for i in items])
     for it in items:
         it["own_comments"] = said.get(it["id"], {}).get("count", 0)
@@ -249,7 +302,9 @@ def genealogy(store: Store, *, source_id: Optional[int] = None, key: str = "", r
     fitness = fit.score(src, agg, text=fit.texts_by_source(store, [sid]).get(sid, ""), gaps=fit.gap_terms(store), own_comments=len(own))
     for cap in caps:
         cap["reply"] = replies.describe(cap, store)
-    return {"proof": proof_of(dels), "source": src, "aliases": aliases, "state": agg, "captures": caps, "ideas": ideas, "proposals": props,
+    reviews = [h for h in store.history_of("sources", sid) if h["field"] == "review"]
+    return {"follow_up": follow_up(src, props, dels), "reviews": reviews,
+            "proof": proof_of(dels), "source": src, "aliases": aliases, "state": agg, "captures": caps, "ideas": ideas, "proposals": props,
             "deliveries": dels, "fitness": fitness, "comments": comments, "own_comments": len(own)}
 
 

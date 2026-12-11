@@ -60,7 +60,7 @@ FRESH_S = 48 * 3600             # strict: rows changed this recently are searche
 VOCAB_TTL_S = 600               # strict: the word list is rebuilt when the data changes or after this long
 WORKERS = 4
 MAX_WORDS = 8                   # the local search reads the first 8 words
-FILTERS = ("state", "target", "channel", "kind", "pinned", "commented", "radar_from", "radar_to", "with_fitness")
+FILTERS = ("queue", "state", "target", "channel", "kind", "pinned", "commented", "radar_from", "radar_to", "with_fitness")
 _TOKEN = re.compile(r"[^\W_]+")     # runs of letters and digits, as Mopple's text index splits words
 MAX_TERMS = 64                  # Mopple reads at most this many words of a query
 #: Words Mopple's ``all``/``text`` matching drops from a query (its ``_paged.STOPWORDS``, docs/STORE.md «Paged recall»),

@@ -36,7 +36,18 @@ def _d(first: str, detail: str = "", synonyms: str = "") -> str:
     return "\n".join(p for p in (first, detail, ("Sinónimos: " + synonyms) if synonyms else "") if p)
 
 
+class ReviewArgs(BaseModel):
+    source_id: int = Field(ge=1)
+    verdict: Literal["revisada", "sin_accion", "faltan_datos", "reabrir"]
+    note: str = Field(min_length=1, max_length=1500)
+    captures: int = Field(ge=0, description="source.captures from darwin_source.")
+    revision: int = Field(ge=0, description="follow_up.record.revision, or 0 on the first review.")
+
+
 class FindArgs(BaseModel):
+    queue: Literal["", "sin_revision", "revisar", "faltan_datos", "revisada", "con_decision",
+                   "decidir", "implementar", "verificar", "aplazada", "resuelta"] = Field(
+        "", description="Exploration stage or outstanding action, scoped to target. Use instead of raw state for work queues.")
     query: str = Field("", max_length=300, description="Text, owner/repo, web URL, family address or radar number (#123).")
     state: str = Field("", max_length=30, description="Aggregate or proposal/implementation state to filter on.")
     target: str = Field("", max_length=60, description="App id (faustus, links, silver, hoardhub…).")
@@ -92,6 +103,7 @@ class WatchUpdateArgs(BaseModel):
 
 
 class ProposalsArgs(BaseModel):
+    current: bool = Field(False, description="Exclude generic pending radar entries superseded by app proposals or a no-action review.")
     state: str = Field("", max_length=30)
     target: str = Field("", max_length=60)
     origin: str = Field("", max_length=30, description="owner, agent, agora, radar, tracker…")
@@ -103,7 +115,7 @@ class ProposalsArgs(BaseModel):
 class FiltersArgs(BaseModel):
     action: Literal["list", "save", "delete"] = "list"
     name: str = Field("", max_length=60)
-    filter: dict[str, Any] = Field(default_factory=dict, description="query, state, target, channel, kind, pinned, order (as darwin_find).")
+    filter: dict[str, Any] = Field(default_factory=dict, description="query, queue, state, target, channel, kind, pinned, order (as darwin_find).")
 
 
 class PanelArgs(BaseModel):
@@ -413,7 +425,7 @@ def _shadow_find(s: Services, args: dict[str, Any], result: dict[str, Any], loca
     text = str(args.get("query") or "").strip()
     if not text or args.get("offset"):          # only text searches from the first page are comparable
         return
-    others = ("state", "target", "channel", "kind", "pinned", "commented", "radar_from", "radar_to")
+    others = ("queue", "state", "target", "channel", "kind", "pinned", "commented", "radar_from", "radar_to")
     filtered = any(args.get(k) not in (None, "") for k in others)
     s.shadow.submit(text, [mopple_shadow.hit_id(i["id"]) for i in result["items"]], local_ms,
                     filtered=filtered, limit=int(args.get("limit") or 50), lane=mopple_shadow.lane_of(args, filtered))
@@ -464,6 +476,15 @@ def _source_references(s: Services, a: SourceReferencesArgs) -> dict:
     except KeyError as exc:
         raise DarwinError("not_found", "No such discovery.") from exc
     return {"references": references}
+
+
+def _review_source(s: Services, a: ReviewArgs) -> dict[str, Any]:
+    try:
+        return s.store.record_review(**a.model_dump(), by=_actor(s))
+    except KeyError as exc:
+        raise DarwinError("not_found", "No such discovery.") from exc
+    except ValueError as exc:
+        raise DarwinError("review_conflict", str(exc)) from exc
 
 
 def _source_pin(s: Services, a: SourcePinArgs) -> dict[str, Any]:
@@ -716,6 +737,9 @@ TOOLS: list[Tool] = [
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
     Tool("darwin_edit_source", _d("Read or edit a discovery's title, summary and working note while keeping its identity."),
          EditSourceArgs, ann(idempotent=True), _edit_source),
+    Tool("darwin_review_source", _d("Record or reopen an exploration with its conclusion. Keeps all proposals and deliveries.",
+                                    "sin_accion retires a generic pending radar entry only. New captures return the source to revisar."),
+         ReviewArgs, ann(), _review_source),
     Tool("darwin_pin_source", _d("Read a discovery's pin, or set it for the pinned history filter."),
          SourcePinArgs, ann(idempotent=True), _source_pin),
     Tool("darwin_discovery_brief", _d("Read a discovery brief in Markdown with its source, proposals and deliveries."),
@@ -951,7 +975,7 @@ TOOLS: list[Tool] = [
     Tool("darwin_watch_update", _d("Pause, resume or delete a saved question, or mark its news as read."), WatchUpdateArgs, ann(), _watch_update),
     Tool("darwin_proposals", _d("Proposals (a discovery for an app) filtered by state, app, origin or words, newest change first, with counts per state.",
                                 synonyms="propuestas, qué se propuso, pendientes de decidir"), ProposalsArgs, ann(read_only=True),
-         lambda s, a: views.proposals(s.store, state=a.state, target=a.target, origin=a.origin, query_text=a.query, limit=a.limit, offset=a.offset)),
+         lambda s, a: views.proposals(s.store, current=a.current, state=a.state, target=a.target, origin=a.origin, query_text=a.query, limit=a.limit, offset=a.offset)),
     Tool("darwin_saved_filters", _d("List, save or delete named filters of the discovery history; darwin_find applies one with saved=<name>.",
                                     synonyms="filtros guardados, vistas guardadas"), FiltersArgs, ann(idempotent=True), _filters),
     Tool("darwin_panel", _d("What Darwin knows about one app (or the whole family): open discoveries worth a look, proposals by state, gaps, recent "

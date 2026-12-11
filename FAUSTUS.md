@@ -44,6 +44,8 @@ The attribution fields in the WhatsApp panel configure the owner’s display nam
 | Search GitHub for the top gaps | `darwin_radar_run` (`add: true` registers the new repositories; link collections are left out; `web: true` also searches the keyless web and reports or registers the pages) |
 | «Avísame cuando…» | `darwin_watch_add`, `darwin_watches`, `darwin_watches_check` (notify only with news), `darwin_watch_update` |
 | Proposals across the family | `darwin_proposals` (state, app, origin, words) |
+| Review a discovery | Read `darwin_source`, then use `darwin_review_source` with its capture count, review revision (initially 0), verdict and conclusion. This preserves proposals and deliveries. New captures appear in `darwin_find` with queue `revisar`. |
+| Follow-up | Use `darwin_find` with queue `sin_revision`, `con_decision`, `revisada`, `faltan_datos` or `revisar` for evidence. Work queues `decidir`, `implementar`, `verificar`, `aplazada` can overlap. `resuelta` has no open work. Use target to scope actions. `darwin_proposals` with current=true excludes superseded pending radar entries. |
 | Named history filters | `darwin_saved_filters`, then `darwin_find` with `saved` |
 | What Darwin knows about one Hoard (or the family) | `darwin_panel` (`app`, `space` or `project`; what Faustus's project overview shows) |
 

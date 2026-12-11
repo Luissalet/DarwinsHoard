@@ -248,7 +248,40 @@ $('btn-tree-refresh').addEventListener('click', async () => {
 
 // ------------------------------------------------------------------ history
 
+const reviewLabels = {
+  sin_revision: label('Sin revisión acreditada', 'No review evidence'), revisar: label('Volver a revisar', 'Review again'),
+  faltan_datos: label('Faltan datos', 'Missing evidence'), con_decision: label('Con decisión previa', 'Prior decision'),
+  revisada: label('Revisada', 'Reviewed'), decidir: label('Por decidir', 'Decide'),
+  implementar: label('Por implementar', 'Implement'), verificar: label('Por verificar', 'Verify'),
+  aplazada: label('Aplazada', 'Deferred'), resuelta: label('Sin trabajo abierto', 'No open work'),
+  sin_accion: label('Sin actuación', 'No action'), reabrir: label('Reabrir', 'Reopen'),
+};
+function reviewLine(f) {
+  if (!f) return '';
+  const badges = [f.stage, ...f.actions].map(k => esc(reviewLabels[k] || k));
+  return `<div class="review-line">${badges.join(' · ')}</div>`;
+}
+function reviewPanel(g) {
+  const f = g.follow_up;
+  if (!f) return '';
+  const h = g.reviews || [];
+  const options = ['revisada','sin_accion','faltan_datos','reabrir'].map(k => `<option value="${k}">${esc(reviewLabels[k])}</option>`);
+  return `<section class="review-box">
+    ${reviewLine(f)}
+    ${f.pending_targets.length ? `<div>${label('Trabajo abierto en', 'Open work in')} ${f.pending_targets.map(appChip).join('')}</div>` : ''}
+    ${f.record.at ? `<p>${esc(reviewLabels[f.record.verdict])} · ${whenFull(f.record.at)}<br>${esc(f.record.note)}</p>` : ''}
+    ${f.record.at && f.record.captures !== g.source.captures ? `<p>${label('Han cambiado las apariciones desde la última revisión.', 'Captures have changed since the last review.')}</p>` : ''}
+    <div class="meta">${label('La revisión conserva las decisiones por app y las entregas. Sin actuación retira solo el pendiente genérico del radar.', 'Reviews keep app decisions and deliveries. No action retires only a generic pending radar item.')}</div>
+    <form class="inline-form" id="review-form">
+      <select aria-label="${label('Resultado', 'Outcome')}" id="review-verdict">${options.join('')}</select>
+      <input id="review-note" required maxlength="1500" aria-label="${label('Conclusión', 'Conclusion')}" placeholder="${label('Conclusión y evidencia', 'Conclusion and evidence')}">
+      <button class="btn small" type="submit">${label('Guardar revisión', 'Save review')}</button>
+    </form>
+    ${h.length ? `<details><summary>${label('Historial de revisión', 'Review history')} (${h.length})</summary>${h.map(r => `<p class="hist">${whenFull(r.at)} · ${esc(reviewLabels[r.new] || r.new)} · ${esc(r.note)}</p>`).join('')}</details>` : ''}
+  </section>`;
+}
 function fillStaticFilters() {
+  for (const [k, l] of Object.entries(reviewLabels).filter(([k]) => !['sin_accion','reabrir'].includes(k))) $('f-queue').add(new Option(l, k));
   for (const k of ['integrada', 'mixta', 'parcial', 'aceptada', 'investigando', 'pendiente', 'aplazada', 'cubierta', 'descartada', 'sin_propuesta']) {
     const o = document.createElement('option'); o.value = k; o.textContent = STATE_LABEL[k]; $('f-state').appendChild(o);
   }
@@ -256,12 +289,12 @@ function fillStaticFilters() {
   const saved = JSON.parse(store('darwin.filters') || '{}');
   for (const [id, v] of Object.entries(saved)) { const el = $(id); if (!el) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
 }
-function saveFilters() { store('darwin.filters', JSON.stringify({ 'f-state': $('f-state').value, 'f-channel': $('f-channel').value, 'f-order': $('f-order').value, 'f-pinned': $('f-pinned').checked, 'f-commented': $('f-commented').checked })); }
+function saveFilters() { store('darwin.filters', JSON.stringify({ 'f-queue': $('f-queue').value, 'f-state': $('f-state').value, 'f-channel': $('f-channel').value, 'f-order': $('f-order').value, 'f-pinned': $('f-pinned').checked, 'f-commented': $('f-commented').checked })); }
 for (const k of PROPOSAL_STATES) { const o = document.createElement('option'); o.value = k; o.textContent = STATE_LABEL[k]; $('p-state').appendChild(o); }
 for (const [k, l] of [['owner', label('Persona responsable', 'Owner')], ['agent', 'Agente'], ['agora', 'Ágora'], ['radar', 'Radar'], ['tracker', 'Seguimiento'], ['guide', 'Guía']]) { const o = document.createElement('option'); o.value = k; o.textContent = l; $('p-origin').appendChild(o); }
 
 // saved filters (named, kept by Darwin so agents can use them with darwin_find saved=<name>)
-const FILTER_FIELDS = { query: 'f-q', state: 'f-state', target: 'f-target', channel: 'f-channel', order: 'f-order' };
+const FILTER_FIELDS = { query: 'f-q', queue: 'f-queue', state: 'f-state', target: 'f-target', channel: 'f-channel', order: 'f-order' };
 state.filters = {};
 async function loadSavedFilters() {
   try {
@@ -298,12 +331,12 @@ $('f-delete').addEventListener('click', async () => {
 
 let qTimer = 0;
 $('f-q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.page = 0; loadHistory(); }, 250); });
-for (const id of ['f-state', 'f-target', 'f-channel', 'f-order', 'f-pinned', 'f-commented']) $(id).addEventListener('change', () => { state.page = 0; saveFilters(); loadHistory(); });
+for (const id of ['f-queue', 'f-state', 'f-target', 'f-channel', 'f-order', 'f-pinned', 'f-commented']) $(id).addEventListener('change', () => { state.page = 0; saveFilters(); loadHistory(); });
 $('pg-prev').addEventListener('click', () => { if (state.page > 0) { state.page--; loadHistory(); } });
 $('pg-next').addEventListener('click', () => { state.page++; loadHistory(); });
 
 async function loadHistory() {
-  const params = new URLSearchParams({ q: $('f-q').value, state: $('f-state').value, target: $('f-target').value, channel: $('f-channel').value,
+  const params = new URLSearchParams({ q: $('f-q').value, queue: $('f-queue').value, state: $('f-state').value, target: $('f-target').value, channel: $('f-channel').value,
     order: $('f-order').value, limit: state.pageSize, offset: state.page * state.pageSize });
   if ($('f-pinned').checked) params.set('pinned', 'true');
   if ($('f-commented').checked) params.set('commented', 'true');
@@ -318,7 +351,7 @@ async function loadHistory() {
     tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" class="${state.selected === i.id ? 'sel' : ''}">
       <td class="num">${i.radar_no ?? ''}</td>
       <td><div class="t-title"><button type="button" class="discovery-link">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</button></div>${i.own_comment ? `<div class="t-owner" title="${esc(i.own_comment)}">${esc(i.own_comment)}</div>` : ''}<div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
-      <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">💬 ${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${chip(i.state)}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
+      <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">💬 ${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${reviewLine(i.follow_up)}${chip(i.state)}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
       <td>${i.targets.map(appChip).join('')}</td>
       <td class="num">${i.captures}</td><td class="meta">${when(i.last_seen)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada con esos filtros.</td></tr>';
     tb.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', async (event) => {
@@ -350,6 +383,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
     const content = `
       <div class="detail-heading"><h2>${meta.pinned ? '📌 ' : ''}${esc(title)}</h2><button class="btn small ghost related-jump" type="button" hidden></button></div>
       <div>${chip(g.state)} ${proofChip(g.proof)} ${s.kind ? `<span class="chip">${esc(s.kind)}</span>` : ''} ${s.legacy_radar_no ? `<span class="chip">radar #${s.legacy_radar_no}</span>` : ''}</div>
+      ${reviewPanel(g)}
       <dl class="kv" style="margin-top:10px">
         ${s.url ? `<dt>${label('Enlace', 'Link')}</dt><dd>${webLink(s.url)}</dd>` : ''}
         ${s.stars ? `<dt>${label('Estrellas', 'Stars')}</dt><dd>${esc(s.stars)}</dd>` : ''}
@@ -364,6 +398,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
       ${g.ideas?.length ? `<h4>Ideas (${g.ideas.length})</h4>${g.ideas.map((idea) => `<div class="item" id="idea-${idea.id}" tabindex="-1"><b>${esc(idea.title || 'Idea')}</b>${idea.benefit ? `<div class="body">${esc(idea.benefit)}</div>` : ''}</div>`).join('')}` : ''}
       <h4>${label('Propuestas', 'Proposals')} (${g.proposals.length})</h4>
       ${g.proposals.map((p) => `<div class="item" id="proposal-${p.id}" tabindex="-1"><div class="head">${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}${chip(p.state)}
+          ${g.follow_up?.superseded_ids.includes(p.id) ? `<span class="meta">${label('Solo histórico · fuera de la cola', 'History only · outside queue')}</span>` : ''}
           <span class="meta">${esc(CHANNEL_LABEL[p.origin] || p.origin || '')}${p.agora_task ? ` · Ágora ${esc(p.agora_space)} #${p.agora_task}` : ''}</span></div>
         ${p.reason ? `<div class="body">${esc(p.reason)}</div>` : ''}
         ${p.history.length ? `<div class="hist">${p.history.map((h) => `${whenFull(h.at)}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)}${h.note ? ` (${esc(h.note)})` : ''}`).join('<br>')}</div>` : ''}
@@ -395,6 +430,22 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
         <darwin-related uri="hoard://darwin/source/${id}" item-title="${esc(title)}" lang="${label('es', 'en')}" limit="6"
           private-label="${label('Elemento privado: no se consulta la memoria.', 'Private item: the memory is not asked.')}"></darwin-related></div>`;
     }
+    $('review-form')?.addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = form.querySelector('button');
+      button.disabled = true;
+      try {
+        await call('darwin_review_source', {source_id: id, captures: s.captures, revision: g.follow_up.record.revision || 0,
+          verdict: $('review-verdict').value, note: $('review-note').value.trim()});
+        toast(label('Revisión guardada.', 'Review saved.'));
+        if (state.selected === id && form.isConnected) {
+          form.reset();
+          await openDetail(id, {preserveDrafts: true});
+        }
+        loadHistory();
+      } catch (e) { fail(e); } finally { button.disabled = false; }
+    });
     el.querySelectorAll('[data-discuss]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.discuss, true)));
     el.querySelectorAll('[data-thread]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.thread, false)));
     el.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', async () => {
@@ -970,13 +1021,13 @@ const ORIGIN_LABEL = { owner: label('Persona responsable', 'Owner'), agent: 'Age
 state.pPage = 0;
 let pTimer = 0;
 $('p-q').addEventListener('input', () => { clearTimeout(pTimer); pTimer = setTimeout(() => { state.pPage = 0; loadProposals(); }, 250); });
-for (const id of ['p-state', 'p-target', 'p-origin']) $(id).addEventListener('change', () => { state.pPage = 0; loadProposals(); });
+for (const id of ['p-current', 'p-state', 'p-target', 'p-origin']) $(id).addEventListener('change', () => { state.pPage = 0; loadProposals(); });
 $('p-prev').addEventListener('click', () => { if (state.pPage > 0) { state.pPage--; loadProposals(); } });
 $('p-next').addEventListener('click', () => { state.pPage++; loadProposals(); });
 
 async function loadProposals() {
   const size = 80;
-  const params = new URLSearchParams({ state: $('p-state').value, target: $('p-target').value, origin: $('p-origin').value, q: $('p-q').value, limit: size, offset: state.pPage * size });
+  const params = new URLSearchParams({ current: $('p-current').checked, state: $('p-state').value, target: $('p-target').value, origin: $('p-origin').value, q: $('p-q').value, limit: size, offset: state.pPage * size });
   try {
     const r = await api(`/api/proposals?${params}`);
     const pages = Math.max(1, Math.ceil(r.total / size));

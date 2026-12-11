@@ -25,6 +25,7 @@ Part of the Hoard family (Faustus copilot, Hoard Hub window, MCP bridge). The ap
 ## What it does
 
 **Discoveries**
+- **Follow-up**. Filter history by exploration stage, prior decision or work left to decide, implement or verify. Record a conclusion with evidence in the discovery. New captures bring it back for review. The proposals page defaults to current entries. Clear the current-only checkbox to see generic radar entries superseded by app proposals or a no-action review.
 - **Historial**: discoveries filterable by text, `owner/repo`, URL or radar number, state, app, origin and pinned ones, in several orders. Each opens its genealogy with appearances (including file and line when available), proposals per app with their history, deliveries with commits and any recorded evidence of integration.
 - **Añadir** box: takes a URL, `owner/repo` or free text and returns the existing record when there is one. Sources are deduplicated by canonical key (`repo:owner/name`, canonical `url:` without tracking parameters, or `idea:<hash>`).
 - Saved filters, reusable by name from the list and by agents.

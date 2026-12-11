@@ -46,10 +46,10 @@ def overview(request: Request):
 
 
 @router.get("/api/discoveries")
-def discoveries(request: Request, q: str = "", state: str = "", target: str = "", channel: str = "", kind: str = "",
+def discoveries(request: Request, queue: str = "", q: str = "", state: str = "", target: str = "", channel: str = "", kind: str = "",
                 pinned: Optional[bool] = None, commented: Optional[bool] = None, radar_from: Optional[int] = None, radar_to: Optional[int] = None,
                 order: str = "recent", limit: int = 50, offset: int = 0):
-    return tool(request, "darwin_find", {"query": q, "state": state, "target": target, "channel": channel, "kind": kind,
+    return tool(request, "darwin_find", {"queue": queue, "query": q, "state": state, "target": target, "channel": channel, "kind": kind,
                                          "pinned": pinned, "commented": commented, "radar_from": radar_from, "radar_to": radar_to, "order": order,
                                          "limit": max(1, min(limit, 500)), "offset": max(0, offset)})
 
@@ -256,8 +256,8 @@ def watches_delete(request: Request, watch_id: int):
 
 
 @router.get("/api/proposals")
-def proposals_get(request: Request, state: str = "", target: str = "", origin: str = "", q: str = "", limit: int = 100, offset: int = 0):
-    return tool(request, "darwin_proposals", {"state": state, "target": target, "origin": origin, "query": q,
+def proposals_get(request: Request, current: bool = False, state: str = "", target: str = "", origin: str = "", q: str = "", limit: int = 100, offset: int = 0):
+    return tool(request, "darwin_proposals", {"current": current, "state": state, "target": target, "origin": origin, "query": q,
                                               "limit": max(1, min(limit, 500)), "offset": max(0, offset)})
 
 

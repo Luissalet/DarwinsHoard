@@ -299,6 +299,7 @@ class Store:
         c.execute("INSERT OR IGNORE INTO source_aliases(alias, source_id) VALUES (?,?)", (alias, tid))
         c.execute("UPDATE sources SET first_seen=MIN(first_seen, (SELECT first_seen FROM sources WHERE id=?)), "
                   "last_seen=MAX(last_seen, (SELECT last_seen FROM sources WHERE id=?)) WHERE id=?", (sid, sid, tid))
+        c.execute("UPDATE history SET entity_id=? WHERE entity='sources' AND field='review' AND entity_id=?", (tid, sid))
         c.execute("DELETE FROM sources WHERE id=?", (sid,))
         c.execute("UPDATE sources SET captures=(SELECT COUNT(*) FROM capture_sources WHERE source_id=?) WHERE id=?", (tid, tid))
 
@@ -363,6 +364,25 @@ class Store:
                 columns = ", ".join(note_assignment if key == "working_note" else f"{key}=?" for key in changed)
                 c.execute(f"UPDATE sources SET {columns}, updated=? WHERE id=?", (*changed.values(), time.time(), source_id))
             return {**dict(current), **changed}
+
+    def record_review(self, source_id: int, verdict: str, note: str, captures: int, revision: int, by: str) -> dict:
+        """Save a conclusion against exactly the evidence the reviewer saw."""
+        if verdict not in {"revisada", "sin_accion", "faltan_datos", "reabrir"} or not note.strip():
+            raise ValueError("Choose a review outcome and give a reason.")
+        with self.tx() as c:
+            row = c.execute("SELECT meta, captures FROM sources WHERE id=?", (source_id,)).fetchone()
+            if row is None:
+                raise KeyError(source_id)
+            old = json.loads(row["meta"] or "{}").get("review") or {}
+            if captures != row["captures"] or revision != old.get("revision", 0):
+                raise ValueError("La ficha ha cambiado. Vuelve a abrirla para revisar las novedades.")
+            now = time.time()
+            review = dict(verdict=verdict, note=note.strip(), at=now, captures=captures, revision=revision + 1)
+            c.execute("UPDATE sources SET meta=json_set(COALESCE(meta, '{}'), '$.review', json(?)), updated=? WHERE id=?",
+                      (_j(review), now, source_id))
+            c.execute("INSERT INTO history(entity, entity_id, field, old, new, at, by, note) VALUES (?,?,?,?,?,?,?,?)",
+                      ("sources", source_id, "review", old.get("verdict", ""), verdict, now, by, note.strip()))
+            return review
 
     def source_pin(self, source_id: int, pinned: bool | None = None) -> bool | None:
         if pinned is None:

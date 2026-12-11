@@ -10,13 +10,17 @@ from typing import Any, Optional
 from . import query
 from .store import OPEN_GAP_SQL, PROPOSAL_STATES, Store
 
-FILTER_KEYS = ("query", "state", "target", "channel", "kind", "pinned", "commented", "order")
+FILTER_KEYS = ("queue", "query", "state", "target", "channel", "kind", "pinned", "commented", "order")
 FAMILY_SPACES = {"research", "ecosystem", "familia", "family", "hoards", "darwin-family"}
 
 
-def proposals(store: Store, *, state: str = "", target: str = "", origin: str = "", query_text: str = "",
+def proposals(store: Store, *, current: bool = False, state: str = "", target: str = "", origin: str = "", query_text: str = "",
               limit: int = 100, offset: int = 0) -> dict[str, Any]:
-    where, args = ["1=1"], []
+    # Keep the full ledger addressable. An app decision replaces only the radar placeholder.
+    scope = """NOT (COALESCE(p.target,'')='' AND COALESCE(p.origin,'')='radar' AND p.state='pendiente'
+               AND (EXISTS (SELECT 1 FROM proposals a WHERE a.source_id=p.source_id AND COALESCE(a.target,'')<>'')
+                    OR COALESCE(json_extract(s.meta,'$.review.verdict'),'')='sin_accion'))""" if current else "1=1"
+    where, args = [scope], []
     if state:
         where.append("p.state=?")
         args.append(state)
@@ -41,9 +45,12 @@ def proposals(store: Store, *, state: str = "", target: str = "", origin: str = 
                    "p.agora_thread, p.created, p.updated, s.title, s.repo, s.url, s.legacy_radar_no AS radar_no "
                    f"FROM proposals p LEFT JOIN sources s ON s.id=p.source_id WHERE {sql_where} "
                    "ORDER BY p.updated DESC, p.id DESC LIMIT ? OFFSET ?", [*args, limit, offset])
-    counts = {r["state"]: r["n"] for r in store.q("SELECT state, COUNT(*) AS n FROM proposals GROUP BY state")}
+    counts = {r["state"]: r["n"] for r in store.q(
+        "SELECT p.state, COUNT(*) AS n FROM proposals p LEFT JOIN sources s ON s.id=p.source_id "
+        f"WHERE {scope} GROUP BY p.state")}
     origins: dict[str, int] = {}
-    for row in store.q("SELECT substr(origin, 1, instr(origin || ':', ':') - 1) AS origin, COUNT(*) AS n FROM proposals GROUP BY 1"):
+    for row in store.q("SELECT substr(origin, 1, instr(origin || ':', ':') - 1) AS origin, COUNT(*) AS n "
+                       f"FROM proposals p LEFT JOIN sources s ON s.id=p.source_id WHERE {scope} GROUP BY 1"):
         role = store.origin_role(row["origin"]) or "?"
         origins[role] = origins.get(role, 0) + row["n"]
     for row in rows:

@@ -94,7 +94,8 @@
     <section class="view" id="view-history">
       <div class="filters" id="filters">
         <input id="f-q" placeholder="Buscar: texto, owner/repo, URL o #número" aria-label="Buscar">
-        <select id="f-state" aria-label="Estado"><option value="">Cualquier estado</option></select>
+        <select id="f-queue" aria-label="Seguimiento"><option value="">Todo el seguimiento</option></select>
+        <select id="f-state" aria-label="Estado"><option value="">Estado histórico o actual</option></select>
         <select id="f-target" aria-label="App"><option value="">Cualquier app</option></select>
         <select id="f-channel" aria-label="Origen"><option value="">Cualquier origen</option></select>
         <select id="f-order" aria-label="Orden">
@@ -127,6 +128,7 @@
     <section class="view" id="view-proposals">
       <div class="filters">
         <input id="p-q" placeholder="Buscar en propuestas" aria-label="Buscar en propuestas">
+        <label class="check" title="Oculta las entradas genéricas del radar sustituidas por propuestas por aplicación o revisadas sin actuación"><input type="checkbox" id="p-current" checked> Solo vigentes</label>
         <select id="p-state" aria-label="Estado"><option value="">Cualquier estado</option></select>
         <select id="p-target" aria-label="App"><option value="">Cualquier app</option></select>
         <select id="p-origin" aria-label="Quién la propuso"><option value="">Cualquier origen</option></select>

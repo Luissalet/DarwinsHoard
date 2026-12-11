@@ -25,6 +25,7 @@ Forma parte de la familia Hoard (copiloto de Faustus, ventana del Hoard Hub, pue
 ## Qué hace
 
 **Hallazgos**
+- **Seguimiento**. En Historial, filtra por revisión, decisión previa o trabajo pendiente de decidir, implementar o verificar. Guarda la conclusión y su evidencia en la ficha. Las nuevas apariciones vuelven a revisión. Propuestas muestra por defecto las vigentes. Desmarca Solo vigentes para recuperar también las entradas genéricas del radar sustituidas por propuestas por aplicación o por una revisión sin actuación.
 - **Historial**: hallazgos filtrables por texto, `owner/repo`, URL o número de radar, estado, app, origen y marca 📌, en varios órdenes. Cada uno abre su genealogía con apariciones (incluidos fichero y línea cuando constan), propuestas por app con su historial, entregas con commits y las pruebas de integración registradas.
 - Caja **Añadir**: acepta una URL, `owner/repo` o texto libre y devuelve el registro existente si lo hay. Las fuentes se deduplican por clave canónica (`repo:owner/name`, `url:` canónica sin parámetros de seguimiento, o `idea:<hash>`).
 - Filtros guardados, reutilizables por nombre desde la lista y por los agentes.
