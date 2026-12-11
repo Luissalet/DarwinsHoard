@@ -175,6 +175,18 @@ table.list tr.sel td { background: var(--hoard-accent-soft); }
 #p-work strong { margin-inline-start: 5px; font-variant-numeric: tabular-nums; }
 #p-list .receipt { display: block; color: var(--hoard-accent-strong); font-size: 12px; }
 #p-list select { max-width: 130px; }
+@media (max-width: 840px) {
+  #p-list, #p-list tbody { display: block; }
+  #p-list thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden; }
+  #p-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    border-bottom: 1px solid var(--hoard-border); padding: 8px; }
+  #p-list td { border: 0; padding: 4px; min-width: 0; overflow-wrap: anywhere; }
+  #p-list td:first-child, #p-list .next-work, #p-list td:nth-child(6) { grid-column: 1 / -1; }
+  #p-list .next-work { font-weight: 600; color: var(--hoard-accent-strong); }
+  #p-list td:nth-child(5) { order: 1; }
+  #p-list td:last-child { order: 2; }
+  #view-proposals .pager { flex-wrap: wrap; gap: 5px; }
+}
 #view-research .card { margin-bottom: 14px; }
 #view-research .item .actions, #view-research .item .body { margin-top: 4px; }
 .ask-path { margin: 2px 0; }

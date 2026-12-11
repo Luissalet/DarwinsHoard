@@ -48,9 +48,6 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
                     OR COALESCE(json_extract(s.meta,'$.review.verdict'),'')='sin_accion'))"""
     scope = "NOT " + historical if current else "1=1"
     where, args = [scope], []
-    if state:
-        where.append("p.state=?")
-        args.append(state)
     if target:
         where.append("p.target=?")
         args.append(target)
@@ -75,7 +72,7 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
     for d in store.q("SELECT id, source_id, proposal_id, target, capability_key, implementation, verification "
                      "FROM deliveries ORDER BY id DESC"):
         by_source[d["source_id"]].append(d)
-    steps = Counter()
+    steps, states = Counter(), Counter()
     rows = []
     total = 0
     for p in store.q("SELECT p.id, p.source_id, p.target, p.state, p.reason, p.origin, p.capability_key, p.agora_space, "
@@ -85,6 +82,10 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
         sibling_count = siblings[p["source_id"], p["target"]]
         receipts = [d for d in by_source[p["source_id"]] if _matches_receipt(p, d, sibling_count)]
         step = _proposal_work(p, receipts)
+        if not work or step == work:
+            states[p["state"]] += 1
+        if state and p["state"] != state:
+            continue
         steps[step] += 1
         if work and step != work:
             continue
@@ -109,6 +110,7 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
             raw_origin = row["origin"]
             row["origin_actor"] = raw_origin.removeprefix("owner:") if raw_origin != "owner" else ""
     return {"total": total, "offset": offset, "limit": limit, "items": rows, "counts": {k: counts.get(k, 0) for k in PROPOSAL_STATES},
+            "state_counts": {k: states[k] for k in PROPOSAL_STATES},
             "origins": origins, "work_counts": {k: steps[k] for k in WORK}}
 
 

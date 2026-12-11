@@ -97,6 +97,9 @@ def test_steps_by_destination_preserve_state_and_show_proof(store):
     r = views.proposals(store, target="one", work="implementar", limit=1)
     assert r["items"][0]["id"] == b and r["work_counts"]["resuelta"] == 1
     assert sum(r["work_counts"].values()) == 2
+    assert sum(r["state_counts"].values()) == 1 and r["state_counts"]["aceptada"] == 1
+    assert sum(r["counts"].values()) == 4
+    assert views.proposals(store, target="one", state="pendiente")["work_counts"]["resuelta"] == 1
     assert views.proposals(store, work="historica", current=True)["total"] == 0
     assert views.proposals(store, work="historica")["total"] == 1
     assert views.proposals(store, work="aplazada")["total"] == 1

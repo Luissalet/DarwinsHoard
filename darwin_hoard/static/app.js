@@ -1078,16 +1078,16 @@ async function loadProposals() {
     if (!r.items.length && state.pPage) { state.pPage = 0; return loadProposals(); }
     workButtons(r.work_counts);
     const pages = Math.max(1, Math.ceil(r.total / size));
-    $('p-count').textContent = `${r.total.toLocaleString('es-ES')} propuestas`;
+    $('p-count').textContent = `${r.total.toLocaleString('es-ES')} ${r.total === 1 ? label('propuesta', 'proposal') : label('propuestas', 'proposals')}`;
     $('p-info').textContent = `Página ${state.pPage + 1} de ${pages}`;
     $('p-prev').disabled = state.pPage === 0; $('p-next').disabled = state.pPage + 1 >= pages;
-    bars($('p-counts'), PROPOSAL_STATES.filter((k) => r.counts[k]).map((k) => [k, r.counts[k], STATE_LABEL[k]]), (k) => { $('p-state').value = k; state.pPage = 0; loadProposals(); });
+    bars($('p-counts'), PROPOSAL_STATES.filter((k) => r.state_counts[k]).map((k) => [k, r.state_counts[k], STATE_LABEL[k]]), (k) => { $('p-state').value = k; state.pPage = 0; loadProposals(); });
     const tb = $('p-list').querySelector('tbody');
     tb.innerHTML = r.items.map((p) => `<tr data-source="${p.source_id || ''}">
       <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? 'radar #' + p.radar_no + ' · ' : ''}${esc(p.url || '')}</div></td>
       <td>${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}</td>
       <td><select data-pstate="${p.id}" aria-label="Estado">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select></td>
-      <td>${workCell(p)}</td>
+      <td class="next-work">${workCell(p)}</td>
       <td class="meta">${esc(p.origin_actor || ORIGIN_LABEL[p.origin_role || (p.origin || '').split(':')[0]] || p.origin || '')}${p.agora_task ? ` · Ágora #${p.agora_task}` : ''}</td>
       <td class="meta">${esc((p.reason || '').slice(0, 160))}</td><td class="meta">${when(p.updated)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada con esos filtros.</td></tr>';
     tb.querySelectorAll('.receipt').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
