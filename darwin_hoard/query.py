@@ -33,8 +33,7 @@ def _delivers(d: dict[str, Any], p: dict[str, Any], open_in_target: int) -> bool
     * a delivery linked to a proposal (``proposal_id``) fulfils that proposal only;
     * otherwise a proposal without a target (a radar line that named no app) is fulfilled by any delivery;
     * otherwise the target must match, and when both name a capability it must be the same one;
-    * a delivery that names no capability fulfils a capability-specific proposal only when that proposal is the only open
-      one for its target (two open capabilities of one app are never closed by one unnamed delivery)."""
+    * if either capability is unnamed the app must have a single open proposal."""
     if d.get("proposal_id") is not None and p.get("id") is not None:
         return d["proposal_id"] == p["id"] and (not p.get("target") or d.get("target") == p["target"])
     if not p.get("target"):
@@ -44,9 +43,7 @@ def _delivers(d: dict[str, Any], p: dict[str, Any], open_in_target: int) -> bool
     d_cap, p_cap = d.get("capability_key") or "", p.get("capability_key") or ""
     if d_cap and p_cap:
         return d_cap == p_cap
-    if p_cap and not d_cap:
-        return open_in_target <= 1
-    return True
+    return open_in_target == 1
 
 
 def _aggregate(proposals: list[dict[str, Any]], deliveries: list[Any]) -> str:

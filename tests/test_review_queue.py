@@ -121,6 +121,15 @@ def test_filter_and_page_cannot_make_legacy_receipt_unique(store):
     assert views.proposals(store, work="verificar")["items"][0]["receipts"] == [2]
 
 
+def test_unnamed_receipt_cannot_close_two_unnamed_proposals(store):
+    ids = [store.upsert_proposal(key=k, source_id=1, target="one", state="aceptada") for k in ("a", "b")]
+    store.upsert_delivery(key="generic", source_id=1, target="one", implementation="integrada", verification="probada")
+    row = query.find(store)["items"][0]
+    assert row["state"] == "mixta" and sorted(row["follow_up"]["open_ids"]) == ids
+    assert row["follow_up"]["actions"] == ["implementar"]
+    assert views.proposals(store, work="implementar")["total"] == 2
+
+
 def test_collect_only_closed_linked_result_and_keep_test_separate(store):
     from darwin_hoard import task_handoff
     from darwin_hoard.errors import DarwinError

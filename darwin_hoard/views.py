@@ -24,8 +24,6 @@ def _matches_receipt(p: dict, d: dict, siblings: int) -> bool:
     if d["proposal_id"] is None:
         if not p["source_id"] or not p["target"] or p["state"] in query.CLOSED_PROPOSAL_STATES:
             return False
-        if siblings != 1 and not (p["capability_key"] and d["capability_key"] == p["capability_key"]):
-            return False
     return query._delivers(d, p, siblings)
 
 
