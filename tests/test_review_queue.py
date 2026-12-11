@@ -66,3 +66,20 @@ def test_missing_reopen_and_merge(store):
     store.correct_source(1, target)
     assert len(query.genealogy(store, source_id=target)["reviews"]) == 2
 
+
+def test_late_capture_link_reopens_once(store):
+    store.record_review(1, "sin_accion", "No change", 0, 0, "agent")
+    store.add_capture(capture_key="late", channel="manual")
+    for _ in range(2):
+        store.add_capture(capture_key="late", channel="manual", source_id=1)
+    g = query.genealogy(store, source_id=1)
+    assert g["source"]["captures"] == len(g["captures"]) == 1
+    assert g["follow_up"]["stage"] == "revisar"
+
+
+def test_final_receipt_for_same_proposal_supersedes_partial(store):
+    p = store.upsert_proposal(key="p", target="app", source_id=1, capability_key="blend", state="aceptada")
+    store.upsert_delivery(key="early", source_id=1, proposal_id=p, target="app", implementation="parcial")
+    store.upsert_delivery(key="final", source_id=1, proposal_id=p, target="app", capability_key="blend",
+                          implementation="integrada", verification="probada")
+    assert query.find(store)["items"][0]["follow_up"]["actions"] == ["resuelta"]

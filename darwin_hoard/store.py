@@ -440,7 +440,7 @@ class Store:
             row = c.execute("SELECT id, source_id FROM captures WHERE capture_key=?", (capture_key,)).fetchone()
             if row is not None:
                 if source_id and not row["source_id"]:
-                    c.execute("UPDATE captures SET source_id=? WHERE id=?", (source_id, row["id"]))
+                    self._link_capture(c, row["id"], source_id)
                 return int(row["id"]), False
             cur = c.execute(
                 "INSERT INTO captures(capture_key, channel, source_id, at, author, chat, text, url, attachment, provenance, declared, created) "
@@ -474,10 +474,14 @@ class Store:
 
     def link_capture(self, capture_id: int, source_id: int) -> None:
         with self.tx() as c:
-            cur = c.execute("INSERT OR IGNORE INTO capture_sources(capture_id, source_id) VALUES (?,?)", (capture_id, source_id))
-            if cur.rowcount:
-                c.execute("UPDATE sources SET captures=captures+1 WHERE id=?", (source_id,))
-            c.execute("UPDATE captures SET source_id=COALESCE(source_id, ?) WHERE id=?", (source_id, capture_id))
+            self._link_capture(c, capture_id, source_id)
+
+    @staticmethod
+    def _link_capture(c: sqlite3.Connection, capture_id: int, source_id: int) -> None:
+        cur = c.execute("INSERT OR IGNORE INTO capture_sources(capture_id, source_id) VALUES (?,?)", (capture_id, source_id))
+        if cur.rowcount:
+            c.execute("UPDATE sources SET captures=captures+1 WHERE id=?", (source_id,))
+        c.execute("UPDATE captures SET source_id=COALESCE(source_id, ?) WHERE id=?", (source_id, capture_id))
 
     # ------------------------------------------------------------------ ideas, proposals, deliveries
 

@@ -143,8 +143,10 @@ def follow_up(row: dict, proposals: list[dict], deliveries: list[dict], target: 
     for d in deliveries:
         if d["implementation"] not in ("parcial", "sin_implementar"):
             continue
+        # A partial receipt may omit the capability even when the final one names it.
+        identity = ("proposal_id",) if d.get("proposal_id") else ("target", "capability_key")
         if not any(other["implementation"] == "integrada" and
-                   all(other.get(k) == d.get(k) for k in ("proposal_id", "target", "capability_key")) for other in deliveries):
+                   all(other.get(k) == d.get(k) for k in identity) for other in deliveries):
             actions.add("implementar")
     if any(d["implementation"] == "integrada" and d["verification"] != "probada" for d in deliveries):
         actions.add("verificar")
