@@ -331,8 +331,8 @@ class _Verifier:
     def check_all(self, tokens, primary):
         per = [self.check(t, primary) for t in tokens]
         if all(p['status'] == 'integrated' for p in per):
-            out = dict(per[0])
-            out['via'] = _weakest([p['via'] for p in per])
+            method = _weakest([p['via'] for p in per])
+            out = dict(next(p for p in per if p['via'] == method))
         elif all(p['status'] in ('integrated', 'not_in_main') for p in per):
             out = dict(next(p for p in per if p['status'] == 'not_in_main'))
         else:

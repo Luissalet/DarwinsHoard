@@ -236,7 +236,10 @@ def test_filter_map_needs_a_unique_match_and_main_evidence(tmp_path):
     store = Store(tmp_path / 'mapped.db')
     for num in '1234':
         _deliver(store, num, 'R', num * 8)
-    good, *others = verify_deliveries(store, {'R': str(root)})['deliveries']
+    _deliver(store, 'mixed', 'R', tip + ' 11111111')
+    good, *others, mixed = verify_deliveries(store, {'R': str(root)})['deliveries']
+    assert mixed['via'] == 'commit_map' and mixed['equivalent_of'] == '1' * 40
+    assert [r['via'] for r in mixed['commits']] == ['direct', 'commit_map']
     assert good['via'] == 'commit_map' and good['commit'] == tip and good['equivalent_of'] == '1' * 40
     assert all(r['status'] != 'integrated' for r in others)
     store.close()
