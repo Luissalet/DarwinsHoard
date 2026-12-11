@@ -83,3 +83,78 @@ def test_final_receipt_for_same_proposal_supersedes_partial(store):
     store.upsert_delivery(key="final", source_id=1, proposal_id=p, target="app", capability_key="blend",
                           implementation="integrada", verification="probada")
     assert query.find(store)["items"][0]["follow_up"]["actions"] == ["resuelta"]
+
+
+def test_steps_by_destination_preserve_state_and_show_proof(store):
+    a = store.upsert_proposal(key="a", source_id=1, target="one", capability_key="a")
+    b = store.upsert_proposal(key="b", source_id=1, target="one", capability_key="b", state="aceptada")
+    store.upsert_proposal(key="generic", source_id=1, origin="radar")
+    store.upsert_proposal(key="other", source_id=1, target="two", state="aplazada")
+    store.upsert_delivery(key="part", source_id=1, target="one", proposal_id=a, implementation="parcial")
+    assert views.proposals(store, work="implementar")["total"] == 2
+    store.upsert_delivery(key="end", source_id=1, target="one", proposal_id=a,
+                          implementation="integrada", verification="probada")
+    r = views.proposals(store, target="one", work="implementar", limit=1)
+    assert r["items"][0]["id"] == b and r["work_counts"]["resuelta"] == 1
+    assert sum(r["work_counts"].values()) == 2
+    assert views.proposals(store, work="historica", current=True)["total"] == 0
+    assert views.proposals(store, work="historica")["total"] == 1
+    assert views.proposals(store, work="aplazada")["total"] == 1
+    [p] = views.proposals(store, work="resuelta")["items"]
+    assert p["state"] == "pendiente" and p["receipts"] == [2, 1] and p["untested"] == []
+    receipt = store.upsert_delivery(key="more", source_id=1, target="one", proposal_id=a, implementation="integrada")
+    assert views.proposals(store, work="verificar")["items"][0]["untested"] == [receipt]
+    with store.tx() as c:
+        c.execute("UPDATE proposals SET target='three' WHERE id=?", (a,))
+    assert views.proposals(store, target="three", work="decidir")["total"] == 1
+    assert a in query.find(store)["items"][0]["follow_up"]["open_ids"]
+
+
+def test_filter_and_page_cannot_make_legacy_receipt_unique(store):
+    for key in ["alpha", "beta", "gamma"]:
+        store.upsert_proposal(key=key, source_id=1, target="one", reason=key, capability_key=key)
+    store.upsert_delivery(key="unknown", source_id=1, target="one", implementation="integrada")
+    store.upsert_delivery(key="known", source_id=1, target="one", capability_key="gamma", implementation="integrada")
+    r = views.proposals(store, work="decidir", offset=1, limit=1)
+    assert r["total"] == 2 and r["items"][0]["reason"] == "alpha"
+    assert views.proposals(store, query_text="beta")["items"][0]["receipts"] == []
+    assert views.proposals(store, work="verificar")["items"][0]["receipts"] == [2]
+
+
+def test_collect_only_closed_linked_result_and_keep_test_separate(store):
+    from darwin_hoard import task_handoff
+    from darwin_hoard.errors import DarwinError
+
+    p = store.upsert_proposal(key="one", source_id=1, target="one", agora_space="one", agora_task=3)
+    task = dict(id=3, space_id="one", status="review", commits=["a" * 40, "b" * 40])
+    def fetch(url, **kwargs):
+        assert url.endswith("/tasks/3?space_id=one")
+        return 200, {"ok": True, "task": task}, ""
+    def collect(task_id=3, scope="parcial"):
+        return task_handoff.collect(store, p, task_id, scope, "Edited a clip", "http://localhost", {}, fetch)
+
+    with pytest.raises(DarwinError):
+        collect(4)
+    with pytest.raises(DarwinError):
+        collect()
+    task.update(status="done", space_id="two")
+    with pytest.raises(DarwinError):
+        collect()
+    task.update(space_id="one", commits=[])
+    with pytest.raises(DarwinError):
+        collect()
+    assert store.q("SELECT id FROM deliveries") == []
+    task.update(commits=["a" * 40, "b" * 40])
+    receipt = collect()
+    assert collect()["id"] == receipt["id"]
+    assert receipt["verification"] == "documentada" and receipt["declared"]["commits"] == task["commits"]
+    assert views.proposals(store, work="implementar")["total"] == 1
+    with pytest.raises(DarwinError):
+        collect(scope="integrada")
+    assert len(store.q("SELECT id FROM deliveries")) == 1
+    task.update(commits=["c" * 40])
+    last = collect(scope="integrada")
+    assert views.proposals(store, work="verificar")["items"][0]["untested"] == [last["id"]]
+    store.set_state("deliveries", last["id"], "verification", "probada")
+    assert collect(scope="integrada")["verification"] == "probada"
+    assert views.proposals(store, work="resuelta")["total"] == 1

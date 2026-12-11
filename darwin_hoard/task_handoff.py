@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from urllib.parse import urlencode
 
@@ -125,6 +126,36 @@ def refresh_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: 
         done = c.execute("SELECT done FROM hypothesis_steps WHERE id=?", (step_id,)).fetchone()["done"]
     receipt = _receipt(hub, SPACE, task_id, linked["agora_thread"], existing=True)
     return {"task": {**receipt, "status": status}, "done": bool(done)}
+
+
+def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
+            hub: str, headers: dict, fetch: Fetch) -> dict:
+    """Collect a declared result only from the linked task. Tests remain a separate decision."""
+    p = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
+    if not p:
+        raise DarwinError("not_found", "No such proposal.")
+    if not p["target"] or not p["agora_space"] or p["agora_task"] != task_id:
+        raise DarwinError("conflict", "This task is not linked to the proposal and app.")
+    if not what.strip() or implementation not in ("integrada", "parcial"):
+        raise DarwinError("invalid", "Specify the delivered change and its scope.")
+    task = _task(hub, headers, fetch, task_id, p["agora_space"])
+    if (task.get("id") != task_id or task.get("space_id") != p["agora_space"]
+            or task.get("status") != "done"):
+        raise DarwinError("conflict", "The linked task must be closed in its own space.")
+    commits = task.get("commits")
+    if not isinstance(commits, list) or not commits or not all(
+            isinstance(sha, str) and re.fullmatch(r"[a-fA-F0-9]{7,64}", sha) for sha in commits):
+        raise DarwinError("conflict", "The task has no usable commit list.")
+    # Use the same key as the historical importer. A repeated collection cannot
+    # author a second receipt or silently promote a previously partial delivery.
+    key = f"{p['key']}@{commits[-1]}"
+    did = store.upsert_delivery(
+        key=key, linked_task=True, source_id=p["source_id"], target=p["target"], proposal_id=proposal_id,
+        capability_key=p["capability_key"], repo=task.get("repo") or p["target"],
+        commit_sha=commits[-1], implementation=implementation, verification="documentada",
+        agora_space=p["agora_space"], agora_task=task_id,
+        declared={"what": what.strip(), "commits": commits, "agora_status": "done"})
+    return store.one("SELECT * FROM deliveries WHERE id=?", (did,))
 
 
 def create(store: Store, proposal_id: int, hub: str, headers: dict, fetch: Fetch, *, with_status: bool = False) -> dict:

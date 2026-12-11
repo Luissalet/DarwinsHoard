@@ -36,7 +36,7 @@ def _delivers(d: dict[str, Any], p: dict[str, Any], open_in_target: int) -> bool
     * a delivery that names no capability fulfils a capability-specific proposal only when that proposal is the only open
       one for its target (two open capabilities of one app are never closed by one unnamed delivery)."""
     if d.get("proposal_id") is not None and p.get("id") is not None:
-        return d["proposal_id"] == p["id"]
+        return d["proposal_id"] == p["id"] and (not p.get("target") or d.get("target") == p["target"])
     if not p.get("target"):
         return True
     if d.get("target") != p.get("target"):

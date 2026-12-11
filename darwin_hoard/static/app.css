@@ -169,6 +169,11 @@ table.list tr.sel td { background: var(--hoard-accent-soft); }
 /* proposals, research and the panel shown inside Faustus */
 .bars.compact { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 10px; }
 .bars.compact .bar { min-width: 180px; }
+#view-proposals .list-wrap { overflow-x: auto; }
+#view-proposals .filters > * { max-width: 100%; }
+#p-work button[aria-pressed="true"] { border-color: var(--hoard-accent-strong); background: var(--hoard-accent-dim); }
+#p-work strong { margin-inline-start: 5px; font-variant-numeric: tabular-nums; }
+#p-list .receipt { display: block; color: var(--hoard-accent-strong); font-size: 12px; }
 #p-list select { max-width: 130px; }
 #view-research .card { margin-bottom: 14px; }
 #view-research .item .actions, #view-research .item .body { margin-top: 4px; }

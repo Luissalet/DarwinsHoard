@@ -103,6 +103,9 @@ class WatchUpdateArgs(BaseModel):
 
 
 class ProposalsArgs(BaseModel):
+    work: Literal["", "decidir", "implementar", "verificar", "aplazada", "resuelta", "historica"] = Field(
+        "", description="Next step for this proposal and app. work_counts ignores work but honors other filters. "
+                        "receipts and untested list matching delivery IDs and integrated IDs without a recorded test.")
     current: bool = Field(False, description="Exclude generic pending radar entries superseded by app proposals or a no-action review.")
     state: str = Field("", max_length=30)
     target: str = Field("", max_length=60)
@@ -344,6 +347,13 @@ class LoginArgs(BaseModel):
 class PostsArgs(BaseModel):
     limit: int = Field(30, ge=1, le=300)
     digest: bool = Field(True, description="Also have Links watch the videos of the reels read (video_digest) and keep the digest as the source's summary.")
+
+
+class CollectArgs(BaseModel):
+    proposal_id: int = Field(ge=1)
+    task_id: int = Field(ge=1)
+    implementation: Literal["parcial", "integrada"]
+    what: str = Field(min_length=1, max_length=1500)
 
 
 class ExecutionTaskArgs(BaseModel):
@@ -825,6 +835,9 @@ TOOLS: list[Tool] = [
     Tool("darwin_add", _d("Add a discovery (web URL, family address, owner/repo or text) or get the existing one with its states.",
                           "A browser link to /?capture=<encoded address or text> prefills the quick-add form.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
+    Tool("darwin_collect_delivery", _d("Record a partial or complete delivery from the proposal's linked, closed Agora task. "
+                                       "Uses the published commits and records what was delivered. Does not certify a test."),
+         CollectArgs, ann(idempotent=True), lambda s, a: s.collect_delivery(**a.model_dump())),
     Tool("darwin_create_execution_task", _d("Open an execution task for a proposal or return the linked task, with its current status on request."),
          ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id, with_status=a.with_status)),
     Tool("darwin_promote_capture", _d("Link the original inbox capture to a discovery, keeping its provenance."),
@@ -975,7 +988,7 @@ TOOLS: list[Tool] = [
     Tool("darwin_watch_update", _d("Pause, resume or delete a saved question, or mark its news as read."), WatchUpdateArgs, ann(), _watch_update),
     Tool("darwin_proposals", _d("Proposals (a discovery for an app) filtered by state, app, origin or words, newest change first, with counts per state.",
                                 synonyms="propuestas, qué se propuso, pendientes de decidir"), ProposalsArgs, ann(read_only=True),
-         lambda s, a: views.proposals(s.store, current=a.current, state=a.state, target=a.target, origin=a.origin, query_text=a.query, limit=a.limit, offset=a.offset)),
+         lambda s, a: views.proposals(s.store, work=a.work, current=a.current, state=a.state, target=a.target, origin=a.origin, query_text=a.query, limit=a.limit, offset=a.offset)),
     Tool("darwin_saved_filters", _d("List, save or delete named filters of the discovery history; darwin_find applies one with saved=<name>.",
                                     synonyms="filtros guardados, vistas guardadas"), FiltersArgs, ann(idempotent=True), _filters),
     Tool("darwin_panel", _d("What Darwin knows about one app (or the whole family): open discoveries worth a look, proposals by state, gaps, recent "

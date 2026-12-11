@@ -404,6 +404,12 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
         ${p.history.length ? `<div class="hist">${p.history.map((h) => `${whenFull(h.at)}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)}${h.note ? ` (${esc(h.note)})` : ''}`).join('<br>')}</div>` : ''}
         <div class="inline-form"><select data-pid="${p.id}">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select>
           <input data-note="${p.id}" placeholder="${label('Motivo del cambio', 'Reason for the change')}"><button class="btn small" data-save="${p.id}">${label('Cambiar','Change')}</button></div>
+        ${p.target && p.agora_task && p.agora_space ? `<details><summary>${label('Recoger entrega', 'Collect delivery')} · #${p.agora_task}</summary>
+          <form class="inline-form" data-collect="${p.id}" data-task="${p.agora_task}">
+            <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
+            <input name="what" maxlength="1500" required placeholder="${label('Qué se incorporó','What was delivered')}">
+            <button class="btn small">${label('Recoger commits','Collect commits')}</button>
+          </form></details>` : ''}
         <div class="debate" data-debate="${p.id}">${p.agora_thread ? `<button class="btn small" data-thread="${p.id}">${label('Ver debate', 'View discussion')} (Ágora #${p.agora_thread})</button>` : `<button class="btn small" data-discuss="${p.id}">${label('Debatir en el Ágora', 'Discuss in Ágora')}</button>`}</div></div>`).join('') || `<div class="empty">${label('Sin propuestas.', 'No proposals.')}</div>`}
       <div class="inline-form"><select id="new-target"><option value="">${label('Proponer para…', 'Propose for…')}</option>${Object.keys(state.names).sort((a, b) => appName(a).localeCompare(appName(b))).map((a) => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select>
         <input id="new-reason" placeholder="${label('Por qué', 'Why')}"><button class="btn small" id="new-propose">${label('Proponer','Propose')}</button></div>
@@ -446,6 +452,19 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
         loadHistory();
       } catch (e) { fail(e); } finally { button.disabled = false; }
     });
+    el.querySelectorAll('[data-collect]').forEach(form => form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = form.querySelector('button');
+      btn.disabled = true;
+      try {
+        const receipt = await call('darwin_collect_delivery', {
+          proposal_id: +form.dataset.collect, task_id: +form.dataset.task,
+          implementation: form.elements.scope.value, what: form.elements.what.value,
+        });
+        toast(`${label('Entrega', 'Delivery')} #${receipt.id} · ${VERIF_LABEL[receipt.verification]}`);
+        if (form.isConnected) { openDetail(id); loadHistory(); }
+      } catch (error) { fail(error); } finally { btn.disabled = false; }
+    }));
     el.querySelectorAll('[data-discuss]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.discuss, true)));
     el.querySelectorAll('[data-thread]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.thread, false)));
     el.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', async () => {
@@ -1025,11 +1044,39 @@ for (const id of ['p-current', 'p-state', 'p-target', 'p-origin']) $(id).addEven
 $('p-prev').addEventListener('click', () => { if (state.pPage > 0) { state.pPage--; loadProposals(); } });
 $('p-next').addEventListener('click', () => { state.pPage++; loadProposals(); });
 
+const workLabels = { '': label('Todos los pasos', 'All steps'), decidir: reviewLabels.decidir,
+  implementar: reviewLabels.implementar, verificar: reviewLabels.verificar, aplazada: reviewLabels.aplazada,
+  resuelta: reviewLabels.resuelta, historica: label('Solo histórico', 'History only') };
+let workFilter = Object.hasOwn(workLabels, PAGE.get('work')) ? PAGE.get('work') : '';
+let proposalRequest = 0;
+function workButtons(counts) {
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  $('p-work').innerHTML = Object.entries(workLabels)
+    .filter(([k]) => k !== 'historica' || counts[k] || workFilter === k)
+    .map(([k, name]) => `<button class="btn ghost" data-work="${k}" aria-pressed="${workFilter === k}">${name} <strong>${k ? counts[k] : total}</strong></button>`).join('');
+}
+$('p-work').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  workFilter = btn.dataset.work;
+  state.pPage = 0;
+  loadProposals();
+});
+function workCell(p) {
+  const ids = p.untested.length ? p.untested : p.receipts;
+  const title = p.untested.length ? label('Sin prueba', 'Untested') : label('Entrega', 'Delivery');
+  return `${esc(workLabels[p.work])}${ids.map(id => `<a class="receipt" href="?item=delivery:${id}">${title} #${id}</a>`).join('')}`;
+}
 async function loadProposals() {
+  const request = ++proposalRequest;
+  if ($('p-current').checked && workFilter === 'historica') workFilter = '';
   const size = 80;
-  const params = new URLSearchParams({ current: $('p-current').checked, state: $('p-state').value, target: $('p-target').value, origin: $('p-origin').value, q: $('p-q').value, limit: size, offset: state.pPage * size });
+  const params = new URLSearchParams({ work: workFilter, current: $('p-current').checked, state: $('p-state').value, target: $('p-target').value, origin: $('p-origin').value, q: $('p-q').value, limit: size, offset: state.pPage * size });
   try {
     const r = await api(`/api/proposals?${params}`);
+    if (request !== proposalRequest) return;
+    if (!r.items.length && state.pPage) { state.pPage = 0; return loadProposals(); }
+    workButtons(r.work_counts);
     const pages = Math.max(1, Math.ceil(r.total / size));
     $('p-count').textContent = `${r.total.toLocaleString('es-ES')} propuestas`;
     $('p-info').textContent = `Página ${state.pPage + 1} de ${pages}`;
@@ -1040,8 +1087,10 @@ async function loadProposals() {
       <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? 'radar #' + p.radar_no + ' · ' : ''}${esc(p.url || '')}</div></td>
       <td>${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}</td>
       <td><select data-pstate="${p.id}" aria-label="Estado">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select></td>
+      <td>${workCell(p)}</td>
       <td class="meta">${esc(p.origin_actor || ORIGIN_LABEL[p.origin_role || (p.origin || '').split(':')[0]] || p.origin || '')}${p.agora_task ? ` · Ágora #${p.agora_task}` : ''}</td>
-      <td class="meta">${esc((p.reason || '').slice(0, 160))}</td><td class="meta">${when(p.updated)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada con esos filtros.</td></tr>';
+      <td class="meta">${esc((p.reason || '').slice(0, 160))}</td><td class="meta">${when(p.updated)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada con esos filtros.</td></tr>';
+    tb.querySelectorAll('.receipt').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
     tb.querySelectorAll('[data-pstate]').forEach((sel) => {
       sel.addEventListener('click', (e) => e.stopPropagation());
       sel.addEventListener('change', async () => {

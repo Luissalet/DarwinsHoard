@@ -256,8 +256,8 @@ def watches_delete(request: Request, watch_id: int):
 
 
 @router.get("/api/proposals")
-def proposals_get(request: Request, current: bool = False, state: str = "", target: str = "", origin: str = "", q: str = "", limit: int = 100, offset: int = 0):
-    return tool(request, "darwin_proposals", {"current": current, "state": state, "target": target, "origin": origin, "query": q,
+def proposals_get(request: Request, work: str = "", current: bool = False, state: str = "", target: str = "", origin: str = "", q: str = "", limit: int = 100, offset: int = 0):
+    return tool(request, "darwin_proposals", {"work": work, "current": current, "state": state, "target": target, "origin": origin, "query": q,
                                               "limit": max(1, min(limit, 500)), "offset": max(0, offset)})
 
 

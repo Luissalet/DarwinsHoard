@@ -43,9 +43,10 @@ The attribution fields in the WhatsApp panel configure the owner’s display nam
 | What the radar should look for next | `darwin_radar_plan` (gaps ranked, GitHub and web queries, candidates already held; `notify: false` = nothing new, stay quiet) |
 | Search GitHub for the top gaps | `darwin_radar_run` (`add: true` registers the new repositories; link collections are left out; `web: true` also searches the keyless web and reports or registers the pages) |
 | «Avísame cuando…» | `darwin_watch_add`, `darwin_watches`, `darwin_watches_check` (notify only with news), `darwin_watch_update` |
-| Proposals across the family | `darwin_proposals` (state, app, origin, words) |
+| Proposals across the family | `darwin_proposals` (state, target, origin, query, work). Use work=decidir, implementar, verificar, aplazada, resuelta or historica. work_counts covers the filtered set before pagination and before applying work. receipts and untested identify matching delivery records. Open /?app=prospero&work=verificar#proposals to inspect them. |
 | Rewritten commits | The delivery check follows a unique local history rewrite map for a missing object in the named repository. The mapped commit must be in the main branch or have an equivalent patch there. |
 | Review a discovery | Read `darwin_source`, then use `darwin_review_source` with its capture count, review revision (initially 0), verdict and conclusion. This preserves proposals and deliveries. New captures appear in `darwin_find` with queue `revisar`. |
+| Collect results | Use `darwin_collect_delivery` with proposal_id, task_id, implementation (parcial or integrada) and what. Requires a closed linked task with commits. Review functional evidence separately. |
 | Follow-up | Use `darwin_find` with queue `sin_revision`, `con_decision`, `revisada`, `faltan_datos` or `revisar` for evidence. Work queues `decidir`, `implementar`, `verificar`, `aplazada` can overlap. `resuelta` has no open work. Use target to scope actions. `darwin_proposals` with current=true excludes superseded pending radar entries. |
 | Named history filters | `darwin_saved_filters`, then `darwin_find` with `saved` |
 | What Darwin knows about one Hoard (or the family) | `darwin_panel` (`app`, `space` or `project`; what Faustus's project overview shows) |

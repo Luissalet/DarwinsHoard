@@ -3,6 +3,7 @@ project panel shows (``/panel``)."""
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 import re
 import time
 from typing import Any, Optional
@@ -14,12 +15,40 @@ FILTER_KEYS = ("queue", "query", "state", "target", "channel", "kind", "pinned",
 FAMILY_SPACES = {"research", "ecosystem", "familia", "family", "hoards", "darwin-family"}
 
 
-def proposals(store: Store, *, current: bool = False, state: str = "", target: str = "", origin: str = "", query_text: str = "",
+WORK = ("decidir", "implementar", "verificar", "aplazada", "resuelta", "historica")
+
+
+def _matches_receipt(p: dict, d: dict, siblings: int) -> bool:
+    if (p["target"] or "") != (d["target"] or ""):
+        return False
+    if d["proposal_id"] is None:
+        if not p["source_id"] or not p["target"] or p["state"] in query.CLOSED_PROPOSAL_STATES:
+            return False
+        if siblings != 1 and not (p["capability_key"] and d["capability_key"] == p["capability_key"]):
+            return False
+    return query._delivers(d, p, siblings)
+
+
+def _proposal_work(row: dict, receipts: list[dict]) -> str:
+    if row["historical"]:
+        return "historica"
+    integrated = [d for d in receipts if d["implementation"] == "integrada"]
+    if integrated:
+        return "verificar" if any(d["verification"] != "probada" for d in integrated) else "resuelta"
+    if row["state"] in query.CLOSED_PROPOSAL_STATES:
+        return "resuelta"
+    if row["state"] == "aplazada":
+        return "aplazada"
+    return "implementar" if receipts or row["state"] == "aceptada" else "decidir"
+
+
+def proposals(store: Store, *, work: str = "", current: bool = False, state: str = "", target: str = "", origin: str = "", query_text: str = "",
               limit: int = 100, offset: int = 0) -> dict[str, Any]:
     # Keep the full ledger addressable. An app decision replaces only the radar placeholder.
-    scope = """NOT (COALESCE(p.target,'')='' AND COALESCE(p.origin,'')='radar' AND p.state='pendiente'
+    historical = """(COALESCE(p.target,'')='' AND COALESCE(p.origin,'')='radar' AND p.state='pendiente'
                AND (EXISTS (SELECT 1 FROM proposals a WHERE a.source_id=p.source_id AND COALESCE(a.target,'')<>'')
-                    OR COALESCE(json_extract(s.meta,'$.review.verdict'),'')='sin_accion'))""" if current else "1=1"
+                    OR COALESCE(json_extract(s.meta,'$.review.verdict'),'')='sin_accion'))"""
+    scope = "NOT " + historical if current else "1=1"
     where, args = [scope], []
     if state:
         where.append("p.state=?")
@@ -40,11 +69,34 @@ def proposals(store: Store, *, current: bool = False, state: str = "", target: s
         where.append("(LOWER(COALESCE(s.title,'')) LIKE ? OR LOWER(COALESCE(s.repo,'')) LIKE ? OR LOWER(COALESCE(p.reason,'')) LIKE ?)")
         args += [like, like, like]
     sql_where = " AND ".join(where)
-    total = store.one(f"SELECT COUNT(*) AS n FROM proposals p LEFT JOIN sources s ON s.id=p.source_id WHERE {sql_where}", args)["n"]
-    rows = store.q("SELECT p.id, p.source_id, p.target, p.state, p.reason, p.origin, p.capability_key, p.agora_space, p.agora_task, "
-                   "p.agora_thread, p.created, p.updated, s.title, s.repo, s.url, s.legacy_radar_no AS radar_no "
-                   f"FROM proposals p LEFT JOIN sources s ON s.id=p.source_id WHERE {sql_where} "
-                   "ORDER BY p.updated DESC, p.id DESC LIMIT ? OFFSET ?", [*args, limit, offset])
+    # Resolve work before pagination. Keep sibling proposals in scope when matching
+    # unnamed legacy receipts, even if a text or state filter hides them.
+    siblings = Counter((p["source_id"], p["target"]) for p in store.q(
+        "SELECT source_id, target, state FROM proposals") if p["state"] not in query.CLOSED_PROPOSAL_STATES)
+    by_source = defaultdict(list)
+    for d in store.q("SELECT id, source_id, proposal_id, target, capability_key, implementation, verification "
+                     "FROM deliveries ORDER BY id DESC"):
+        by_source[d["source_id"]].append(d)
+    steps = Counter()
+    rows = []
+    total = 0
+    for p in store.q("SELECT p.id, p.source_id, p.target, p.state, p.reason, p.origin, p.capability_key, p.agora_space, "
+                     "p.agora_task, p.agora_thread, p.created, p.updated, s.title, s.repo, s.url, s.legacy_radar_no AS radar_no, "
+                     f"{historical} AS historical FROM proposals p LEFT JOIN sources s ON s.id=p.source_id "
+                     f"WHERE {sql_where} ORDER BY p.updated DESC, p.id DESC", args):
+        sibling_count = siblings[p["source_id"], p["target"]]
+        receipts = [d for d in by_source[p["source_id"]] if _matches_receipt(p, d, sibling_count)]
+        step = _proposal_work(p, receipts)
+        steps[step] += 1
+        if work and step != work:
+            continue
+        if offset <= total < offset + limit:
+            p.pop("historical")
+            p.update(work=step, receipts=[d["id"] for d in receipts],
+                     untested=[d["id"] for d in receipts
+                               if d["implementation"] == "integrada" and d["verification"] != "probada"])
+            rows.append(p)
+        total += 1
     counts = {r["state"]: r["n"] for r in store.q(
         "SELECT p.state, COUNT(*) AS n FROM proposals p LEFT JOIN sources s ON s.id=p.source_id "
         f"WHERE {scope} GROUP BY p.state")}
@@ -59,7 +111,7 @@ def proposals(store: Store, *, current: bool = False, state: str = "", target: s
             raw_origin = row["origin"]
             row["origin_actor"] = raw_origin.removeprefix("owner:") if raw_origin != "owner" else ""
     return {"total": total, "offset": offset, "limit": limit, "items": rows, "counts": {k: counts.get(k, 0) for k in PROPOSAL_STATES},
-            "origins": origins}
+            "origins": origins, "work_counts": {k: steps[k] for k in WORK}}
 
 
 # ---------------------------------------------------------------------- saved filters of the history
