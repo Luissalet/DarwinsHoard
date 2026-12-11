@@ -35,7 +35,7 @@ _NOT_INTEGRATED = re.compile(r'(?:cierre|cerrad[ao]s?)\s+sin\s+integrar|\bno\s+s
 _CHERRY = re.compile(r'cherry picked from commit ([0-9a-fA-F]{7,40})')
 _COMMITS_LINE = re.compile(r'^Commits:\s*(.+)$', re.M)
 #: Strength of each way of proving integration, strongest first; the weakest one used names the delivery's result.
-VIA_ORDER = ('direct', 'other_repository', 'cherry_pick_trailer', 'patch_id', 'subject_date', 'agora_resolution', 'agora_submission', 'agora_task')
+VIA_ORDER = ('direct', 'commit_map', 'other_repository', 'cherry_pick_trailer', 'patch_id', 'subject_date', 'agora_resolution', 'agora_submission', 'agora_task')
 
 
 def _git(root, *args, input=None, timeout=20, binary=False):
@@ -72,6 +72,38 @@ class _Repo:
         self._index = None
         self._cherry = None
         self._imports: dict = {}
+        self._rewrites = None
+
+    def rewritten(self, token):
+        """Use an unambiguous filter-repo mapping only with evidence in this repository's current main."""
+        if not self.branch:
+            return None
+        if self._rewrites is None:
+            self._rewrites = []
+            common = _git(self.path, 'rev-parse', '--git-common-dir')
+            if common.returncode == 0:
+                path = self.path / common.stdout.strip() / 'filter-repo' / 'commit-map'
+                try:
+                    with path.open(encoding='ascii') as stream:
+                        self._rewrites = [tuple(line.split()) for line in stream
+                                          if re.fullmatch(r'[0-9a-f]{40}\s+[0-9a-f]{40}', line.strip())]
+                except (OSError, UnicodeError):
+                    pass
+        hits = [(old, new) for old, new in self._rewrites if old.startswith(token)]
+        if len(hits) != 1:
+            return None
+        old, new = hits[0]
+        if new == old or new == '0' * 40 or not self.resolve([new])[new]:
+            return None
+        result = dict(commit=new, status='integrated', via='commit_map', equivalent_of=old,
+                      repository=self.name, branch=self.branch, main_head=self.head)
+        if self.in_main(new) == 0:
+            return result
+        # A second rewrite may have detached the mapped object. Require a matching patch in main.
+        match = find_equivalent(self, new, self)
+        if match and match['method'] == 'patch_id':
+            return dict(result, commit=match['commit'], mapped_commit=new, proof_via='patch_id')
+        return None
 
     def resolve(self, shas) -> dict:
         """Full id of each abbreviated id that names a commit here (any ref or an unreachable object), else ''."""
@@ -268,6 +300,9 @@ class _Verifier:
                 if r is not primary and r.resolve([token])[token]:
                     found.append((r, r.resolve([token])[token]))
         if not found:
+            mapped = primary.rewritten(token) if primary else None
+            if mapped:
+                return mapped
             picked = self.cherry(token, primary)
             return picked or {'commit': token, 'status': 'unknown', 'reason': 'commit_not_found'}
         for r, full in found:
@@ -379,7 +414,7 @@ class _Verifier:
             if set(ids) <= set(tokens):
                 continue
             res = self.check_all(ids, self.repo(self.target(repo_name)))
-            if res['status'] == 'integrated' and res.get('via') in ('direct', 'other_repository', 'cherry_pick_trailer', 'patch_id', 'subject_date'):
+            if res['status'] == 'integrated' and res.get('via') in ('direct', 'commit_map', 'other_repository', 'cherry_pick_trailer', 'patch_id', 'subject_date'):
                 return {**res, 'via': way, 'proof_via': res['via'], 'agora_task': tid, 'integrated_as': ids}
         for tid in task_ids:
             # The task's own repository is an app folded into another without its history.
@@ -463,7 +498,7 @@ def verify_deliveries(store, repo_roots, agora_lookup=None, ids=None):
     return {'deliveries': results}
 
 
-_VIA_NOTE = {'direct': '', 'other_repository': ' (found in another repository)', 'cherry_pick_trailer': ' (cherry-picked, the trailer names it)',
+_VIA_NOTE = {'direct': '', 'commit_map': ' (verified after a history rewrite)', 'other_repository': ' (found in another repository)', 'cherry_pick_trailer': ' (cherry-picked, the trailer names it)',
              'patch_id': ' (equivalent commit, same patch-id)',
              'subject_date': ' (equivalent commit, same subject and author date)', 'agora_resolution': ' (commit the Ágora resolution names)',
              'agora_submission': ' (commits of the last Ágora submission)', 'agora_task': ' (commits of the Ágora task)'}

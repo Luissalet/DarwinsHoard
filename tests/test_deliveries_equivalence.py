@@ -220,3 +220,23 @@ def test_resolution_names_repositories_and_closed_without_integration(tmp_path):
     assert res[closed]['status'] == 'not_in_main' and res[closed]['reason'] == 'closed_without_integration'
     assert store.one('SELECT implementation FROM deliveries WHERE id=?', (closed,))['implementation'] == 'sin_implementar'
     store.close()
+
+
+def test_filter_map_needs_a_unique_match_and_main_evidence(tmp_path):
+    root = tmp_path / 'r'
+    git = _repo(root)
+    tip = _commit(git, root, 'base.txt', 'base\n', 'Base')
+    git('checkout', '-q', '-b', 'side')
+    side = _commit(git, root, 'side.txt', 'side\n', 'Unmerged')
+    git('checkout', '-q', 'main')
+    path = root / '.git' / 'filter-repo'
+    path.mkdir()
+    rows = [('1' * 40, tip), ('2' * 40, side), ('3' * 40, '0' * 40), ('4' * 40, tip), ('4' * 39 + '5', tip)]
+    (path / 'commit-map').write_text('old new\n' + ''.join(f'{a} {b}\n' for a, b in rows))
+    store = Store(tmp_path / 'mapped.db')
+    for num in '1234':
+        _deliver(store, num, 'R', num * 8)
+    good, *others = verify_deliveries(store, {'R': str(root)})['deliveries']
+    assert good['via'] == 'commit_map' and good['commit'] == tip and good['equivalent_of'] == '1' * 40
+    assert all(r['status'] != 'integrated' for r in others)
+    store.close()

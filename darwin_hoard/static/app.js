@@ -496,7 +496,7 @@ function ancestry(d) {
   const a = d.evidence?.commit_ancestry;
   if (!a) return '';
   const sha = (x) => esc((x || '').slice(0, 10));
-  const VIA = { other_repository: `encontrado en ${esc(a.repository)}`, cherry_pick_trailer: `cherry-pick de ${sha(a.equivalent_of)} (lo dice el propio commit)`, patch_id: `equivalente de ${sha(a.equivalent_of)} (mismo patch-id)`,
+  const VIA = { commit_map: `historial reescrito desde ${sha(a.equivalent_of)}${a.mapped_commit ? ' y parche equivalente' : ''}`, other_repository: `encontrado en ${esc(a.repository)}`, cherry_pick_trailer: `cherry-pick de ${sha(a.equivalent_of)} (lo dice el propio commit)`, patch_id: `equivalente de ${sha(a.equivalent_of)} (mismo patch-id)`,
     subject_date: `equivalente de ${sha(a.equivalent_of)} (mismo asunto y fecha de autor)`, agora_resolution: `según la resolución de la tarea #${esc(a.agora_task)} del Ágora`,
     agora_submission: `commits de la última entrega de la tarea #${esc(a.agora_task)}`, agora_task: `commits de la tarea #${esc(a.agora_task)}` };
   const where = a.repository ? `${esc(a.repository)} · ` : '';
