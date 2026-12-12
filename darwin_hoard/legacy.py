@@ -23,11 +23,14 @@ import json
 import re
 import urllib.request
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from .canon import canonical_url, repo_of, source_key
+from .errors import DarwinError
 from .store import Store
+from .task_commits import closed_group
 
 URL_RE = re.compile(r"https?://[^\s)\]>»]+")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
@@ -159,8 +162,9 @@ class ImportReport:
 
 
 class LegacyImporter:
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, repo_map=None):
         self.store = store
+        self.repo_map = repo_map
 
     # ------------------------------------------------------------------ helpers
 
@@ -184,9 +188,9 @@ class LegacyImporter:
         return self.store.upsert_proposal(key=f"{src['key']}->{target or '?'}", source_id=sid, target=target, state=state, origin=origin,
                                           reason=reason, declared=declared, agora_space=agora_space, agora_task=agora_task)
 
-    def _link_proposals(self, ids: list[int], space: str, task: dict[str, Any]) -> int:
-        """A task titled «… (Darwin N)» belongs to proposal N: link it, and once it is done with commits record each commit
-        as that proposal's delivery. Returns the deliveries written."""
+    def _link_proposals(self, ids: list[int], space: str, task: dict[str, Any], *,
+                        report: ImportReport | None = None, repo_map=None) -> int:
+        """Link proposals even when a closing receipt cannot yet be attributed safely."""
         written = 0
         for pid in ids:
             row = self.store.one("SELECT id, key, source_id, target, agora_task FROM proposals WHERE id=?", (pid,))
@@ -197,13 +201,19 @@ class LegacyImporter:
                     c.execute("UPDATE proposals SET agora_space=?, agora_task=? WHERE id=? AND agora_task IS NULL", (space, task["id"], pid))
             if task.get("status") != "done" or not task.get("commits"):
                 continue
-            repo = task.get("repo") if task.get("repo") not in (None, "", "-") else (SPACE_APP.get(space, space) or space)
-            for sha in task["commits"]:
-                self.store.upsert_delivery(key=f"{row['key']}@{sha}", source_id=row["source_id"], target=row["target"], proposal_id=pid,
-                                           repo=repo, commit_sha=str(sha), implementation="integrada", verification="documentada",
-                                           agora_space=space, agora_task=task["id"],
-                                           declared={"agora_status": "done", "title": str(task.get("title", ""))[:300]})
+            try:
+                repo, commits, proof = closed_group(task, row["target"], repo_map or self.repo_map)
+                tip = task["commits"][-1]
+                self.store.upsert_delivery(
+                    key=f"{row['key']}@{tip}", linked_task_tip=tip, source_id=row["source_id"],
+                    target=row["target"], proposal_id=pid, repo=repo, commit_sha=", ".join(commits),
+                    implementation="integrada", verification="documentada", agora_space=space, agora_task=task["id"],
+                    declared={"agora_status": "done", "title": str(task.get("title", ""))[:300],
+                              "commits": commits, **proof})
                 written += 1
+            except DarwinError as exc:
+                if report is not None:
+                    report.skipped.append(f"{space} #{task['id']} → {pid}: {exc.hint or exc}")
         return written
 
     # ------------------------------------------------------------------ radar files
@@ -348,6 +358,8 @@ class LegacyImporter:
         Task status maps to the proposal state; a ``done`` task with commits adds a declared delivery.
         ``timeout`` is per page: a 500-task page of the large shared space takes the Hub about 30 s."""
         rep = ImportReport(name="agora", file=hub_url)
+        # One lazy inventory snapshot per import, not a Hub round trip for every task.
+        repo_map = cache(self.repo_map) if self.repo_map else None
 
         def get(path: str) -> Any:
             with urllib.request.urlopen(hub_url.rstrip("/") + path, timeout=timeout) as r:
@@ -381,7 +393,7 @@ class LegacyImporter:
                 proposal_ids = darwin_proposal_refs(t.get("title", ""))
                 if proposal_ids:
                     rep.entries += 1
-                    rep.deliveries += self._link_proposals(proposal_ids, space, t)
+                    rep.deliveries += self._link_proposals(proposal_ids, space, t, report=rep, repo_map=repo_map)
                 if not numbers and not labels:
                     continue
                 rep.entries += 1
@@ -392,7 +404,8 @@ class LegacyImporter:
                     if not src:
                         rep.skipped.append(f"tarea {t['id']}: radar #{number} sin fuente importada")
                         continue
-                    tgt = target or (app_mentions(text)[:1] or [""])[0]
+                    mentions = app_mentions(text) if not target else []
+                    tgt = target or (mentions[0] if len(mentions) == 1 else "")
                     key = f"agora:{space}:{t['id']}:{number}"
                     _, created = self.store.add_capture(capture_key=key, channel="agora", text=t.get("title", ""), at=t.get("created"),
                                                         author=t.get("created_by", ""), chat=space, source_id=src["id"],
@@ -403,16 +416,10 @@ class LegacyImporter:
                     pid = self._proposal(src["id"], tgt, state, "agora", reason=f"tarea {space}#{t['id']} {t.get('status')}",
                                          agora_space=space, agora_task=t["id"])
                     rep.proposals += 1
-                    if t.get("status") == "done" and t.get("commits"):
-                        repo = t.get("repo") or space
-                        for sha in t["commits"]:
-                            did = self.store.upsert_delivery(key=f"{src['key']}->{tgt}@{sha}", source_id=src["id"], target=tgt, proposal_id=pid,
-                                                       repo=repo, commit_sha=str(sha), implementation="integrada", verification="documentada",
-                                                       agora_space=space, agora_task=t["id"],
-                                                       declared={"agora_status": "done", "title": t.get("title", "")[:300]})
-                            with self.store.tx() as c:  # the task names the repository; it outranks the space guess
-                                c.execute("UPDATE deliveries SET repo=? WHERE id=? AND COALESCE(repo,'')<>?", (repo, did, repo))
-                            rep.deliveries += 1
+                    if not tgt and t.get("status") == "done":
+                        rep.skipped.append(f"{space} #{t['id']} → {pid}: falta un destino inequívoco para radar #{number}")
+                        continue
+                    rep.deliveries += self._link_proposals([pid], space, t, report=rep, repo_map=repo_map)
         self.store.record_import(name="agora", file=hub_url, sha256="", counts=rep.as_dict())
         return rep
 

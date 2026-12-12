@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from subprocess import SubprocessError
 import time
@@ -15,6 +14,7 @@ from .errors import DarwinError
 from .hoard_link._process import run_hidden
 from .repo_map import norm
 from .store import Store
+from .task_commits import closed_group, task_commits
 
 
 def _request(hub: str, headers: dict, fetch: Fetch, path: str, payload: dict | None = None) -> dict:
@@ -179,25 +179,23 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
             or (task.get("status") != "done" and not (
                 verify_main and repo_map and task.get("status") == "approved"))):
         raise DarwinError("conflict", "The linked task must be closed in its own space.")
-    commits = task.get("commits")
-    if not isinstance(commits, list) or not commits or not all(
-            isinstance(sha, str) and re.fullmatch(r"[a-fA-F0-9]{7,64}", sha) for sha in commits):
-        raise DarwinError("conflict", "The task has no usable commit list.")
-    proof = {}
     if task["status"] == "approved":
+        commits = task_commits(task)
         proof = _approved_main(task, repo_map)
+        repo = task["repo"]
         latest = _task(hub, headers, fetch, task_id, p["agora_space"])
         if any(latest.get(k) != task.get(k) for k in (
                 "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
                 "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
             raise DarwinError("conflict", "The task changed while checking main. Reload before collecting.")
-    # Use the same key as the historical importer. A repeated collection cannot
-    # author a second receipt or silently promote a previously partial delivery.
-    key = f"{p['key']}@{commits[-1]}"
+    else:
+        repo, commits, proof = closed_group(task, p["target"], repo_map)
+    # The importer keys a receipt by the task tip, even if the proposal belongs to another group.
     did = store.upsert_delivery(
-        key=key, linked_task=True, source_id=p["source_id"], target=p["target"], proposal_id=proposal_id,
-        capability_key=p["capability_key"], repo=task.get("repo") or p["target"],
-        commit_sha=commits[-1], implementation=implementation, verification="documentada",
+        key=f"{p['key']}@{task['commits'][-1]}", linked_task_tip=task["commits"][-1],
+        source_id=p["source_id"], target=p["target"], proposal_id=proposal_id,
+        capability_key=p["capability_key"], repo=repo,
+        commit_sha=", ".join(commits), implementation=implementation, verification="documentada",
         agora_space=p["agora_space"], agora_task=task_id,
         declared={"what": what.strip(), "commits": commits, "agora_status": task["status"], **proof})
     return store.one("SELECT * FROM deliveries WHERE id=?", (did,))

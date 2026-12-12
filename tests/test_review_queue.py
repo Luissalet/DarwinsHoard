@@ -138,7 +138,7 @@ def test_collect_only_closed_linked_result_and_keep_test_separate(store):
     from darwin_hoard.errors import DarwinError
 
     p = store.upsert_proposal(key="one", source_id=1, target="one", agora_space="one", agora_task=3)
-    task = dict(id=3, space_id="one", status="review", commits=["a" * 40, "b" * 40])
+    task = dict(id=3, space_id="one", status="review", repo="One", commits=["a" * 40])
     def fetch(url, **kwargs):
         assert url.endswith("/tasks/3?space_id=one")
         return 200, {"ok": True, "task": task}, ""
@@ -156,7 +156,7 @@ def test_collect_only_closed_linked_result_and_keep_test_separate(store):
     with pytest.raises(DarwinError):
         collect()
     assert store.q("SELECT id FROM deliveries") == []
-    task.update(commits=["a" * 40, "b" * 40])
+    task.update(commits=["a" * 40])
     receipt = collect()
     assert collect()["id"] == receipt["id"]
     assert receipt["verification"] == "documentada" and receipt["declared"]["commits"] == task["commits"]

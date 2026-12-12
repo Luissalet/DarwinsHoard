@@ -837,7 +837,8 @@ TOOLS: list[Tool] = [
                           "A browser link to /?capture=<encoded address or text> prefills the quick-add form.",
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
     Tool("darwin_collect_delivery", _d("Record a partial or complete delivery from the proposal's linked Agora task. Requires closure unless verify_main is enabled for a reviewed integration. "
-                                       "Uses the published commits and records what was delivered. Does not certify a test."),
+                                       "Records every commit of the proposal's repository only. Mixed closures require complete commits_by_repo matching the final list. "
+                                       "Ambiguous assignments are refused. Does not certify a test."),
          CollectArgs, ann(idempotent=True), lambda s, a: s.collect_delivery(**a.model_dump())),
     Tool("darwin_create_execution_task", _d("Open an execution task for a proposal or return the linked task, with its current status on request."),
          ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id, with_status=a.with_status)),
@@ -900,7 +901,8 @@ TOOLS: list[Tool] = [
     Tool("darwin_ingest", _d("Store captures from another app (Links, Talos OCR, a chat) idempotently by capture_key and link their URLs/repos."),
          IngestArgs, ann(idempotent=True), lambda s, a: s.ingest(a.records, a.channel)),
     Tool("darwin_verify_deliveries", _d("Check every delivery's commit against the main branch of its local repository (no fetch, no checkout).",
-                                        "A commit in main is code evidence, not a functional test. Old repository names go through the alias map; "
+                                        "Checks each commit in a grouped task receipt only in its destination. Preserves partial scope and functional verification. "
+                                        "For unscoped historical deliveries, old repository names go through the alias map; "
                                         "a commit missing after a history rewrite is matched by patch-id or subject+author date (equivalent_of), "
                                         "or by the commit the Ágora task says reached main; an app folded into another without its history "
                                         "reads «imported». Summary keys: integrated, integrated:<via>, imported, not_in_main, unknown:<reason>.",

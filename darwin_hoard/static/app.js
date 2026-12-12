@@ -405,11 +405,14 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
         <div class="inline-form"><select data-pid="${p.id}">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select>
           <input data-note="${p.id}" placeholder="${label('Motivo del cambio', 'Reason for the change')}"><button class="btn small" data-save="${p.id}">${label('Cambiar','Change')}</button></div>
         ${p.target && p.agora_task && p.agora_space ? `<details><summary>${label('Recoger entrega', 'Collect delivery')} · #${p.agora_task}</summary>
+          <p class="body">${label('Solo se recogerán los commits de', 'Collect only the commits for')} <strong>${esc(appName(p.target))}</strong>.
+            ${label('Si participan varias apps, el reparto por repositorio debe coincidir con el cierre.', 'For several apps, repository groups must match the final commit list.')}</p>
           <form class="inline-form" data-collect="${p.id}" data-task="${p.agora_task}">
             <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
             <input name="what" maxlength="1500" required placeholder="${label('Qué se incorporó','What was delivered')}">
             <label><input type="checkbox" name="verify_main"> ${label('Si aún falta el cierre, comprobar la revisión aprobada en main', 'If still awaiting closure, verify the approved revision on main')}</label>
             <button class="btn small">${label('Recoger commits','Collect commits')}</button>
+            <div class="body" role="alert"></div>
           </form></details>` : ''}
         <div class="debate" data-debate="${p.id}">${p.agora_thread ? `<button class="btn small" data-thread="${p.id}">${label('Ver debate', 'View discussion')} (Ágora #${p.agora_thread})</button>` : `<button class="btn small" data-discuss="${p.id}">${label('Debatir en el Ágora', 'Discuss in Ágora')}</button>`}</div></div>`).join('') || `<div class="empty">${label('Sin propuestas.', 'No proposals.')}</div>`}
       <div class="inline-form"><select id="new-target"><option value="">${label('Proponer para…', 'Propose for…')}</option>${Object.keys(state.names).sort((a, b) => appName(a).localeCompare(appName(b))).map((a) => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select>
@@ -420,6 +423,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
       ${g.deliveries.map((d) => `<div class="item" id="delivery-${d.id}" tabindex="-1"><div class="head">${appChip(d.target)}${chip(d.implementation)}<span class="chip">${esc(VERIF_LABEL[d.verification] || d.verification)}</span>
           <span class="meta">${esc(RELATION_LABEL[d.relation] || d.relation)}</span></div>
         <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : `${label('sin commit', 'no commit')}`}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
+        ${d.declared?.repository_count > 1 ? `<div class="body">${label('Solo', 'Only')} <strong>${esc(d.repo)}</strong> · ${label('1 de', '1 of')} ${esc(d.declared.repository_count)} ${label('repositorios', 'repositories')}</div>` : ''}
         ${ancestry(d)}
         ${d.declared?.main_sha ? `<div class="prov">${label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · main <code>${esc(d.declared.main_sha)}</code></div>` : ''}
         ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
@@ -459,13 +463,17 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
       const btn = form.querySelector('button');
       btn.disabled = true;
       try {
+        form.querySelector('[role=alert]').textContent = '';
         const receipt = await call('darwin_collect_delivery', {
           proposal_id: +form.dataset.collect, task_id: +form.dataset.task,
           verify_main: form.elements.verify_main.checked, implementation: form.elements.scope.value, what: form.elements.what.value,
         });
         toast(`${label('Entrega', 'Delivery')} #${receipt.id} · ${VERIF_LABEL[receipt.verification]}`);
         if (form.isConnected) { openDetail(id); loadHistory(); }
-      } catch (error) { fail(error); } finally { btn.disabled = false; }
+      } catch (error) {
+        const reason = (!english && error.hint) || error.message;
+        form.querySelector('[role=alert]').textContent = label('Pendiente de revisión. ', 'Review required. ') + reason;
+      } finally { btn.disabled = false; }
     }));
     el.querySelectorAll('[data-discuss]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.discuss, true)));
     el.querySelectorAll('[data-thread]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.thread, false)));
@@ -513,9 +521,21 @@ function coverageHtml(r) {
     <div class="meta">Palabras comparadas: ${esc((r.terms || []).join(', '))}</div></div>`;
 }
 
+function groupProof(proof) {
+  const states = {
+    integrated: label('En la rama principal', 'On main'),
+    not_in_main: label('Fuera de la rama principal', 'Off main'),
+    unknown: label('Sin comprobar', 'Unconfirmed'),
+  };
+  return `<div class="hist">${proof.commits.map(item =>
+    `<div><code>${esc((item.commit || "").slice(0, 10))}</code> · ${esc(states[item.status] || item.status)}</div>`
+  ).join('')}</div>`;
+}
+
 function ancestry(d) {
   const a = d.evidence?.commit_ancestry;
   if (!a) return '';
+  if (a.commits?.length > 1 && d.declared?.commits) return groupProof(a);
   const sha = (x) => esc((x || '').slice(0, 10));
   const VIA = { commit_map: `historial reescrito desde ${sha(a.equivalent_of)}${a.mapped_commit ? ' y parche equivalente' : ''}`, other_repository: `encontrado en ${esc(a.repository)}`, cherry_pick_trailer: `cherry-pick de ${sha(a.equivalent_of)} (lo dice el propio commit)`, patch_id: `equivalente de ${sha(a.equivalent_of)} (mismo patch-id)`,
     subject_date: `equivalente de ${sha(a.equivalent_of)} (mismo asunto y fecha de autor)`, agora_resolution: `según la resolución de la tarea #${esc(a.agora_task)} del Ágora`,

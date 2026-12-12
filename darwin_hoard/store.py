@@ -537,24 +537,26 @@ class Store:
                         commit_sha: str = "", relation: str = "desconocida", implementation: str = "sin_implementar",
                         verification: str = "desconocida", capability_key: str = "", evidence: Optional[dict] = None,
                         agora_space: str = "", agora_task: Optional[int] = None, declared: Optional[dict] = None, by: str = "import",
-                        linked_task: bool = False) -> int:
+                        linked_task_tip: str = "") -> int:
         for field, value in (("relation", relation), ("implementation", implementation), ("verification", verification)):
             if value not in _STATE_FIELDS[("deliveries", field)]:
                 raise ValueError(f"Unknown {field}: {value}")
         now = time.time()
         with self.tx() as c:
             row = c.execute("SELECT * FROM deliveries WHERE key=?", (key,)).fetchone()
-            if linked_task:
+            if linked_task_tip:
                 linked = c.execute("SELECT 1 FROM proposals WHERE id=? AND source_id IS ? AND target=? "
                                    "AND agora_space=? AND agora_task=? AND key || '@' || ?=?",
-                                   (proposal_id, source_id, target, agora_space, agora_task, commit_sha, key)).fetchone()
+                                   (proposal_id, source_id, target, agora_space, agora_task, linked_task_tip, key)).fetchone()
                 if not linked:
                     raise DarwinError("conflict", "The proposal changed. Reload before collecting.")
                 if row:
+                    old = json.loads(row["declared"] or "{}")
                     if (row["proposal_id"] != proposal_id or row["agora_task"] != agora_task
                             or row["target"] != target or row["agora_space"] != agora_space
-                            or row["implementation"] != implementation
-                            or json.loads(row["declared"] or "{}").get("what") != declared["what"]):
+                            or (old.get("commits") and old["commits"] != declared["commits"])
+                            or ("what" in declared and (row["implementation"] != implementation
+                                                       or old.get("what") != declared["what"]))):
                         raise DarwinError("conflict", "An existing receipt has different details. Review its history.")
                     return int(row["id"])
             if row is None:

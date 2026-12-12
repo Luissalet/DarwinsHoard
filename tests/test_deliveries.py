@@ -3,7 +3,7 @@ from darwin_hoard.store import Store
 from darwin_ingest import verify_deliveries
 
 
-def test_ancestry_does_not_certify_function_or_change_superseded(tmp_path):
+def test_ancestry_preserves_verification_partial_scope_and_supersession(tmp_path):
     root = tmp_path / 'repo'
     root.mkdir()
     def git(*args):
@@ -22,7 +22,7 @@ def test_ancestry_does_not_certify_function_or_change_superseded(tmp_path):
     result = verify_deliveries(store, {'sample': root})
     assert [r['status'] for r in result['deliveries']] == ['integrated', 'not_in_main', 'unknown', 'integrated']
     rows = store.q('SELECT * FROM deliveries ORDER BY id')
-    assert [r['implementation'] for r in rows] == ['integrada', 'sin_implementar', 'sin_implementar', 'sustituida']
+    assert [r['implementation'] for r in rows] == ['parcial', 'sin_implementar', 'sin_implementar', 'sustituida']
     assert all(r['verification'] == 'desconocida' for r in rows)
     assert rows[1]['evidence']['commit_ancestry']['main_head'] == main
     store.close()

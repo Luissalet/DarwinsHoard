@@ -288,13 +288,15 @@ class _Verifier:
         return {'status': 'imported', 'reason': 'history_not_imported', 'repository': primary.name, 'branch': primary.branch,
                 'import': imp, 'declared_commits': declared}
 
-    def check(self, token, primary):
+    def check(self, token, primary, *, bound=False):
         """Proof for one declared commit id: in main, elsewhere in main, equivalent in main, or why not."""
         found = []
         if primary is not None:
             full = primary.resolve([token])[token]
-            if full:
+            if full and (not bound or full.startswith(token)):
                 found.append((primary, full))
+        if bound and not found:
+            return {'commit': token, 'status': 'unknown', 'reason': 'commit_not_found'}
         if not found:
             for r in self.all_repos():
                 if r is not primary and r.resolve([token])[token]:
@@ -309,18 +311,19 @@ class _Verifier:
             if r.in_main(full) == 0:
                 return {'commit': full, 'status': 'integrated', 'via': 'direct' if r is primary else 'other_repository',
                         'repository': r.name, 'branch': r.branch, 'main_head': r.head}
-        picked = self.cherry(found[0][1], primary)
-        if picked:
-            return picked
-        for r, full in found:
-            for t in ([primary] if primary is not None and primary is not r else []) + [r]:
-                eq = find_equivalent(r, full, t) if t.branch else None
-                if eq:
-                    out = {'commit': eq['commit'], 'equivalent_of': full, 'status': 'integrated', 'via': eq['method'],
-                           'repository': t.name, 'branch': t.branch, 'main_head': t.head}
-                    if r is not t:
-                        out['original_repository'] = r.name
-                    return out
+        if not bound:
+            picked = self.cherry(found[0][1], primary)
+            if picked:
+                return picked
+            for r, full in found:
+                for t in ([primary] if primary is not None and primary is not r else []) + [r]:
+                    eq = find_equivalent(r, full, t) if t.branch else None
+                    if eq:
+                        out = {'commit': eq['commit'], 'equivalent_of': full, 'status': 'integrated', 'via': eq['method'],
+                               'repository': t.name, 'branch': t.branch, 'main_head': t.head}
+                        if r is not t:
+                            out['original_repository'] = r.name
+                        return out
         r, full = found[0]
         if not r.branch:
             return {'commit': full, 'status': 'unknown', 'reason': 'main_branch_not_found', 'repository': r.name}
@@ -328,8 +331,10 @@ class _Verifier:
             return {'commit': full, 'status': 'unknown', 'reason': 'ancestry_failed', 'repository': r.name}
         return {'commit': full, 'status': 'not_in_main', 'repository': r.name, 'branch': r.branch, 'main_head': r.head}
 
-    def check_all(self, tokens, primary):
-        per = [self.check(t, primary) for t in tokens]
+    def check_all(self, tokens, primary, *, bound=False):
+        if bound:
+            primary.resolve(tokens)  # batch just this repository, never prefetch the scoped list across all apps
+        per = [self.check(t, primary, bound=bound) for t in tokens]
         if all(p['status'] == 'integrated' for p in per):
             method = _weakest([p['via'] for p in per])
             out = dict(next(p for p in per if p['via'] == method))
@@ -452,32 +457,43 @@ def verify_deliveries(store, repo_roots, agora_lookup=None, ids=None):
         rows = [r for r in rows if r['id'] in wanted]
     plan = []
     for d in rows:
-        target = v.target(d.get('repo')) or v.target(d.get('agora_space'))
-        plan.append((d, target, split_commits(d.get('commit_sha'))))
-    v.prefetch([t for _, _, tokens in plan for t in (tokens or [])])
+        declared = d.get('declared') or {}
+        published = declared.get('commits') if isinstance(declared, dict) else None
+        bound = isinstance(published, list) and bool(published) and declared.get('agora_status') in ('done', 'approved')
+        target = v.target(d.get('repo'))
+        tokens = split_commits(d.get('commit_sha'))
+        if not bound:
+            target = target or v.target(d.get('agora_space'))
+        elif 'commit_sha' not in (declared.get('declared_before_fix') or {}):
+            # Older receipts stored only the terminal hash in commit_sha. A manual correction takes precedence.
+            tokens = split_commits(','.join(map(str, published)))
+        plan.append((d, target, tokens, bound))
+    v.prefetch([t for _, _, tokens, bound in plan if not bound for t in (tokens or [])])
     first = []
-    for d, target, tokens in plan:
+    for d, target, tokens, bound in plan:
         try:
             primary = v.repo(target)
             if target and target.get('path') and primary is None:
                 res = {'status': 'unknown', 'reason': 'repository_unavailable'}
+            elif bound and primary is None:
+                res = {'status': 'unknown', 'reason': 'repository_not_mapped'}
             elif tokens is None:
                 res = {'status': 'unknown', 'reason': 'invalid_commit_id', 'declared_commit': d.get('commit_sha')}
             elif not tokens:
                 res = {'status': 'unknown', 'reason': 'no_commit_declared'}
             else:
-                res = v.check_all(tokens, primary)
+                res = v.check_all(tokens, primary, bound=bound)
                 if res.get('reason') == 'commit_not_found' and not target:
                     res['reason'] = 'repository_not_mapped'
         except subprocess.TimeoutExpired:
             res = {'status': 'unknown', 'reason': 'repository_unavailable'}
         first.append(res)
     # Second pass: what the Ágora says reached main, for whatever the declared ids could not prove.
-    need = [i for i, r in enumerate(first) if r['status'] != 'integrated' and agora_refs(plan[i][0])]
+    need = [i for i, r in enumerate(first) if not plan[i][3] and r['status'] != 'integrated' and agora_refs(plan[i][0])]
     v.prefetch([t for i in need for c in v.agora_candidates(agora_refs(plan[i][0])) for t in c[2]]
                + [p[2] for i in need for p in v.agora_pairs(agora_refs(plan[i][0]))])
     results = []
-    for i, (d, target, tokens) in enumerate(plan):
+    for i, (d, target, tokens, bound) in enumerate(plan):
         res = first[i]
         refs = agora_refs(d)
         if i in need:
@@ -487,7 +503,7 @@ def verify_deliveries(store, repo_roots, agora_lookup=None, ids=None):
                 alt = None
             if alt:
                 res = {**alt, 'declared_commits': tokens or [], 'declared_result': {k: res.get(k) for k in ('status', 'reason') if res.get(k)}}
-        if res['status'] == 'unknown' and target and target.get('subdir') and res.get('reason') in ('commit_not_found', 'repository_not_mapped'):
+        if not bound and res['status'] == 'unknown' and target and target.get('subdir') and res.get('reason') in ('commit_not_found', 'repository_not_mapped'):
             res = v.imported(target, tokens or []) or res
         res = {'delivery_id': d['id'], 'commit': res.get('commit') or (tokens[0] if tokens else (d.get('commit_sha') or '')),
                **{k: val for k, val in res.items() if k != 'commit'}, 'functional_verification': 'unchanged'}
@@ -518,7 +534,7 @@ def _record(store, delivery, result, refs):
         # The import read « done with commits » as integrated; the task's own resolution says it was closed without it.
         store.set_state('deliveries', delivery['id'], 'implementation', 'sin_implementar', by='ancestry',
                         note=f"Ágora task #{result.get('agora_task')} was closed without integrating; the commit is not in main")
-    if result['status'] == 'integrated' and delivery['implementation'] != 'sustituida':
-        # Superseded deliveries remain superseded even when their commit exists.
+    if result['status'] == 'integrated' and delivery['implementation'] not in ('parcial', 'sustituida'):
+        # Git ancestry neither proves complete scope nor reinstates a superseded delivery.
         note = 'Commit is in ' + str(result.get('branch')) + _VIA_NOTE.get(result.get('via') or 'direct', '') + '; functional verification unchanged'
         store.set_state('deliveries', delivery['id'], 'implementation', 'integrada', by='ancestry', note=note)

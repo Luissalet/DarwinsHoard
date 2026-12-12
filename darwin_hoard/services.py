@@ -68,7 +68,7 @@ class Services:
         self.shadow = Shadow(config.data_dir, captures=lambda ids: captures_to_sources(self.store, ids))   # idle unless knowledge.backend is shadow
         self.mopple_read = MoppleRead(self.store, lambda: self.shadow._recall,                              # idle unless it is mopple
                                       match_of=lambda: self.settings.get(KNOWLEDGE_MATCH_SETTING))
-        self.importer = LegacyImporter(self.store)
+        self.importer = LegacyImporter(self.store, self.repo_map)
         self.ocr_job: dict[str, Any] = {"running": False}
         self.triage_job: dict[str, Any] = {"running": False}
         self.posts_job: dict[str, Any] = {"running": False}
