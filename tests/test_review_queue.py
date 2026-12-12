@@ -172,6 +172,69 @@ def test_collect_only_closed_linked_result_and_keep_test_separate(store):
     assert views.proposals(store, work="resuelta")["total"] == 1
 
 
+def test_partial_continuation(store, tmp_path):
+    from darwin_hoard import functional_checks, task_handoff
+    from darwin_hoard.errors import DarwinError
+    from darwin_hoard.hoard_link._process import run_hidden
+    from darwin_hoard.repo_map import RepoMap
+
+    repo = tmp_path / "One's Hoard"
+    repo.mkdir()
+
+    def git(*args):
+        return run_hidden(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                          cwd=repo, capture_output=True, check=True, text=True).stdout.strip()
+
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "Start")
+    base = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "More")
+    tip = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "Finish")
+    final = git("rev-parse", "HEAD")
+    inventory = RepoMap(hub_repos={repo.name: str(repo)}, spaces={"one": str(repo)})
+    p = store.upsert_proposal(key="one", source_id=1, target="one", agora_space="one", agora_task=3)
+    parent = store.upsert_delivery(key="one@" + base, source_id=1, target="one", proposal_id=p,
+                                   repo="One", commit_sha=base, implementation="parcial", verification="probada",
+                                   agora_space="one", agora_task=3, declared={"commits": [base]})
+    def delivery(i):
+        return store.one("SELECT * FROM deliveries WHERE id=?", (i,))
+
+    def revision(i):
+        with store.tx() as c:
+            return functional_checks._context(c, i)[1]
+
+    task = dict(id=4, space_id="one", status="done", repo="One", repositories=["One"], commits_by_repo={},
+                reviewer="other", owner="author", reviewed=True, submission_revision=2, reviewed_submission_revision=2,
+                commits=[tip], reviewed_commits=[tip], result=f"Continues hoard://darwin/proposal/{p}.")
+
+    def collect(prior=parent, rev=None, pid=p, scope="parcial", verify=True, **changes):
+        def fetch(*args, **kwargs):
+            return 200, {"ok": True, "task": {**task, **changes}}, ""
+        return task_handoff.collect(store, pid, changes.get("id", 4), scope, "Added", "http://localhost", {}, fetch,
+                                    verify_main=verify, repo_map=lambda: inventory,
+                                    continuation_of=prior, parent_revision=rev or revision(prior))
+
+    sibling = store.upsert_proposal(key="two", source_id=1, target="one", agora_space="one", agora_task=3)
+    for changes in (dict(rev="0"*64), dict(id=2), dict(verify=False), dict(result=""), dict(result="Darwin 11."),
+                    dict(pid=sibling, result=f"Darwin {sibling}."), dict(space_id="two"), dict(reviewed=False),
+                    dict(origin_ref="hoard://darwin/proposal/99"), dict(body="Darwin 99."),
+                    dict(commits=[base], reviewed_commits=[base]), dict(reviewed_commits=[base])):
+        with pytest.raises(DarwinError):
+            collect(**changes)
+    assert len(store.q("SELECT * FROM deliveries")) == 1
+    child = collect()
+    assert collect()["id"] == child["id"]
+    assert child["verification"] == "documentada" and child["declared"]["continuation_of"] == parent
+    assert delivery(parent)["verification"] == "probada"
+    assert store.one("SELECT agora_task FROM proposals WHERE id=?", (p,))["agora_task"] == 3
+    finish = dict(id=5, commits=[final], reviewed_commits=[final], scope="integrada", result="", body=f"Darwin {p}.")
+    with pytest.raises(DarwinError):
+        collect(**finish)
+    assert collect(child["id"], **finish)["implementation"] == "integrada"
+    assert len(store.q("SELECT * FROM deliveries")) == 3
+
+
 def test_collect_reviewed_main_requires_current_approval_and_exact_commits(store, tmp_path):
     from darwin_hoard import task_handoff
     from darwin_hoard.errors import DarwinError

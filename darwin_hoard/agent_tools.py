@@ -399,6 +399,8 @@ class PostsArgs(BaseModel):
 
 
 class CollectArgs(BaseModel):
+    continuation_of: Optional[int] = Field(None, strict=True, ge=1, description="Partial receipt ID. Requires parent_revision, verify_main and an explicit proposal reference on the later task.")
+    parent_revision: Optional[str] = Field(None, pattern="^[a-f0-9]{64}$", description="The partial receipt's check_revision.")
     verify_main: bool = Field(False, strict=True, description="For an approved task awaiting closure, verify every reviewed commit on local main or, when main is absent, a verified master tracking origin/master.")
     proposal_id: int = Field(ge=1)
     task_id: int = Field(ge=1)
@@ -887,7 +889,7 @@ TOOLS: list[Tool] = [
                           synonyms="apuntar, guardar repo, nuevo descubrimiento"), AddArgs, ann(idempotent=True), _add),
     Tool("darwin_collect_delivery", _d("Record a partial or complete delivery from the proposal's linked Agora task. Requires closure unless verify_main is enabled for a reviewed integration. "
                                        "Records every commit of the proposal's repository only. Mixed closures require complete commits_by_repo matching the final list. "
-                                       "Ambiguous assignments are refused. Does not certify a test."),
+                                       "For a follow-up cite hoard://darwin/proposal/{proposal_id} in the task and supply continuation_of and parent_revision. Does not certify a test."),
          CollectArgs, ann(idempotent=True), lambda s, a: s.collect_delivery(**a.model_dump())),
     Tool("darwin_create_execution_task", _d("Open an execution task for a proposal or return the linked task, with its current status on request."),
          ExecutionTaskArgs, ann(idempotent=True), lambda s, a: s.create_execution_task(a.proposal_id, with_status=a.with_status)),

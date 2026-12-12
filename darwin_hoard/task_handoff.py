@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from subprocess import CalledProcessError, SubprocessError
+import re
 import time
 from urllib.parse import urlencode
 
@@ -156,7 +157,7 @@ def _primary_branch(git) -> str:
     return "master"
 
 
-def _approved_main(task: dict, repo_map) -> dict:
+def _approved_main(task: dict, repo_map, ancestors=()) -> dict:
     """Only attest a reviewed snapshot in the registered space's primary branch."""
     repo, revision, commits = task.get("repo"), task.get("submission_revision"), task["commits"]
     if (task.get("reviewed") is not True or not task.get("reviewer") or not task.get("owner")
@@ -185,6 +186,11 @@ def _approved_main(task: dict, repo_map) -> dict:
             if len(sha) != len(main) or git("cat-file", "-t", sha) != b"commit":
                 raise DarwinError("conflict", "Expected a full commit ID.")
             git("merge-base", "--is-ancestor", sha, main)
+            for parent in ancestors:
+                if (not re.fullmatch(r"[a-fA-F0-9]+", parent) or len(parent) != len(main)
+                        or parent.lower() == sha.lower() or git("cat-file", "-t", parent) != b"commit"):
+                    raise DarwinError("conflict", "A continuation requires distinct full commit IDs.")
+                git("merge-base", "--is-ancestor", parent, sha)
         if git("rev-parse", "--verify", ref).decode("ascii") != main or _primary_branch(git) != branch:
             raise DarwinError("conflict", "The primary branch changed during verification.")
     except (OSError, SubprocessError) as exc:
@@ -193,13 +199,41 @@ def _approved_main(task: dict, repo_map) -> dict:
     return {"main_sha": main, "main_branch": branch, "submission_revision": revision}
 
 
+def _continuation(task, p, parent, revision):
+    """Only explicit declarations can associate a different task with this proposal."""
+    refs = set()
+    for field in ("origin_ref", "body", "result"):
+        text = (task.get(field) or "").strip()
+        refs.update(re.findall(r"(?<![\w/])hoard://darwin/proposal/([1-9]\d*)(?=$|[\s.,;)»])", text))
+        # Older tasks use an initial standalone declaration, e.g. "Darwin 42."
+        header = re.match(r"^Darwin #?([1-9]\d*)\.(?:\s|$)", text)
+        if header:
+            refs.add(header[1])
+    origin = task.get("origin_ref")
+    if (refs != {str(p["id"])} or (origin and origin != f"hoard://darwin/proposal/{p['id']}")
+            or not parent or not revision or parent["implementation"] != "parcial"
+            or any(parent[k] != p[k] for k in ("source_id", "target", "agora_space"))
+            or parent["proposal_id"] != p["id"] or not parent["agora_task"]
+            or task["id"] <= parent["agora_task"] or task["repo"] != parent["repo"]):
+        raise DarwinError("conflict", "Check the prior partial receipt and explicit proposal reference.",
+                          "Revisa la entrega parcial y la referencia explícita a la propuesta en la tarea.")
+    commits = task_commits(parent["declared"])
+    if parent["commit_sha"] != ", ".join(commits):
+        raise DarwinError("conflict", "The receipt does not identify a unique set of commits.")
+    return commits
+
+
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
-            hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None) -> dict:
+            hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None,
+            continuation_of: int | None = None, parent_revision: str | None = None) -> dict:
     """Collect a declared result only from the linked task. Tests remain a separate decision."""
     p = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
     if not p:
         raise DarwinError("not_found", "No such proposal.")
-    if not p["target"] or not p["agora_space"] or p["agora_task"] != task_id:
+    follow = continuation_of is not None
+    if (not p["target"] or not p["agora_space"] or not p["agora_task"]
+            or follow != (parent_revision is not None) or follow != (p["agora_task"] != task_id)
+            or (follow and not (verify_main and repo_map))):
         raise DarwinError("conflict", "This task is not linked to the proposal and app.")
     if not what.strip() or implementation not in ("integrada", "parcial"):
         raise DarwinError("invalid", "Specify the delivered change and its scope.")
@@ -208,13 +242,21 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
             or (task.get("status") != "done" and not (
                 verify_main and repo_map and task.get("status") == "approved"))):
         raise DarwinError("conflict", "The linked task must be closed in its own space.")
-    if task["status"] == "approved":
+    if task["status"] == "approved" or follow:
         commits = task_commits(task)
-        proof = _approved_main(task, repo_map)
+        ancestors = ()
+        if follow:
+            parent = store.one("SELECT * FROM deliveries WHERE id=?", (continuation_of,))
+            ancestors = _continuation(task, p, parent, parent_revision)
+        proof = _approved_main(task, repo_map, ancestors)
+        if follow:
+            proof.update(continuation_of=continuation_of, parent_revision=parent_revision,
+                         original_task=p["agora_task"])
         repo = task["repo"]
         latest = _task(hub, headers, fetch, task_id, p["agora_space"])
         if any(latest.get(k) != task.get(k) for k in (
                 "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
+                "origin_ref", "body", "result",
                 "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
             raise DarwinError("conflict", "The task changed while checking the primary branch. Reload before collecting.")
     else:

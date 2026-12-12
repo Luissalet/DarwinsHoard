@@ -430,7 +430,9 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : `${label('sin commit', 'no commit')}`}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
         ${d.declared?.repository_count > 1 ? `<div class="body">${label('Solo', 'Only')} <strong>${esc(d.repo)}</strong> · ${label('1 de', '1 of')} ${esc(d.declared.repository_count)} ${label('repositorios', 'repositories')}</div>` : ''}
         ${ancestry(d)}
-        ${d.declared?.main_sha ? `<div class="prov">${label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · ${esc(d.declared.main_branch || 'main')} <code>${esc(d.declared.main_sha)}</code></div>` : ''}
+        ${d.declared?.continuation_of ? `<div class="prov">${label('Continúa la entrega', 'Continues delivery')} #${esc(d.declared.continuation_of)}</div>` : ''}
+        ${continuationForm(d, g)}
+        ${d.declared?.main_sha ? `<div class="prov">${d.declared.agora_status === 'done' ? label('Integración comprobada','Integration checked') : label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · ${esc(d.declared.main_branch || 'main')} <code>${esc(d.declared.main_sha)}</code></div>` : ''}
         ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}
         ${testRecord(d)}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
       <h4>${label('Apariciones', 'Captures')} (${g.captures.length})</h4>
@@ -472,8 +474,11 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
       try {
         form.querySelector('[role=alert]').textContent = '';
         const receipt = await call('darwin_collect_delivery', {
-          proposal_id: +form.dataset.collect, task_id: +form.dataset.task,
-          verify_main: form.elements.verify_main.checked, implementation: form.elements.scope.value, what: form.elements.what.value,
+          proposal_id: +form.dataset.collect,
+          ...(form.dataset.parent ? {
+            continuation_of: +form.dataset.parent, parent_revision: form.dataset.revision,
+            task_id: +form.elements.nextTask.value, verify_main: true,
+          } : {task_id: +form.dataset.task, verify_main: form.elements.verify_main.checked}), implementation: form.elements.scope.value, what: form.elements.what.value,
         });
         toast(`${label('Entrega', 'Delivery')} #${receipt.id} · ${VERIF_LABEL[receipt.verification]}`);
         if (form.isConnected) { openDetail(id); loadHistory(); }
@@ -601,6 +606,25 @@ function attributionPanel(d) {
         <button type="submit" class="btn small">${text}</button>
       </form></details>` : ''}
   </div>`;
+}
+
+function continuationForm(d, g) {
+  if (d.implementation !== 'parcial' || !d.agora_task || !d.repo || !d.declared?.commits?.length ||
+      !d.declared.commits.every?.(sha => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha)) ||
+      !g.proposals.some(p => p.id === d.proposal_id && p.agora_task && p.agora_space === d.agora_space) ||
+      g.deliveries.some(other => other.proposal_id === d.proposal_id &&
+        (other.implementation === 'integrada' || (other.implementation === 'parcial' && other.id > d.id)))) return '';
+  return `<details><summary>${label('Continuar entrega', 'Continue delivery')} #${d.id}</summary>
+    <p class="body">${label('La nueva tarea debe citar', 'The next task must cite')} <code>hoard://darwin/proposal/${d.proposal_id}</code>.
+    ${label('Se comprobarán la revisión y los commits en la rama principal. Las pruebas se registran aparte.',
+      'Review and commits on the primary branch will be checked. Tests are recorded separately.')}</p>
+    <form class="inline-form" data-collect="${d.proposal_id}" data-parent="${d.id}" data-revision="${esc(d.check_revision)}">
+      <label>${label('Nueva tarea', 'Next task')} <input type="number" name="nextTask" required min="${d.agora_task + 1}"></label>
+      <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
+      <input name="what" maxlength="1500" required placeholder="${label('Qué añade a esta entrega','What this adds')}">
+      <button class="btn small">${label('Comprobar y guardar','Check and save')}</button>
+      <div class="body" role="alert"></div>
+    </form></details>`;
 }
 
 function testRecord(d) {

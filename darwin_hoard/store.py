@@ -588,14 +588,29 @@ class Store:
         with self.tx() as c:
             row = c.execute("SELECT * FROM deliveries WHERE key=?", (key,)).fetchone()
             if linked_task_tip:
+                prior = (declared or {}).get("continuation_of")
+                linked_task = declared["original_task"] if prior else agora_task
                 linked = c.execute("SELECT 1 FROM proposals WHERE id=? AND source_id IS ? AND target=? "
                                    "AND agora_space=? AND agora_task=? AND key || '@' || ?=?",
-                                   (proposal_id, source_id, target, agora_space, agora_task, linked_task_tip, key)).fetchone()
+                                   (proposal_id, source_id, target, agora_space, linked_task, linked_task_tip, key)).fetchone()
                 if not linked:
                     raise DarwinError("conflict", "The proposal changed. Reload before collecting.")
+                if prior:
+                    from .functional_checks import _context
+                    parent, revision, _ = _context(c, prior)
+                    latest = c.execute(
+                        "SELECT id FROM deliveries WHERE proposal_id=? AND implementation IN ('parcial','integrada') "
+                        "AND id<>? ORDER BY id DESC LIMIT 1", (proposal_id, row["id"] if row else -1)).fetchone()
+                    if (parent["proposal_id"] != proposal_id or parent["implementation"] != "parcial"
+                            or parent["repo"] != repo or revision != declared["parent_revision"]
+                            or not latest or latest["id"] != prior
+                            or c.execute("SELECT 1 FROM deliveries WHERE proposal_id=? AND implementation='integrada' "
+                                         "AND id<>?", (proposal_id, row["id"] if row else -1)).fetchone()):
+                        raise DarwinError("conflict", "The partial receipt changed or was already continued.",
+                                          "La entrega parcial cambió o ya tiene continuación. Actualiza la ficha.")
                 if row:
                     old = json.loads(row["declared"] or "{}")
-                    if (row["proposal_id"] != proposal_id or row["agora_task"] != agora_task
+                    if (old.get("continuation_of") != prior or row["proposal_id"] != proposal_id or row["agora_task"] != agora_task
                             or row["target"] != target or row["agora_space"] != agora_space
                             or (old.get("commits") and old["commits"] != declared["commits"])
                             or ("what" in declared and (row["implementation"] != implementation
