@@ -112,6 +112,40 @@ def app_mentions(text: str) -> list[str]:
     return seen
 
 
+_TRACKER_APPS = {**APP_WORDS, "disk hoard": "diskhoard", "disk": "diskhoard",
+                 **{name: name for name in ("darwin", "dantzig", "mopple", "seurat", "nikias", "phidias", "drucker")}}
+
+
+def tracker_targets(status: str, what: str) -> tuple[list[str], bool]:
+    """Only explicit headings name a destination. A dependency mentioned in prose does not."""
+    value = re.sub(r"[*\x60]", "", what).replace("’", "'")
+    targets: list[str] = []
+    uncertain = False
+    # Match the entire heading, including the version suffix used for shared libraries.
+    for match in re.finditer(r"(?:^|[.;!?]\s+)([^:;\n]{1,100}):(?=\s|$)", value):
+        label = match.group(1).strip()
+        names = re.split(r"\s*(?:[,/+&]|\s+y\s+)\s*", label, flags=re.I)
+        found = []
+        for name in names:
+            clean = re.sub(r"\s+(?:[0-9a-f]{7,40}|v?\d+(?:\.\d+)+)$", "", name, flags=re.I)
+            clean = re.sub(r"(?:'s)?\s+hoard$", "", clean, flags=re.I).strip().lower()
+            app = _TRACKER_APPS.get(name.lower()) or _TRACKER_APPS.get(clean)
+            if app:
+                found.append(app)
+            elif re.search(r"\bhoard$", name, re.I):
+                uncertain = True
+        if found and len(found) != len(names):
+            uncertain = True
+        targets.extend(found)
+    if "hoard" in status.lower():
+        targets.extend(app_mentions(status))
+    targets = list(dict.fromkeys(targets))
+    # A task number alone cannot identify the app. A cross-reference in a skip row is a radar number.
+    if not targets and status.strip().startswith(("✅", "⏸")) and re.search(r"#\d+", status):
+        uncertain = True
+    return (targets if targets or uncertain else ["faustus"]), uncertain or len(targets) > 1
+
+
 def _label(text: str) -> str:
     for pattern, label in LABELS:
         if re.search(pattern, text):
@@ -197,7 +231,7 @@ class LegacyImporter:
                                             declared=declared, source_id=sid, author="owner" if e.pinned else "radar")
         return created
 
-    def _proposal(self, sid: int, target: str, state: str, origin: str, *, reason: str = "", declared: Optional[dict] = None,
+    def _proposal(self, sid: int, target: str, state: str | None, origin: str, *, reason: str = "", declared: Optional[dict] = None,
                   agora_space: str = "", agora_task: Optional[int] = None) -> int:
         src = self.store.source(sid)
         return self.store.upsert_proposal(key=f"{src['key']}->{target or '?'}", source_id=sid, target=target, state=state, origin=origin,
@@ -318,16 +352,35 @@ class LegacyImporter:
             e = Entry(number=number, line=line, lineno=lineno)
             if self._capture("tracker", e, str(path), rep.sha256, sid, declared):
                 rep.new_captures += 1
-            target = "faustus"
-            hoards = [a for a in app_mentions(status) if a != "faustus"]
-            if "hoard" in status.lower() and hoards:
-                target = hoards[0]
-            pid = self._proposal(sid, target, state, "tracker", reason=status, declared={"tracker_status": status})
-            rep.proposals += 1
-            if impl:
-                src = self.store.source(sid)
-                for sha in commits or [""]:
-                    self.store.upsert_delivery(key=f"{src['key']}->{target}@{sha or 'sin-commit'}", source_id=sid, target=target,
+            targets, ambiguous = tracker_targets(status, what)
+            tasks = list(dict.fromkeys(int(n) for n in re.findall(r"#(\d+)", status)))
+            if ambiguous:
+                # The linked capture retains the original statement. Never spread a list of
+                # commits across several apps, or route an unknown destination to Faustus.
+                rep.skipped.append(f"{path.name}:{lineno} revisar destino y alcance por aplicación")
+            src = self.store.source(sid)
+            for target in targets or [""]:
+                key = f"{src['key']}->{target or '?'}"
+                current = self.store.one("SELECT id, state, origin FROM proposals WHERE key=?", (key,))
+                # An imported claim cannot undo an intentional decision or reopen a withdrawn receipt.
+                protected = current and (
+                    current["origin"] not in ("radar", "radar-ideas", "guide", "tracker")
+                    or self.store.one("SELECT 1 FROM history WHERE entity='proposals' AND entity_id=? "
+                                      "AND field='state' AND COALESCE([by], '')<>'import' LIMIT 1", (current["id"],))
+                )
+                pid = self._proposal(sid, target, None if ambiguous or protected else state, "tracker",
+                                     reason="" if ambiguous else status, declared={"tracker_status": status})
+                rep.proposals += 1
+                if not impl or ambiguous or (protected and current["state"] != "aceptada"):
+                    continue
+                if not commits:
+                    # An app name and task number are leads. A receipt comes from the actual
+                    # task with its space, repository and commits, never from a placeholder.
+                    rep.skipped.append(f"{path.name}:{lineno} propuesta {pid} sin commits en la fila"
+                                       + (f" · comprobar tareas {tasks}" if tasks else ""))
+                    continue
+                for sha in dict.fromkeys(commits):
+                    self.store.upsert_delivery(key=f"{key}@{sha}", source_id=sid, target=target,
                                                proposal_id=pid, repo="Faustus" if target == "faustus" else "", commit_sha=sha,
                                                implementation=impl, verification="documentada",
                                                declared={"tracker_status": status, "what": what[:600], "line": lineno})

@@ -90,3 +90,9 @@ El detalle de un descubrimiento consulta `GET /api/family/related` cuando el pan
 ## Abrir por dirección
 
 `x-family.open` del manifiesto publica las direcciones de descubrimiento, captura y su documento, idea, propuesta, entrega, carencia, nodo del árbol, traje, evaluación, pregunta guardada, cambio de estado e importación. `GET /api/locate/<tipo>/<id>` identifica el registro que debe abrir la página cuando la dirección necesita resolver su ubicación. La interfaz centra y enfoca el elemento o fragmento, lo resalta durante cuatro segundos y ofrece volver a la lista si falta. Los alias, las relaciones y los registros internos de indexación pertenecen a los elementos que los contienen.
+
+## Imported tracking rows
+
+Read `darwin_import_legacy` → `tracker.skipped` for ambiguous app headings and rows without commit IDs. Check the capture and actual task repository before collecting a receipt. A task number alone cannot identify an app. When the result names several apps, verify each proposal separately.
+
+Revisa `tracker.skipped` y la captura antes de recoger una entrega. Los resultados con varios destinos se contrastan por aplicación. El número de una tarea por sí solo no identifica el repositorio.

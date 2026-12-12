@@ -390,6 +390,35 @@ class _Verifier:
                             'agora_note': ' '.join((m.get('body') or '').split())[:240]}
         return None
 
+    def tracker_task(self, refs, target):
+        """A missing commit in an old row cannot be proved by the first of several
+        tasks, an unrelated repository, or a partial list from a discussion."""
+        if len(refs) != 1:
+            return {'status': 'unknown', 'reason': 'ambiguous_tracker_tasks'}
+        task = (self.task(refs[0]) or {}).get('task') or {}
+        if not task:
+            return None  # preserve the original diagnostic when the Hub is offline
+        if task.get('status') not in (None, 'done'):
+            return {'status': 'unknown', 'reason': 'tracker_task_unconfirmed'}
+        repository = self.target(task.get('repo'))
+        primary = self.repo(target)
+        if (primary is None or self.repo(repository) is not primary
+                or target['subdir'] != repository['subdir'] or len(task.get('repositories') or []) > 1):
+            return {'status': 'unknown', 'reason': 'tracker_repository_mismatch'}
+        closed = self.closed_without_integration(refs)
+        if closed:
+            return closed
+        commits = task.get('commits')
+        if not isinstance(commits, list) or not commits or not all(
+                isinstance(c, str) and re.fullmatch(r'[0-9a-fA-F]{7,40}', c) for c in commits):
+            return {'status': 'unknown', 'reason': 'tracker_task_unconfirmed'}
+        ids = [c.lower() for c in commits]
+        result = self.check_all(ids, primary, bound=True)
+        if result['status'] != 'integrated':
+            return result
+        return {**result, 'via': 'agora_task', 'proof_via': result['via'],
+                'agora_task': refs[0], 'integrated_as': ids}
+
     def agora(self, task_ids, tokens):
         """Integration the Ágora records, proved by the named commit being in main. Skips a candidate that is only the
         declared commits again (those were already checked). An « old -> new » report maps each declared id; a new id
@@ -490,15 +519,18 @@ def verify_deliveries(store, repo_roots, agora_lookup=None, ids=None):
         first.append(res)
     # Second pass: what the Ágora says reached main, for whatever the declared ids could not prove.
     need = [i for i, r in enumerate(first) if not plan[i][3] and r['status'] != 'integrated' and agora_refs(plan[i][0])]
-    v.prefetch([t for i in need for c in v.agora_candidates(agora_refs(plan[i][0])) for t in c[2]]
-               + [p[2] for i in need for p in v.agora_pairs(agora_refs(plan[i][0]))])
+    tracker_only = {i for i in need if not plan[i][0].get('commit_sha') and
+                    (plan[i][0].get('declared') or {}).get('tracker_status')}
+    fallback = [i for i in need if i not in tracker_only]
+    v.prefetch([t for i in fallback for c in v.agora_candidates(agora_refs(plan[i][0])) for t in c[2]]
+               + [p[2] for i in fallback for p in v.agora_pairs(agora_refs(plan[i][0]))])
     results = []
     for i, (d, target, tokens, bound) in enumerate(plan):
         res = first[i]
         refs = agora_refs(d)
         if i in need:
             try:
-                alt = v.agora(refs, tokens or [])
+                alt = v.tracker_task(refs, target) if i in tracker_only else v.agora(refs, tokens or [])
             except subprocess.TimeoutExpired:
                 alt = None
             if alt:
@@ -527,7 +559,7 @@ def _record(store, delivery, result, refs):
     evidence['commit_ancestry'] = result
     with store.tx() as connection:
         connection.execute('UPDATE deliveries SET evidence=? WHERE id=?', (json.dumps(evidence, ensure_ascii=False), delivery['id']))
-        if not delivery.get('agora_task') and len(refs) == 1:
+        if not delivery.get('agora_task') and len(refs) == 1 and result.get('agora_task') == refs[0]:
             # A tracker line that cites exactly one task: that task is the delivery's (unambiguous repair).
             connection.execute('UPDATE deliveries SET agora_task=? WHERE id=? AND agora_task IS NULL', (refs[0], delivery['id']))
     if result.get('reason') == 'closed_without_integration' and delivery['implementation'] == 'integrada':
