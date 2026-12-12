@@ -18,6 +18,12 @@ from darwin_hoard.store import Store
     ("✅", "Faustus: test.", (["faustus"], False)),
     ("✅ Atlas Hoard", "Galton: test.", (["galton", "atlas"], True)),
     ("➖ se une al #005", "See the related idea.", (["faustus"], False)),
+    ("✅ Mopple Hoard", "Just test.", (["mopple"], False)),
+    ("✅ Unknown Hoard", "Just test.", ([], True)),
+    ("✅ Dantzig Hoard", "Midas: independent.", (["midas", "dantzig"], True)),
+    ("✅", "Galton and Midas: X.", (["galton", "midas"], True)),
+    ("✅", "Galton: A + Midas: B.", (["galton", "midas"], True)),
+    ("✅ **Mopple’s Hoard**", "Galton: B.", (["galton", "mopple"], True)),
     ("✅", "Mopple: evidence.", (["mopple"], False)),
 ])
 def test_explicit_headers(status, what, expected):

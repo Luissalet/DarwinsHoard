@@ -116,29 +116,35 @@ _TRACKER_APPS = {**APP_WORDS, "disk hoard": "diskhoard", "disk": "diskhoard",
                  **{name: name for name in ("darwin", "dantzig", "mopple", "seurat", "nikias", "phidias", "drucker")}}
 
 
+_TRACKER_NAME = re.compile(
+    r"\b(" + "|".join(sorted(map(re.escape, _TRACKER_APPS), key=len, reverse=True))
+    + r")(?:'s)?(?:\s+hoard)?\b", re.I)
+
+
 def tracker_targets(status: str, what: str) -> tuple[list[str], bool]:
     """Only explicit headings name a destination. A dependency mentioned in prose does not."""
-    value = re.sub(r"[*\x60]", "", what).replace("’", "'")
+    value, status = (re.sub(r"[*\x60]", "", part).replace("’", "'") for part in (what, status))
     targets: list[str] = []
     uncertain = False
     # Match the entire heading, including the version suffix used for shared libraries.
-    for match in re.finditer(r"(?:^|[.;!?]\s+)([^:;\n]{1,100}):(?=\s|$)", value):
+    for match in re.finditer(r"(?:^|[.;!?+/&]\s*)([^:;\n]{1,100}):(?=\s|$)", value):
         label = match.group(1).strip()
-        names = re.split(r"\s*(?:[,/+&]|\s+y\s+)\s*", label, flags=re.I)
+        names = re.split(r"\s*(?:[,/+&]|\s+(?:y|and)\s+)\s*", label, flags=re.I)
         found = []
         for name in names:
             clean = re.sub(r"\s+(?:[0-9a-f]{7,40}|v?\d+(?:\.\d+)+)$", "", name, flags=re.I)
-            clean = re.sub(r"(?:'s)?\s+hoard$", "", clean, flags=re.I).strip().lower()
-            app = _TRACKER_APPS.get(name.lower()) or _TRACKER_APPS.get(clean)
+            app = _TRACKER_NAME.fullmatch(clean)
             if app:
-                found.append(app)
-            elif re.search(r"\bhoard$", name, re.I):
+                found.append(_TRACKER_APPS[app.group(1).lower()])
+            elif re.search(r"\bhoard$", clean, re.I):
                 uncertain = True
         if found and len(found) != len(names):
             uncertain = True
         targets.extend(found)
     if "hoard" in status.lower():
-        targets.extend(app_mentions(status))
+        targets.extend(_TRACKER_APPS[m.group(1).lower()] for m in _TRACKER_NAME.finditer(status))
+        if "hoard" in _TRACKER_NAME.sub("", status).lower():
+            uncertain = True
     targets = list(dict.fromkeys(targets))
     # A task number alone cannot identify the app. A cross-reference in a skip row is a radar number.
     if not targets and status.strip().startswith(("✅", "⏸")) and re.search(r"#\d+", status):
