@@ -361,7 +361,7 @@ async function loadHistory() {
 }
 
 let detailRequest = 0;
-async function openDetail(id, { preserveDrafts = false, reportError = true } = {}) {
+async function openDetail(id, { preserveDrafts = false, reviewCheck = null, reportError = true } = {}) {
   const request = ++detailRequest;
   state.selected = id;
   document.querySelectorAll('#list tr').forEach((tr) => tr.classList.toggle('sel', +tr.dataset.id === id));
@@ -371,7 +371,12 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
     const g = await api(`/api/discoveries/${id}`);
     if (request !== detailRequest || state.selected !== id) return false;
     // Read drafts after the request: typing while the refresh was pending must survive too.
-    const drafts = preserveDrafts ? [...el.querySelectorAll('input, select')].filter((field) => field.tagName === 'INPUT' ? field.value !== field.defaultValue : field.value !== ([...field.options].find((option) => option.defaultSelected) || field.options[0])?.value)
+    const testDrafts = preserveDrafts ? [...el.querySelectorAll('form[data-check-id]')]
+      .filter(f => f.closest('details').open || [...new FormData(f).values()].some(Boolean))
+      .map(f => ({id: f.dataset.checkId, revision: f.dataset.revision, values: Object.fromEntries(new FormData(f)),
+        open: f.closest('details').open, focus: f.contains(document.activeElement) ? document.activeElement.name : null,
+        start: document.activeElement?.selectionStart, end: document.activeElement?.selectionEnd})) : [];
+    const drafts = preserveDrafts ? [...el.querySelectorAll('input, select')].filter(field => !field.closest('form[data-check-id]')).filter((field) => field.tagName === 'INPUT' ? field.value !== field.defaultValue : field.value !== ([...field.options].find((option) => option.defaultSelected) || field.options[0])?.value)
       .map((field) => ({ selector: field.id ? `#${field.id}` : field.dataset.note ? `[data-note="${field.dataset.note}"]` : `[data-pid="${field.dataset.pid}"]`, value: field.value, focused: field === document.activeElement, start: field.selectionStart, end: field.selectionEnd })) : [];
     const s = g.source;
     const meta = s.meta && typeof s.meta === 'object' ? s.meta : {};
@@ -426,7 +431,8 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
         ${d.declared?.repository_count > 1 ? `<div class="body">${label('Solo', 'Only')} <strong>${esc(d.repo)}</strong> · ${label('1 de', '1 of')} ${esc(d.declared.repository_count)} ${label('repositorios', 'repositories')}</div>` : ''}
         ${ancestry(d)}
         ${d.declared?.main_sha ? `<div class="prov">${label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · main <code>${esc(d.declared.main_sha)}</code></div>` : ''}
-        ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
+        ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}
+        ${testRecord(d)}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
       <h4>${label('Apariciones', 'Captures')} (${g.captures.length})</h4>
       ${g.captures.map((c) => `<div class="item" id="capture-${c.id}" tabindex="-1"><div class="head"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span><span class="meta">${whenFull(c.at)}${c.author ? ' · ' + esc(c.author) : ''}</span></div>
         <div class="body">${esc((c.text || '').slice(0, 600))}</div>${c.reply ? quoteBlock(c.reply) : ''}
@@ -458,6 +464,7 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
         loadHistory();
       } catch (e) { fail(e); } finally { button.disabled = false; }
     });
+    bindTests(el, id);
     el.querySelectorAll('[data-collect]').forEach(form => form.addEventListener('submit', async e => {
       e.preventDefault();
       const btn = form.querySelector('button');
@@ -496,6 +503,29 @@ async function openDetail(id, { preserveDrafts = false, reportError = true } = {
       if (!confirm(`¿Marcar este hallazgo como una mala lectura del #${into}? Sus apariciones, propuestas y entregas pasarán a ese.`)) return;
       try { await call('darwin_source_correct', { source_id: id, into_id: into }); toast(`Fusionado en el #${into}.`); state.selected = into; loadHistory(); openDetail(into); loadOverview(); } catch (e) { fail(e); }
     });
+    for (const draft of testDrafts) {
+      const form = el.querySelector(`form[data-check-id="${draft.id}"]`);
+      if (!form) {
+        const saved = document.createElement('div');
+        saved.className = 'recorded-test';
+        saved.textContent = label('Borrador sin guardar', 'Unsaved draft') + ' #' + draft.id + ' · ' + Object.values(draft.values).join(' · ');
+        el.prepend(saved);
+        continue;
+      }
+      form.closest('details').open = draft.open;
+      for (const [key, value] of Object.entries(draft.values)) form.elements.namedItem(key).value = value;
+      if (form.dataset.revision !== draft.revision && reviewCheck !== draft.id) {
+        form.dataset.revision = draft.revision;
+        form.querySelector('[role=alert]').textContent = label('La entrega cambió. Revisa la versión actual.', 'Delivery changed. Review the current version.');
+        form.querySelector('[data-review-current]').hidden = false;
+        form.querySelector('[type=submit]').disabled = true;
+      }
+      if (draft.focus) {
+        const field = form.elements.namedItem(draft.focus);
+        field.focus({preventScroll: true});
+        if (typeof draft.start === 'number') field.setSelectionRange(draft.start, draft.end);
+      }
+    }
     for (const draft of drafts) {
       const field = el.querySelector(draft.selector);
       if (!field) continue;
@@ -530,6 +560,76 @@ function groupProof(proof) {
   return `<div class="hist">${proof.commits.map(item =>
     `<div><code>${esc((item.commit || "").slice(0, 10))}</code> · ${esc(states[item.status] || item.status)}</div>`
   ).join('')}</div>`;
+}
+
+function testRecord(d) {
+  const tests = d.checks || [];
+  const labels = {correcta: label('Superada', 'Passed'), fallida: label('Fallida', 'Failed'), bloqueada: label('Bloqueada', 'Blocked')};
+  const item = (c) => `<div class="recorded-test">
+    <strong>${esc(labels[c.result])}</strong> · ${c.environment === 'aislado' ? label('Pruebas', 'Test environment') : label('Instancia habitual', 'Usual instance')}
+    <div class="meta">${whenFull(c.at)} · ${esc(c.repo || c.target || '')} ${esc(c.commit_sha || '')} ${c.agora_task ? '· #' + c.agora_task : ''}</div>
+    ${c.previous_reference ? `<strong>${label('Referencia anterior', 'Earlier reference')}</strong>` : ''}
+    <div>${esc(c.scenario)}</div><div>${esc(c.observed)}</div>
+    ${c.evidence_ref ? `<div class="prov">${esc(c.evidence_ref)}</div>` : ''}
+  </div>`;
+  const prior = (d.history || []).filter(h => h.field === 'verification' && h.note && h.by !== 'receipt'
+    && !tests.some(t => t.history_id === h.id)).reverse();
+  return `<div class="test-record">
+    ${tests.length ? item(tests[0]) : ''}
+    ${tests.length > 1 || prior.length ? `<details><summary>${label('Pruebas y notas anteriores', 'Earlier tests and notes')} (${Math.max(0, tests.length - 1) + prior.length})</summary>
+      ${tests.slice(1).map(item).join('')}${prior.map(h => `<div class="recorded-test"><div class="meta">${whenFull(h.at)} · ${esc(VERIF_LABEL[h.new] || h.new)}</div>${esc(h.note)}</div>`).join('')}</details>` : ''}
+    ${d.check_revision && ['integrada', 'parcial'].includes(d.implementation) ? `<details><summary>${label('Registrar prueba', 'Record test')} · #${d.id}</summary>
+      <form data-check-id="${d.id}" data-revision="${esc(d.check_revision)}">
+        <label>${label('Qué probaste', 'Test scenario')}<textarea name="scenario" required maxlength="400" rows="2"></textarea></label>
+        <label>${label('Dónde', 'Environment')}<select name="environment" required>
+          <option value="">${label('Elegir entorno', 'Select environment')}</option>
+          <option value="aislado">${label('Entorno de pruebas', 'Test environment')}</option>
+          <option value="habitual">${label('Instancia habitual', 'Usual instance')}</option>
+        </select></label>
+        <label>${label('Resultado', 'Result')}<select name="result" required>
+          <option value="">${label('Elegir resultado', 'Select result')}</option>
+          ${Object.entries(labels).map(([v, text]) => `<option value="${v}">${text}</option>`).join('')}
+        </select></label>
+        <label>${label('Qué ocurrió', 'Observed result')}<textarea name="observed" required maxlength="700" rows="2"></textarea></label>
+        <label>${label('Referencia de la evidencia (opcional)', 'Evidence reference (optional)')}<input name="evidence_ref" maxlength="350"></label>
+        <div class="meta">${label('Superada marca la entrega como probada. Fallida o bloqueada pide repetir la prueba. El alcance se conserva.', 'Passing marks this delivery tested. Failure or blockage requests a recheck. Scope stays unchanged.')}</div>
+        <div role="alert"></div>
+        <button type="button" class="btn small" data-review-current hidden>${label('Revisar la versión actual', 'Review current version')}</button>
+        <button type="submit" class="btn primary small">${label('Guardar prueba', 'Save test')}</button>
+      </form></details>` : ''}</div>`;
+}
+
+function bindTests(el, id) {
+  el.querySelectorAll('form[data-check-id]').forEach(form => {
+    const refresh = form.querySelector('[data-review-current]');
+    refresh.addEventListener('click', async () => {
+      if (!await openDetail(id, {preserveDrafts: true, reviewCheck: form.dataset.checkId})) return;
+      const fresh = el.querySelector(`form[data-check-id="${form.dataset.checkId}"]`);
+      if (fresh) fresh.closest('.item').scrollIntoView({block: 'start'});
+    });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = form.querySelector('[type=submit]');
+      const error = form.querySelector('[role=alert]');
+      btn.disabled = true;
+      error.textContent = '';
+      try {
+        const receipt = await call('darwin_check_delivery', {delivery_id: +form.dataset.checkId,
+          revision: form.dataset.revision, ...Object.fromEntries(new FormData(form))});
+        toast(label('Prueba guardada', 'Test saved') + ' · #' + receipt.check_id);
+        if (!form.isConnected) return;
+        form.reset();
+        form.closest('details').open = false;
+        if (await openDetail(id, {preserveDrafts: true})) {
+          el.querySelector('#delivery-' + receipt.delivery_id)?.scrollIntoView({block: 'nearest'});
+        }
+        loadHistory();
+      } catch (e) {
+        error.textContent = (!english && e.hint) || e.message;
+        refresh.hidden = false;
+      } finally { btn.disabled = false; }
+    });
+  });
 }
 
 function ancestry(d) {

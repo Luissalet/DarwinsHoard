@@ -288,8 +288,10 @@ def genealogy(store: Store, *, source_id: Optional[int] = None, key: str = "", r
     for p in props:
         p["history"] = store.history_of("proposals", p["id"])
     dels = store.q("SELECT * FROM deliveries WHERE source_id=? ORDER BY target, created", (sid,))
+    from .functional_checks import describe
     for d in dels:
         d["history"] = store.history_of("deliveries", d["id"])
+        d.update(describe(store, d))
     caps = store.q("SELECT c.* FROM captures c WHERE c.source_id=? OR c.id IN (SELECT capture_id FROM capture_sources WHERE source_id=?) "
                    "ORDER BY c.at", (sid, sid))
     aliases = [r["alias"] for r in store.q("SELECT alias FROM source_aliases WHERE source_id=?", (sid,))]

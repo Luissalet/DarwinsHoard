@@ -28,6 +28,7 @@ def _actor(services: Services) -> str:
 
 AGENT_INSTRUCTIONS = """Darwin's Hoard keeps every discovery (GitHub repository, article, paper, video, idea) that could improve Faustus or a Hoard, where it came from (radar line, Ágora task, chat message, screenshot), what was proposed for which app, what was delivered (commit, task) and the capability tree of the family: Faustus > Hoard Hub > Hoards > absorbed modules > capabilities > tools.
 Before analysing a repository or idea, call darwin_add (or darwin_find): if it already exists you get its history and states and must not redo the work. darwin_source gives one discovery's full genealogy (captures with provenance, proposals per target app with their history, deliveries with commits). darwin_tree / darwin_capability_find answer «which app already does X» with evidence (declarada = manifest, viva = tool Faustus sees, probada = tested). darwin_propose records a proposal for a target app; darwin_set_state changes a state with history (never invent a delivered state: «integrada» needs a commit or a done Ágora task). darwin_gap_add records something the owner wants and no app does yet.
+Use darwin_check_delivery with the latest check_revision from darwin_source to log a functional test and environment.
 States are separate axes: proposal (pendiente, investigando, debatida, aceptada, aplazada, descartada, cubierta), implementation per delivery (sin_implementar, parcial, integrada, sustituida), verification (documentada, probada, recomprobar, desconocida).
 darwin_skill_impacts maps implemented repository deliveries to the published skills they improve, with documented reasons, commits and separately labelled term-match suggestions. Read the procedure with darwin_skill_impact_read before documenting a contribution with darwin_skill_impact_link. The source genealogy and radar include the same map; a link never edits a skill or proves a quality improvement."""
 
@@ -211,6 +212,21 @@ class ProposeArgs(BaseModel):
     capability: str = Field("", max_length=200, description="Capability key in the tree, if it maps to one.")
     agora_space: str = Field("", max_length=60)
     agora_task: Optional[int] = Field(None, ge=1)
+
+
+class CheckDeliveryArgs(BaseModel, extra="forbid"):
+    delivery_id: int = Field(..., ge=1)
+    revision: str = Field(..., pattern="^[a-f0-9]{64}$", description="check_revision from this delivery in darwin_source")
+    scenario: str = Field(..., min_length=1, max_length=400)
+    observed: str = Field(..., min_length=1, max_length=700)
+    environment: Literal["aislado", "habitual"]
+    result: Literal["correcta", "fallida", "bloqueada"]
+    evidence_ref: str = Field("", max_length=350, description="Optional plain-text reference, never opened or uploaded.")
+
+
+def _check_delivery(s: Services, a: CheckDeliveryArgs) -> dict:
+    from .functional_checks import record
+    return record(s.store, **a.model_dump(), by=_actor(s))
 
 
 class SetStateArgs(BaseModel):
@@ -851,6 +867,10 @@ TOOLS: list[Tool] = [
                                      "So the wrong one no longer shows as «sin propuesta». Both ids come from darwin_find.",
                                      "es una corrección de, fusionar fuentes, unir descubrimientos, nombre cortado por el OCR"),
          SourceCorrectArgs, ann(idempotent=True), _source_correct),
+    Tool("darwin_check_delivery", _d("Record a functional test on one exact delivery. Use check_revision from darwin_source. "
+                                      "A pass marks tested. Failure or blockage asks for a recheck. Does not change scope or deployment.",
+                                      "Registrar prueba funcional en una entrega, escenario, resultado y evidencia."),
+         CheckDeliveryArgs, ann(idempotent=True), _check_delivery),
     Tool("darwin_set_state", _d("Change a proposal state or a delivery's implementation/verification, keeping the history."),
          SetStateArgs, ann(idempotent=True), _set_state),
     Tool("darwin_tree", _d("The capability tree from a node: Faustus > Hub > Hoards > modules > capabilities > tools, with evidence and state.",

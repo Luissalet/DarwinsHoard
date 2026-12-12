@@ -202,3 +202,13 @@ body.embed main { padding: 10px 12px; }
 .repomap-form input:not([type=checkbox]) { min-width: 220px; }
 /* the item a family URI opened (?item=<kind>:<id>) */
 [data-hoard-arrived] { outline: 2px solid var(--hoard-accent); outline-offset: -2px; scroll-margin-top: 80px; }
+
+.test-record { overflow-wrap: anywhere; min-width: 0; }
+.test-record details { margin-top: 8px; }
+.test-record summary { cursor: pointer; }
+.test-record form { display: grid; gap: 8px; margin: 8px 0; grid-template-columns: minmax(0, 1fr); }
+.test-record label { display: grid; gap: 4px; min-width: 0; }
+.test-record :is(textarea, select, input) { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; }
+.test-record textarea { resize: vertical; color: inherit; background: transparent; padding: 6px; border-radius: 6px; }
+.test-record [role=alert]:empty, .test-record [hidden] { display: none; }
+.recorded-test { border-inline-start: 2px solid var(--hoard-accent); margin: 8px 0; padding-inline-start: 10px; white-space: pre-wrap; }

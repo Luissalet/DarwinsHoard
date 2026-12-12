@@ -87,6 +87,12 @@ CREATE TABLE IF NOT EXISTS deliveries(
   implementation TEXT NOT NULL DEFAULT 'sin_implementar', verification TEXT NOT NULL DEFAULT 'desconocida', evidence TEXT,
   agora_space TEXT, agora_task INTEGER, declared TEXT, created REAL, updated REAL);
 CREATE INDEX IF NOT EXISTS deliveries_source ON deliveries(source_id);
+CREATE TABLE IF NOT EXISTS delivery_checks(
+  id INTEGER PRIMARY KEY, delivery_id INTEGER NOT NULL REFERENCES deliveries(id), revision TEXT NOT NULL, history_id INTEGER NOT NULL,
+  repo TEXT, commit_sha TEXT, agora_task INTEGER, target TEXT, scenario TEXT NOT NULL,
+  observed TEXT NOT NULL, environment TEXT NOT NULL, result TEXT NOT NULL, evidence_ref TEXT NOT NULL,
+  at REAL NOT NULL, by TEXT NOT NULL, UNIQUE(delivery_id, revision));
+CREATE INDEX IF NOT EXISTS checks_latest ON delivery_checks(delivery_id, id);
 CREATE TABLE IF NOT EXISTS capabilities(
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, parent_key TEXT, level TEXT NOT NULL, name TEXT, app_id TEXT, detail TEXT,
   evidence TEXT NOT NULL DEFAULT 'declarada', operation TEXT NOT NULL DEFAULT 'desconocida', since REAL, seen REAL, meta TEXT);
@@ -99,6 +105,17 @@ CREATE TABLE IF NOT EXISTS history(
   id INTEGER PRIMARY KEY, entity TEXT NOT NULL, entity_id INTEGER NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT,
   at REAL NOT NULL, by TEXT, note TEXT);
 CREATE INDEX IF NOT EXISTS history_entity ON history(entity, entity_id);
+CREATE TRIGGER IF NOT EXISTS delivery_check_changed
+AFTER UPDATE OF repo, commit_sha, agora_task, agora_space, target ON deliveries
+WHEN (NEW.repo IS NOT OLD.repo OR NEW.commit_sha IS NOT OLD.commit_sha
+      OR NEW.agora_task IS NOT OLD.agora_task OR NEW.agora_space IS NOT OLD.agora_space OR NEW.target IS NOT OLD.target)
+ AND EXISTS (SELECT 1 FROM delivery_checks WHERE delivery_id=NEW.id)
+BEGIN
+  INSERT INTO history(entity,entity_id,field,old,new,at,by,note)
+    VALUES ('deliveries',NEW.id,'verification',NEW.verification,'recomprobar',
+            (julianday('now')-2440587.5)*86400.0,'receipt','Changed delivery reference');
+  UPDATE deliveries SET verification='recomprobar' WHERE id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, name TEXT, file TEXT, sha256 TEXT, at REAL, counts TEXT);
 CREATE TABLE IF NOT EXISTS capability_backing(
   capability_key TEXT PRIMARY KEY, evidence TEXT NOT NULL, note TEXT, by TEXT, created REAL, updated REAL);
