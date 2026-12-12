@@ -57,6 +57,17 @@ def test_catalogue_is_not_a_queue(svc, monkeypatch):
     assert len(store.q("SELECT * FROM captures")) == 1
 
 
+def test_returning_project_keeps_baseline_identity(svc, monkeypatch):
+    for repos, expected in [
+        (("Org/A", "Org/B"), []),
+        (("Org/B", "Org/C"), ["Org/C"]),
+        (("org/a.git", "Org/B", "Org/C"), ["Org/C"]),
+    ]:
+        monkeypatch.setattr(h, "download", lambda: feed(*repos))
+        h.refresh(svc.store, svc.harness_lock)
+        assert [r["repo"] for r in h.listing(svc.store, scope="new")["items"]] == expected
+
+
 def test_weekly_is_opt_in_and_retains_good_snapshot(svc, monkeypatch):
     t = [1_000_000]
     monkeypatch.setattr(h, "time", type("Clock", (), {"time": lambda: t[0]}))

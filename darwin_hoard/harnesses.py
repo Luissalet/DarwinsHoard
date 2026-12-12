@@ -87,12 +87,15 @@ def refresh(store, lock, *, scheduled=False):
             raise DarwinError("unavailable", "No se pudo validar el catálogo. Se conserva la última lectura.") from exc
         now = time.time()
         previous = store.get_meta(SNAPSHOT, {})
-        seen = previous.get("projects", {})
-        # Keep additions highlighted on identical refreshes and until they have a record.
+        # A temporary absence from the feed must not turn a baseline project into news.
+        baseline = previous.get("baseline")
+        if baseline is None:
+            baseline = sorted(k for k, v in previous["projects"].items() if not v["added"]) if previous else sorted(rows)
+        original = set(baseline)
         for key, row in rows.items():
-            row["added"] = seen.get(key, {}).get("added", bool(previous))
+            row["added"] = key not in original
         revision = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
-        store.set_meta(SNAPSHOT, {"at": now, "revision": revision, "projects": rows})
+        store.set_meta(SNAPSHOT, {"at": now, "revision": revision, "projects": rows, "baseline": baseline})
         store.set_meta(ATTEMPT, {"at": now, "failed": False})
         return listing(store, limit=1)
     finally:
