@@ -513,7 +513,12 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         continue;
       }
       form.closest('details').open = draft.open;
-      for (const [key, value] of Object.entries(draft.values)) form.elements.namedItem(key).value = value;
+      for (const [key, value] of Object.entries(draft.values)) {
+        const input = form.elements.namedItem(key);
+        if (!input) continue;
+        if (input.type === 'checkbox') input.checked = value === input.value && draft.revision === form.dataset.revision;
+        else input.value = value;
+      }
       if (form.dataset.revision !== draft.revision && reviewCheck !== draft.id) {
         form.dataset.revision = draft.revision;
         form.querySelector('[role=alert]').textContent = label('La entrega cambió. Revisa la versión actual.', 'Delivery changed. Review the current version.');
@@ -562,8 +567,42 @@ function groupProof(proof) {
   ).join('')}</div>`;
 }
 
+function attributionPanel(d) {
+  if (!d.proposal_id) return '';
+  const peers = d.shared_receipts || [];
+  const changes = d.attributions || [];
+  const withdrawn = d.implementation === 'sustituida' && changes[0]?.action === 'retirar';
+  const action = withdrawn ? 'restaurar' : 'retirar';
+  const text = withdrawn ? label('Restaurar y volver a probar', 'Restore and retest') : label('Retirar atribución', 'Withdraw attribution');
+  const summary = label('Propuesta', 'Proposal') + ' #' + d.proposal_id;
+  return `<div class="attribution">
+    <strong>${summary}</strong>
+    ${peers.length ? ` · ${label('Tarea compartida', 'Shared task')}
+      <div class="meta">${label('Otras entregas de esta tarea', 'Other deliveries on this task')}</div>
+      ${peers.map(p => `<div><a href="/?item=delivery:${p.id}#history" target="_blank" rel="noopener">${label('Entrega', 'Delivery')} #${p.id} · ${label('Propuesta', 'Proposal')} #${p.proposal_id}</a>
+        ${p.implementation === 'sustituida' ? chip(p.implementation) : ''}
+        ${p.overlap.length ? `<div class="meta">${label('Commits coincidentes', 'Matching commits')} · ${p.overlap.map(v => esc(v.slice(0, 10))).join(', ')}</div>` : ''}</div>`).join('')}` : ''}
+    ${changes.length ? `<div class="recorded-test"><strong>${withdrawn ? label('Atribución retirada', 'Attribution withdrawn') : label('Último cambio de atribución', 'Latest attribution change')}</strong>
+      <div class="meta">${whenFull(changes[0].at)}</div>${esc(changes[0].note)}</div>` : ''}
+    ${d.check_revision && (withdrawn || ['integrada', 'parcial'].includes(d.implementation)) ? `<details>
+      <summary>${text}</summary>
+      <form data-check-id="attr-${d.id}" data-change="${action}" data-delivery="${d.id}" data-proposal="${d.proposal_id}" data-revision="${esc(d.check_revision)}">
+        <div class="meta">${withdrawn
+          ? label('La entrega volverá a contar. Una referencia distinta se recupera como parcial. Repite la prueba.', 'This delivery will count again. A different reference returns as partial. Retest it.')
+          : label('La entrega dejará de contar para esta propuesta. Se conservan el código, las pruebas y el historial.', 'This delivery will stop counting toward the proposal. Code, tests and history are kept.')}</div>
+        <label>${label('Motivo', 'Reason')}<textarea name="note" required maxlength="400" rows="2"></textarea></label>
+        <label class="confirm-scope"><input type="checkbox" required> ${summary} · ${label('Entrega', 'Delivery')} #${d.id}</label>
+        <div role="alert"></div>
+        <button type="button" class="btn small" data-review-current hidden>${label('Revisar la versión actual', 'Review current version')}</button>
+        <button type="submit" class="btn small">${text}</button>
+      </form></details>` : ''}
+  </div>`;
+}
+
 function testRecord(d) {
   const tests = d.checks || [];
+  const latest = tests[0]?.previous_reference ? null : tests[0];
+  const earlier = latest ? tests.slice(1) : tests;
   const labels = {correcta: label('Superada', 'Passed'), fallida: label('Fallida', 'Failed'), bloqueada: label('Bloqueada', 'Blocked')};
   const item = (c) => `<div class="recorded-test">
     <strong>${esc(labels[c.result])}</strong> · ${c.environment === 'aislado' ? label('Pruebas', 'Test environment') : label('Instancia habitual', 'Usual instance')}
@@ -573,13 +612,16 @@ function testRecord(d) {
     ${c.evidence_ref ? `<div class="prov">${esc(c.evidence_ref)}</div>` : ''}
   </div>`;
   const prior = (d.history || []).filter(h => h.field === 'verification' && h.note && h.by !== 'receipt'
+    && !(d.attributions || []).some(t => t.history_id === h.id)
     && !tests.some(t => t.history_id === h.id)).reverse();
   return `<div class="test-record">
-    ${tests.length ? item(tests[0]) : ''}
-    ${tests.length > 1 || prior.length ? `<details><summary>${label('Pruebas y notas anteriores', 'Earlier tests and notes')} (${Math.max(0, tests.length - 1) + prior.length})</summary>
-      ${tests.slice(1).map(item).join('')}${prior.map(h => `<div class="recorded-test"><div class="meta">${whenFull(h.at)} · ${esc(VERIF_LABEL[h.new] || h.new)}</div>${esc(h.note)}</div>`).join('')}</details>` : ''}
+    ${attributionPanel(d)}
+    ${latest ? item(latest) : ''}
+    ${earlier.length || prior.length ? `<details><summary>${label('Pruebas y notas anteriores', 'Earlier tests and notes')} (${earlier.length + prior.length})</summary>
+      ${earlier.map(item).join('')}${prior.map(h => `<div class="recorded-test"><div class="meta">${whenFull(h.at)} · ${esc(VERIF_LABEL[h.new] || h.new)}</div>${esc(h.note)}</div>`).join('')}</details>` : ''}
     ${d.check_revision && ['integrada', 'parcial'].includes(d.implementation) ? `<details><summary>${label('Registrar prueba', 'Record test')} · #${d.id}</summary>
       <form data-check-id="${d.id}" data-revision="${esc(d.check_revision)}">
+        ${d.shared_receipts?.length ? `<label class="confirm-scope"><input type="checkbox" value="${d.proposal_id}" name="proposal_id" required> ${label('Esta prueba corresponde a la propuesta', 'This test covers proposal')} #${d.proposal_id}</label>` : ''}
         <label>${label('Qué probaste', 'Test scenario')}<textarea name="scenario" required maxlength="400" rows="2"></textarea></label>
         <label>${label('Dónde', 'Environment')}<select name="environment" required>
           <option value="">${label('Elegir entorno', 'Select environment')}</option>
@@ -614,9 +656,16 @@ function bindTests(el, id) {
       btn.disabled = true;
       error.textContent = '';
       try {
-        const receipt = await call('darwin_check_delivery', {delivery_id: +form.dataset.checkId,
-          revision: form.dataset.revision, ...Object.fromEntries(new FormData(form))});
-        toast(label('Prueba guardada', 'Test saved') + ' · #' + receipt.check_id);
+        const change = form.dataset.change;
+        const payload = Object.fromEntries(new FormData(form));
+        if (payload.proposal_id) payload.proposal_id = +payload.proposal_id;
+        const receipt = change
+          ? await call('darwin_delivery_attribution', {delivery_id: +form.dataset.delivery, action: change,
+            proposal_id: +form.dataset.proposal, revision: form.dataset.revision, ...payload})
+          : await call('darwin_check_delivery', {delivery_id: +form.dataset.checkId,
+            revision: form.dataset.revision, ...payload});
+        toast(change ? label('Atribución actualizada', 'Attribution updated') :
+          label('Prueba guardada', 'Test saved') + ' · #' + receipt.check_id);
         if (!form.isConnected) return;
         form.reset();
         form.closest('details').open = false;

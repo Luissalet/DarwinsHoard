@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS deliveries(
   implementation TEXT NOT NULL DEFAULT 'sin_implementar', verification TEXT NOT NULL DEFAULT 'desconocida', evidence TEXT,
   agora_space TEXT, agora_task INTEGER, declared TEXT, created REAL, updated REAL);
 CREATE INDEX IF NOT EXISTS deliveries_source ON deliveries(source_id);
+CREATE TABLE IF NOT EXISTS attribution_changes(
+  id INTEGER PRIMARY KEY, delivery_id INTEGER NOT NULL REFERENCES deliveries(id), proposal_id INTEGER NOT NULL,
+  action TEXT NOT NULL, before_scope TEXT NOT NULL, reference TEXT NOT NULL, history_id INTEGER NOT NULL,
+  removed_link INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS attribution_latest ON attribution_changes(delivery_id,id);
+CREATE INDEX IF NOT EXISTS task_peers ON deliveries(agora_space,agora_task,target);
 CREATE TABLE IF NOT EXISTS delivery_checks(
   id INTEGER PRIMARY KEY, delivery_id INTEGER NOT NULL REFERENCES deliveries(id), revision TEXT NOT NULL, history_id INTEGER NOT NULL,
   repo TEXT, commit_sha TEXT, agora_task INTEGER, target TEXT, scenario TEXT NOT NULL,
@@ -603,6 +610,19 @@ class Store:
             row = c.execute(f"SELECT * FROM {entity} WHERE id=?", (entity_id,)).fetchone()
             if row is None:
                 raise KeyError(f"{entity} {entity_id} does not exist")
+            if entity == "deliveries" and row["implementation"] == "sustituida":
+                change = c.execute("SELECT action FROM attribution_changes WHERE delivery_id=? ORDER BY id DESC LIMIT 1",
+                                   (entity_id,)).fetchone()
+                if change and change["action"] == "retirar" and by != "ancestry":
+                    raise DarwinError("conflict", "Restore the delivery attribution first.", "Restaura primero la atribución.")
+                if change and change["action"] == "retirar":
+                    return False
+            if (entity == "deliveries" and field == "verification" and value == "probada"
+                    and row["verification"] != value):
+                from .functional_checks import _sharing
+                if _sharing(c.execute, row):
+                    raise DarwinError("conflict", "Confirm the proposal with darwin_check_delivery.",
+                                      "Registra una prueba para la propuesta concreta.")
             old = row[field]
             if old == value:
                 return False

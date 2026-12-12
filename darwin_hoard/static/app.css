@@ -212,3 +212,8 @@ body.embed main { padding: 10px 12px; }
 .test-record textarea { resize: vertical; color: inherit; background: transparent; padding: 6px; border-radius: 6px; }
 .test-record [role=alert]:empty, .test-record [hidden] { display: none; }
 .recorded-test { border-inline-start: 2px solid var(--hoard-accent); margin: 8px 0; padding-inline-start: 10px; white-space: pre-wrap; }
+
+.attribution { margin: 8px 0; overflow-wrap: anywhere; }
+.attribution a { color: var(--hoard-accent); text-decoration: underline; }
+.test-record label.confirm-scope { display: flex; align-items: center; gap: 8px; }
+.test-record label.confirm-scope input { width: auto; flex: none; }

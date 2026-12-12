@@ -37,7 +37,22 @@ MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
 STARS_RE = re.compile(r"⭐\s*([~<>]?\s*[\d.,]+\s*[kKmM]?|—|-)")
 SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
 TASK_RE = re.compile(r"(?:tareas?|Ágora|agora|task)\s*\*{0,2}#(\d{2,5})\*{0,2}|\(#(\d{4,5})\)", re.I)
-RADAR_REF_RE = re.compile(r"radar\s*#?\s*(\d{1,3})\b|\(radar\s+#(\d{1,3})\)", re.I)
+RADAR_REF_RE = re.compile(r"\bradar[ \t]*#?[ \t]*(\d{1,3})\b", re.I)
+_RADAR_RANGE = re.compile(r"[ \t]*(?:[-–—…]|\.{2,3}|a\b|to\b|hasta\b)[ \t]*#?[ \t]*\d", re.I)
+_RADAR_NEXT = re.compile(r"(?:[ \t]*\([^()\n]{1,140}\))?[ \t]*(?:,|y\b|and\b)[ \t]*#[ \t]*(\d{1,3})\b", re.I)
+
+
+def radar_refs(text: str) -> list[int]:
+    """Only explicit citations. A report range gives context, not evidence for either endpoint."""
+    refs = set()
+    for first in RADAR_REF_RE.finditer(text):
+        match = first
+        while match and not _RADAR_RANGE.match(text, match.end()):
+            refs.add(int(match[1]))
+            match = _RADAR_NEXT.match(text, match.end())
+    return sorted(refs)
+
+
 # Ágora tasks opened from Darwin's own proposals name them in the title: «… (Darwin 1013)», «(Darwin 1016, 1046)».
 DARWIN_REF_RE = re.compile(r"\(Darwin\s+(\d{1,6}(?:\s*(?:,|y|and)\s*\d{1,6})*)\)", re.I)
 
@@ -388,7 +403,7 @@ class LegacyImporter:
                     continue
                 seen.add(t["id"])
                 text = f"{t.get('title', '')}\n{t.get('body', '')}"
-                numbers = sorted({int(a or b) for a, b in RADAR_REF_RE.findall(text)})
+                numbers = radar_refs(text)
                 labels = [l for l in (t.get("labels") or []) if str(l).startswith("darwin:")]
                 proposal_ids = darwin_proposal_refs(t.get("title", ""))
                 if proposal_ids:

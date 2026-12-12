@@ -19,6 +19,8 @@ WORK = ("decidir", "implementar", "verificar", "aplazada", "resuelta", "historic
 
 
 def _matches_receipt(p: dict, d: dict, siblings: int) -> bool:
+    if d["implementation"] == "sustituida":
+        return False
     if (p["target"] or "") != (d["target"] or ""):
         return False
     if d["proposal_id"] is None:

@@ -214,7 +214,21 @@ class ProposeArgs(BaseModel):
     agora_task: Optional[int] = Field(None, ge=1)
 
 
+class AttributionArgs(BaseModel, extra="forbid"):
+    delivery_id: int = Field(..., ge=1)
+    proposal_id: int = Field(..., ge=1)
+    revision: str = Field(..., pattern="^[a-f0-9]{64}$")
+    action: Literal["retirar", "restaurar"]
+    note: str = Field(..., min_length=1, max_length=400)
+
+
+def _attribution(s: Services, a: AttributionArgs) -> dict:
+    from .functional_checks import attribute
+    return attribute(s.store, **a.model_dump(), by=_actor(s))
+
+
 class CheckDeliveryArgs(BaseModel, extra="forbid"):
+    proposal_id: Optional[int] = Field(None, ge=1, description="Confirm the tested proposal for a shared task.")
     delivery_id: int = Field(..., ge=1)
     revision: str = Field(..., pattern="^[a-f0-9]{64}$", description="check_revision from this delivery in darwin_source")
     scenario: str = Field(..., min_length=1, max_length=400)
@@ -867,8 +881,12 @@ TOOLS: list[Tool] = [
                                      "So the wrong one no longer shows as «sin propuesta». Both ids come from darwin_find.",
                                      "es una corrección de, fusionar fuentes, unir descubrimientos, nombre cortado por el OCR"),
          SourceCorrectArgs, ann(idempotent=True), _source_correct),
+    Tool("darwin_delivery_attribution", _d("Withdraw a wrong link to a proposal or restore it for rechecking. "
+                                           "Use check_revision from darwin_source. Keeps receipt, tests and history.",
+                                           "Retirar una atribución incorrecta o recuperarla para volver a probarla."),
+         AttributionArgs, ann(), _attribution),
     Tool("darwin_check_delivery", _d("Record a functional test on one exact delivery. Use check_revision from darwin_source. "
-                                      "A pass marks tested. Failure or blockage asks for a recheck. Does not change scope or deployment.",
+                                      "If shared_receipts exist confirm proposal_id. A pass marks tested. Otherwise recheck.",
                                       "Registrar prueba funcional en una entrega, escenario, resultado y evidencia."),
          CheckDeliveryArgs, ann(idempotent=True), _check_delivery),
     Tool("darwin_set_state", _d("Change a proposal state or a delivery's implementation/verification, keeping the history."),
