@@ -198,7 +198,14 @@ def github_search(query: str, per_page: int = 5, timeout: float = 20.0) -> list[
 
 
 def web_search(query: str, per_page: int = 5, timeout: float = 20.0) -> list[dict[str, Any]]:
-    """Keyless web search, as Faustus does it (the ``ddgs`` package, else DuckDuckGo's HTML page): ``[{title, url, snippet}]``."""
+    """Prefer family web search, then the standalone providers."""
+    from .hoard_link import fam_web
+    try:
+        rows = fam_web.search(query, limit=min(50, per_page), timeout=timeout).get("hits", [])
+        if rows:
+            return [{k: row.get(k, "") for k in ("title", "url", "snippet")} for row in rows[:per_page]]
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
     import html as _html
     import re
     import urllib.parse
