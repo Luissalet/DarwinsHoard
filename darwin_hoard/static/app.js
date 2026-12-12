@@ -578,7 +578,9 @@ function attributionPanel(d) {
   const changes = d.attributions || [];
   const withdrawn = d.implementation === 'sustituida' && changes[0]?.action === 'retirar';
   const action = withdrawn ? 'restaurar' : 'retirar';
-  const text = withdrawn ? label('Restaurar y volver a probar', 'Restore and retest') : label('Retirar atribución', 'Withdraw attribution');
+  const pending = withdrawn && changes[0].before_scope === 'sin_implementar';
+  const text = pending ? label('Restaurar sin implementar', 'Restore as unimplemented')
+    : withdrawn ? label('Restaurar y volver a probar', 'Restore and retest') : label('Retirar atribución', 'Withdraw attribution');
   const summary = label('Propuesta', 'Proposal') + ' #' + d.proposal_id;
   return `<div class="attribution">
     <strong>${summary}</strong>
@@ -589,10 +591,12 @@ function attributionPanel(d) {
         ${p.overlap.length ? `<div class="meta">${label('Commits coincidentes', 'Matching commits')} · ${p.overlap.map(v => esc(v.slice(0, 10))).join(', ')}</div>` : ''}</div>`).join('')}` : ''}
     ${changes.length ? `<div class="recorded-test"><strong>${withdrawn ? label('Atribución retirada', 'Attribution withdrawn') : label('Último cambio de atribución', 'Latest attribution change')}</strong>
       <div class="meta">${whenFull(changes[0].at)}</div>${esc(changes[0].note)}</div>` : ''}
-    ${d.check_revision && (withdrawn || ['integrada', 'parcial'].includes(d.implementation)) ? `<details>
+    ${d.check_revision && (withdrawn || ['integrada', 'parcial', 'sin_implementar'].includes(d.implementation)) ? `<details>
       <summary>${text}</summary>
       <form data-check-id="attr-${d.id}" data-change="${action}" data-delivery="${d.id}" data-proposal="${d.proposal_id}" data-revision="${esc(d.check_revision)}">
-        <div class="meta">${withdrawn
+        <div class="meta">${pending
+          ? label('Se recuperará el vínculo sin atribuir una implementación.', 'Restore the link without claiming an implementation.')
+          : withdrawn
           ? label('La entrega volverá a contar. Una referencia distinta se recupera como parcial. Repite la prueba.', 'This delivery will count again. A different reference returns as partial. Retest it.')
           : label('La entrega dejará de contar para esta propuesta. Se conservan el código, las pruebas y el historial.', 'This delivery will stop counting toward the proposal. Code, tests and history are kept.')}</div>
         <label>${label('Motivo', 'Reason')}<textarea name="note" required maxlength="400" rows="2"></textarea></label>

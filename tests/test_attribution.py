@@ -164,6 +164,29 @@ def tracker(db):
         c.execute("UPDATE proposals SET agora_task=3, agora_space='shared', origin='tracker' WHERE id=1")
 
 
+@pytest.mark.parametrize("origin", ["agora", "tracker"])
+@pytest.mark.parametrize("changed", [True, False])
+def test_unimplemented_attribution_never_awards_credit(db, origin, changed):
+    with db.tx() as c:
+        c.execute("UPDATE deliveries SET implementation='sin_implementar',commit_sha=NULL WHERE id=1")
+        c.execute("UPDATE proposals SET agora_task=3, agora_space='shared', origin=? WHERE id=1", (origin,))
+    old = current(db)["check_revision"]
+    change(db, unlink_task=3 if origin == "tracker" else None)
+    assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] is None
+    assert current(db)["attributions"][0]["before_scope"] == "sin_implementar"
+    with pytest.raises(DarwinError):
+        change(db, "restaurar", revision=old)
+    db.upsert_delivery(key="d1", source_id=1, proposal_id=1, target="one", repo="One's Hoard",
+                       commit_sha="b"*40 if changed else None, implementation="integrada")
+    assert current(db)["implementation"] == "sustituida"
+    change(db, "restaurar")
+    assert current(db)["implementation"] == "sin_implementar"
+    assert current(db)["verification"] == "recomprobar"
+    assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] == (None if changed else 3)
+    with pytest.raises(DarwinError):
+        check(db)
+
+
 def test_tracker_link_is_opt_in(db):
     tracker(db)
     assert current(db)["unlinkable_task"] == 3
@@ -187,13 +210,13 @@ def test_tracker_only_detaches_the_confirmed_task(db):
     assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] == 3
 
 
-@pytest.mark.parametrize("event", ["new", "thread", "other-task", "manual", "bad-id"])
+@pytest.mark.parametrize("event", ["new", "pending", "thread", "other-task", "manual", "bad-id"])
 def test_tracker_link_confirmation_is_atomic(db, event):
     tracker(db)
     rev = current(db)["check_revision"]
-    if event == "new":
+    if event in ("new", "pending"):
         db.upsert_delivery(key="second", source_id=1, proposal_id=1, target="one", agora_space="shared",
-                           agora_task=3, implementation="parcial")
+                           agora_task=3, implementation="parcial" if event == "new" else "sin_implementar")
     elif event != "bad-id":
         with db.tx() as c:
             patch = {"thread": "agora_thread=9", "other-task": "agora_task=4", "manual": "origin='owner'"}[event]
