@@ -8,7 +8,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import backing, brief, coverage, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
+from . import backing, brief, coverage, harnesses, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
 from . import hypotheses
 from .errors import DarwinError
@@ -75,6 +75,22 @@ class SourceCorrectArgs(BaseModel):
     into_id: int = Field(..., ge=1, description="The discovery it was meant to be.")
     note: str = Field("", max_length=500)
     by: str = Field("agent", max_length=60)
+
+
+class HarnessListArgs(BaseModel):
+    scope: Literal["all", "unseen", "new", "known"] = "all"
+    q: str = Field("", max_length=120)
+    limit: int = Field(20, ge=1, le=50)
+    offset: int = Field(0, ge=0)
+
+
+class HarnessSaveArgs(BaseModel):
+    repo: str = Field(min_length=3, max_length=145)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class HarnessWeeklyArgs(BaseModel):
+    enabled: bool = Field(strict=True)
 
 
 class RadarPlanArgs(BaseModel):
@@ -1012,6 +1028,15 @@ TOOLS: list[Tool] = [
                                "covered needs half of the text's ideas (three or more) in one app's capabilities or tools, with live, tested or backed nodes. "
                                "It explains, it never blocks.", "ya lo tenemos, cobertura, aptitud, encaja, cubre"),
          CoverageArgs, ann(read_only=True), _coverage),
+    Tool("darwin_harness_catalog", _d("Compare the cached agent catalogue with discovery history without network access.",
+                                    "Use unseen for unrecorded projects or new for unrecorded additions since the first read."),
+         HarnessListArgs, ann(read_only=True), lambda s, a: harnesses.listing(s.store, **a.model_dump())),
+    Tool("darwin_harness_refresh", _d("Refresh the public agent catalogue without registering any projects."),
+         Empty, ann(), lambda s, a: harnesses.refresh(s.store, s.harness_lock), timeout_s=55),
+    Tool("darwin_harness_weekly", _d("Turn weekly checks of the public agent catalogue on or off."),
+         HarnessWeeklyArgs, ann(idempotent=True), lambda s, a: s.set_harness_weekly(a.enabled), timeout_s=55),
+    Tool("darwin_harness_save", _d("Save one project from a reviewed catalogue revision, preserving previous decisions."),
+         HarnessSaveArgs, ann(idempotent=True), lambda s, a: harnesses.select(s.store, s.harness_lock, a.repo, a.revision)),
     Tool("darwin_radar_plan", _d("The gap-driven radar: open gaps ranked by how much a search would help, each with its GitHub and web queries, the "
                                  "discoveries Darwin already holds that may answer it and whether the tree may already cover it.",
                                  "notify is false when nothing changed since the previous plan: a scheduled radar stays quiet then. Then run the "

@@ -363,6 +363,25 @@ class Store:
         row = self.one("SELECT source_id FROM source_aliases WHERE alias=?", (key,))
         return row["source_id"] if row else None
 
+    def add_catalogue_repo(self, repo: str, origin: str, revision: str) -> dict:
+        """One atomic selection. Never touch a known discovery or reopen its decisions."""
+        key, now = source_key(repo=repo), time.time()
+        url = f"https://github.com/{repo}"
+        with self.tx() as c:
+            existing = c.execute("SELECT id FROM sources WHERE key=? UNION ALL "
+                                 "SELECT source_id FROM source_aliases WHERE alias=?", (key, key)).fetchone()
+            if existing:
+                return {"source_id": existing[0], "created": False}
+            sid = c.execute("INSERT INTO sources(key, kind, url, repo, title, first_seen, last_seen, created, updated, meta) "
+                            "VALUES (?, 'repo', ?, ?, ?, ?, ?, ?, ?, '{}')",
+                            (key, url, repo, repo, now, now, now, now)).lastrowid
+            provenance = {"via": "darwin_harness_save", "catalogue": origin, "revision": revision}
+            cid = c.execute("INSERT INTO captures(capture_key, channel, at, text, url, provenance, declared, created) "
+                            "VALUES (?, 'radar', ?, ?, ?, ?, '{}', ?)",
+                            ("radar:harness:" + key, now, url, url, _j(provenance), now)).lastrowid
+            self._link_capture(c, cid, sid)
+        return {"source_id": sid, "created": True}
+
     def add_alias(self, source_id: int, alias: str) -> None:
         with self.tx() as c:
             c.execute("INSERT OR IGNORE INTO source_aliases(alias, source_id) VALUES (?,?)", (alias, source_id))

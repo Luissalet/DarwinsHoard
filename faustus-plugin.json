@@ -6,6 +6,7 @@
   "capabilities": [
     "discovery-history",
     "radar-import",
+    "agent-catalogue-comparison",
     "source-provenance",
     "dedupe-by-canonical-url",
     "proposals-per-app",

@@ -147,6 +147,27 @@
 
     <!-- Investigaciones -->
     <section class="view" id="view-research">
+      <section class="card" id="hc-panel" aria-labelledby="hc-title">
+        <fieldset id="hc-controls">
+          <div class="card-head"><h3 id="hc-title"></h3>
+            <div class="actions">
+              <label class="check"><input type="checkbox" id="hc-week"> <span id="hc-week-label"></span></label>
+              <button class="btn" type="button" id="hc-refresh"></button>
+            </div>
+          </div>
+          <div class="meta"><a href="https://github.com/RyanAlberts/best-of-Agent-Harnesses" target="_blank" rel="noopener noreferrer">Best of Agent Harnesses · RyanAlberts</a>
+            · <span id="hc-status" role="status"></span></div>
+          <p id="hc-intro"></p>
+          <div id="hc-browser" hidden>
+            <div class="actions" id="hc-scopes"></div>
+            <input id="hc-q" type="search" maxlength="120">
+            <div id="hc-list"></div>
+            <div class="actions"><button class="btn" id="hc-prev" type="button"></button>
+              <span class="meta" id="hc-pages" aria-live="polite"></span>
+              <button class="btn" id="hc-next" type="button"></button></div>
+          </div>
+        </fieldset>
+      </section>
       <section class="card" aria-labelledby="skill-impacts-title">
         <div class="card-head"><h3 id="skill-impacts-title">Skills que mejoran los repos implantados</h3>
           <button class="btn" id="skill-impacts-refresh" type="button">Actualizar vínculos</button></div>

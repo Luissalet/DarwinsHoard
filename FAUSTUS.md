@@ -40,6 +40,7 @@ The attribution fields in the WhatsApp panel configure the owner’s display nam
 | Corregir el repositorio, el commit o la tarea de una entrega | `darwin_delivery_fix` (guarda lo declarado antes, la vuelve a comprobar; `clear_commit` para un commit que nunca existió) |
 | Resultados de evaluar un traje en Pygmalion | `darwin_suit_import_eval` (JSON `pygmalion-suit-eval/1` o ruta del fichero, hasta 4 MiB) |
 | "Does an app already do this?" for a discovery or a text | `darwin_coverage` (covered / partial / gap with the matching apps and nodes; matches node names, not descriptions, and ignores words that name nodes in many apps; explains, never blocks) |
+| Compare the public agent directory with history | `darwin_harness_refresh` reads the index. Page through `darwin_harness_catalog` with scope `unseen`, `new`, `known` or `all`. Save a selected `repo` and the returned `revision` with `darwin_harness_save`. Toggle the optional background check using `darwin_harness_weekly` and a boolean `enabled`. |
 | What the radar should look for next | `darwin_radar_plan` (gaps ranked, GitHub and web queries, candidates already held; `notify: false` = nothing new, stay quiet) |
 | Search GitHub for the top gaps | `darwin_radar_run` (`add: true` registers the new repositories; link collections are left out; `web: true` also searches the keyless web and reports or registers the pages) |
 | «Avísame cuando…» | `darwin_watch_add`, `darwin_watches`, `darwin_watches_check` (notify only with news), `darwin_watch_update` |

@@ -16,7 +16,7 @@ from .config import Config
 from .errors import DarwinError
 from .hoard_link.atomic import read_json, write_json_atomic
 from .hoard_link.tokens import read_or_create_token
-from . import reconcile, replies, suit_seeds
+from . import harnesses, reconcile, replies, suit_seeds
 from .legacy import LegacyImporter
 from .mopple_read import MATCHES as KNOWLEDGE_MATCHES
 from .mopple_read import SETTING as KNOWLEDGE_MATCH_SETTING
@@ -76,6 +76,7 @@ class Services:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._tree_lock = threading.Lock()
+        self.harness_lock = threading.Lock()
         self._sync_locks: dict[str, threading.Lock] = {}
         self._caught_up = False
 
@@ -91,7 +92,8 @@ class Services:
 
     def _loop(self) -> None:
         jobs = (self.catch_up_whatsapp, self._refresh_tree_if_due, self._sync_whatsapp_if_due,
-                self._import_links_if_due, self._export_brain_if_due, self._check_watches_if_due)
+                self._import_links_if_due, self._export_brain_if_due, self._check_watches_if_due,
+                self._refresh_harnesses_if_due)
         self._stop.wait(5)
         while not self._stop.is_set():
             for job in jobs:
@@ -129,6 +131,15 @@ class Services:
                 self.brain_export()
             except FileNotFoundError:  # no vault here: try again next period
                 self.store.set_meta("brain_exported_at", time.time())
+
+    def _refresh_harnesses_if_due(self) -> None:
+        if harnesses.due(self.store, time.time()):
+            harnesses.refresh(self.store, self.harness_lock, scheduled=True)
+
+    def set_harness_weekly(self, enabled: bool) -> dict:
+        with self.harness_lock:
+            self.store.set_meta(harnesses.WEEKLY, enabled)
+        return {"weekly": enabled}
 
     def _check_watches_if_due(self) -> None:
         every = int(self.settings.get("watches_check_minutes") or 0)

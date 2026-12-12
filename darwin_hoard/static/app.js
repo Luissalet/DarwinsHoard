@@ -1361,7 +1361,98 @@ $('wt-form').addEventListener('submit', async (ev) => {
 $('wt-check').addEventListener('click', async () => {
   try { const r = await api('/api/watches/check', { method: 'POST' }); toast(r.summary); loadWatches(); } catch (e) { fail(e); }
 });
-function loadResearch() { loadRadar(); loadWatches(); }
+// The directory is a preview. Only an explicit selection adds a discovery.
+const catalog = { offset: 0, scope: 'unseen', version: 0, size: 8, busy: false };
+const catalogLabels = {
+  unseen: label('Sin ficha', 'Unrecorded'), new: label('Novedades', 'New arrivals'),
+  known: label('En el historial', 'In history'), all: label('Todos', 'All'),
+};
+$('hc-title').textContent = label('Herramientas para agentes', 'Agent tools');
+$('hc-week-label').textContent = label('Actualizar cada semana', 'Refresh weekly');
+$('hc-refresh').textContent = label('Consultar catálogo', 'Refresh catalogue');
+$('hc-q').placeholder = label('Filtrar por repositorio o categoría', 'Filter by repository or category');
+$('hc-q').setAttribute('aria-label', $('hc-q').placeholder);
+$('hc-prev').textContent = label('Anterior', 'Previous');
+$('hc-next').textContent = label('Siguiente', 'Next');
+$('hc-intro').textContent = label(
+  'La primera consulta fija la referencia. Novedades muestra incorporaciones posteriores que siguen sin ficha. Solo se añade al historial lo que guardes.',
+  'The first read sets a baseline. New arrivals are later additions still missing from history. Only saved projects enter history.');
+function catalogRow(item, revision) {
+  const row = document.createElement('div');
+  row.className = 'hc-row';
+  const info = document.createElement('div');
+  const link = document.createElement('a');
+  link.href = 'https://github.com/' + item.repo;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = item.repo;
+  const category = document.createElement('div');
+  category.className = 'meta';
+  category.textContent = (item.new ? label('Nuevo · ', 'New · ') : '') + item.category;
+  info.append(link, category);
+  const action = document.createElement('button');
+  action.className = 'btn';
+  action.type = 'button';
+  action.textContent = item.source_id ? label('Ver ficha', 'View record') + ' #' + item.source_id : label('Guardar', 'Save');
+  action.setAttribute('aria-label', action.textContent + ' ' + item.repo);
+  if (item.source_id) action.dataset.open = item.source_id;
+  else action.onclick = () => catalogChange('darwin_harness_save', {repo: item.repo, revision});
+  row.append(info, action);
+  return row;
+}
+async function loadCatalog() {
+  const version = ++catalog.version;
+  const params = new URLSearchParams({scope: catalog.scope, q: $('hc-q').value, limit: catalog.size, offset: catalog.offset});
+  try {
+    const data = await api('/api/radar/harnesses?' + params);
+    if (version !== catalog.version) return;
+    if (catalog.offset && !data.items.length) { catalog.offset = 0; return loadCatalog(); }
+    $('hc-week').checked = data.weekly;
+    $('hc-status').textContent = [
+      data.updated ? label('Última lectura · ', 'Last read · ') + whenFull(data.updated) : label('Sin consultar', 'Not checked yet'),
+      data.last_attempt.failed ? label('Falló la consulta · ', 'Check failed · ') + whenFull(data.last_attempt.at) : ''
+    ].filter(Boolean).join(' · ');
+    $('hc-browser').hidden = !data.updated;
+    $('hc-scopes').replaceChildren(...Object.entries(catalogLabels).map(([key, text]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn' + (catalog.scope === key ? ' primary' : '');
+      button.setAttribute('aria-pressed', String(catalog.scope === key));
+      button.textContent = text + ' ' + data.counts[key];
+      button.onclick = () => { catalog.scope = key; catalog.offset = 0; loadCatalog(); };
+      return button;
+    }));
+    $('hc-list').replaceChildren(...data.items.map(item => catalogRow(item, data.revision)));
+    bindOpen($('hc-list'));
+    const end = catalog.offset + data.items.length;
+    $('hc-pages').textContent = data.total ? (catalog.offset + 1) + '–' + end + ' / ' + data.total : label('Sin resultados', 'No results');
+    $('hc-prev').disabled = !catalog.offset;
+    $('hc-next').disabled = end >= data.total;
+  } catch (e) { if (version === catalog.version) fail(e); }
+}
+async function catalogChange(name, args) {
+  if (catalog.busy) return;
+  catalog.busy = true;
+  ++catalog.version;
+  $('hc-controls').disabled = true;
+  $('hc-status').textContent = label('Actualizando…', 'Updating…');
+  try {
+    const result = await call(name, args);
+    if (result.source_id) toast((result.created ? label('Ficha guardada', 'Record saved') : label('Ya en el historial', 'Already in history')) + ' #' + result.source_id);
+    else catalog.offset = 0;
+  } catch (e) { fail(e); }
+  finally {
+    await loadCatalog();
+    $('hc-controls').disabled = false;
+    catalog.busy = false;
+  }
+}
+$('hc-refresh').onclick = () => catalogChange('darwin_harness_refresh', {});
+$('hc-week').onchange = e => catalogChange('darwin_harness_weekly', {enabled: e.target.checked});
+$('hc-prev').onclick = () => { catalog.offset = Math.max(0, catalog.offset - catalog.size); loadCatalog(); };
+$('hc-next').onclick = () => { catalog.offset += catalog.size; loadCatalog(); };
+$('hc-q').oninput = () => { catalog.offset = 0; loadCatalog(); };
+function loadResearch() { loadRadar(); loadWatches(); loadCatalog(); }
 
 
 // ------------------------------------------------------------------ panel shown inside Faustus (?embed=panel&space=…&project=…)

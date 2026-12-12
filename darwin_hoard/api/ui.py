@@ -219,6 +219,11 @@ def coverage_get(request: Request, source_id: Optional[int] = None, text: str = 
     return tool(request, "darwin_coverage", {"source_id": source_id, "text": text})
 
 
+@router.get("/api/radar/harnesses")
+def harnesses(request: Request, scope: str = "all", q: str = "", limit: int = 20, offset: int = 0):
+    return tool(request, "darwin_harness_catalog", dict(scope=scope, q=q, limit=limit, offset=offset))
+
+
 @router.get("/api/radar/plan")
 def radar_plan(request: Request, limit: int = 10, remember: bool = False):
     """The page looks without moving the baseline (remember=false); a schedule calls the tool, which remembers."""
