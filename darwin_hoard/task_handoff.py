@@ -204,7 +204,12 @@ def _continuation(task, p, parent, revision):
     refs = set()
     for field in ("origin_ref", "body", "result"):
         text = (task.get(field) or "").strip()
-        refs.update(re.findall(r"(?<![\w/])hoard://darwin/proposal/([1-9]\d*)(?=$|[\s.,;)»])", text))
+        # Reject the entire declaration if any reference has a malformed ID.
+        for marker in re.finditer(r"hoard://darwin/proposal/", text):
+            identifier = re.match(r"""([1-9]\d*)(?=$|[\s\]\)\}>»"'’”`*]|[.,;:](?!\w))""", text[marker.end():])
+            if not identifier or (marker.start() and text[marker.start() - 1] not in " \t\r\n([<{«\"'‘“`*"):
+                raise DarwinError("conflict", "Malformed proposal reference.")
+            refs.add(identifier[1])
         # Older tasks use an initial standalone declaration, e.g. "Darwin 42."
         header = re.match(r"^Darwin #?([1-9]\d*)\.(?:\s|$)", text)
         if header:

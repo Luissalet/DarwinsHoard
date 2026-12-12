@@ -219,11 +219,15 @@ def test_partial_continuation(store, tmp_path):
     for changes in (dict(rev="0"*64), dict(id=2), dict(verify=False), dict(result=""), dict(result="Darwin 11."),
                     dict(pid=sibling, result=f"Darwin {sibling}."), dict(space_id="two"), dict(reviewed=False),
                     dict(origin_ref="hoard://darwin/proposal/99"), dict(body="Darwin 99."),
+                    dict(body=f"Darwin {p}. Conflicts with `hoard://darwin/proposal/99`"),
+                    dict(body=f"Darwin {p}. Conflicts with [hoard://darwin/proposal/99]"),
+                    dict(result=f"hoard://darwin/proposal/{p}a"), dict(result=f"hoard://darwin/proposal/{p}.1"),
                     dict(commits=[base], reviewed_commits=[base]), dict(reviewed_commits=[base])):
         with pytest.raises(DarwinError):
             collect(**changes)
     assert len(store.q("SELECT * FROM deliveries")) == 1
-    child = collect()
+    child = collect(result=f"[`hoard://darwin/proposal/{p}`]")
+    assert collect(result=f"«hoard://darwin/proposal/{p}»")["id"] == child["id"]
     assert collect()["id"] == child["id"]
     assert child["verification"] == "documentada" and child["declared"]["continuation_of"] == parent
     assert delivery(parent)["verification"] == "probada"
