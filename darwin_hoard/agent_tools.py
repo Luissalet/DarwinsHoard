@@ -219,6 +219,9 @@ class AttributionArgs(BaseModel, extra="forbid"):
     proposal_id: int = Field(..., ge=1)
     revision: str = Field(..., pattern="^[a-f0-9]{64}$")
     action: Literal["retirar", "restaurar"]
+    unlink_task: Optional[int] = Field(None, strict=True, ge=1, description=(
+        "Optional for retirar only. Pass the exact unlinkable_task from the delivery to also remove "
+        "an incorrect tracker task link. Otherwise the tracker link is retained."))
     note: str = Field(..., min_length=1, max_length=400)
 
 

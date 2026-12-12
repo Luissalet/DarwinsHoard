@@ -591,6 +591,10 @@ function attributionPanel(d) {
           ? label('La entrega volverá a contar. Una referencia distinta se recupera como parcial. Repite la prueba.', 'This delivery will count again. A different reference returns as partial. Retest it.')
           : label('La entrega dejará de contar para esta propuesta. Se conservan el código, las pruebas y el historial.', 'This delivery will stop counting toward the proposal. Code, tests and history are kept.')}</div>
         <label>${label('Motivo', 'Reason')}<textarea name="note" required maxlength="400" rows="2"></textarea></label>
+        ${!withdrawn && d.unlinkable_task ? `<label class="confirm-scope">
+          <input type="checkbox" name="unlink_task" value="${esc(d.unlinkable_task)}">
+          ${label('Quitar también de la propuesta el enlace de seguimiento a la tarea', 'Also remove the proposal’s tracker link to task')} #${esc(d.unlinkable_task)}
+          ${label('(la tarea se conserva en el Ágora)', '(the task stays in the Agora)')}</label>` : ''}
         <label class="confirm-scope"><input type="checkbox" required> ${summary} · ${label('Entrega', 'Delivery')} #${d.id}</label>
         <div role="alert"></div>
         <button type="button" class="btn small" data-review-current hidden>${label('Revisar la versión actual', 'Review current version')}</button>
@@ -659,6 +663,7 @@ function bindTests(el, id) {
         const change = form.dataset.change;
         const payload = Object.fromEntries(new FormData(form));
         if (payload.proposal_id) payload.proposal_id = +payload.proposal_id;
+        if (payload.unlink_task) payload.unlink_task = +payload.unlink_task;
         const receipt = change
           ? await call('darwin_delivery_attribution', {delivery_id: +form.dataset.delivery, action: change,
             proposal_id: +form.dataset.proposal, revision: form.dataset.revision, ...payload})

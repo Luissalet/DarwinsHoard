@@ -157,3 +157,58 @@ def test_import_pointer(db, origin):
             c.execute("UPDATE proposals SET agora_task=4 WHERE id=1")
         change(db, "restaurar")
         assert db.one("SELECT * FROM proposals WHERE id=1")["agora_task"] == 4
+
+
+def tracker(db):
+    with db.tx() as c:
+        c.execute("UPDATE proposals SET agora_task=3, agora_space='shared', origin='tracker' WHERE id=1")
+
+
+def test_tracker_link_is_opt_in(db):
+    tracker(db)
+    assert current(db)["unlinkable_task"] == 3
+    change(db)
+    assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] == 3
+    with pytest.raises(DarwinError):
+        change(db, "restaurar", unlink_task=3)
+
+
+def test_tracker_only_detaches_the_confirmed_task(db):
+    tracker(db)
+    db.upsert_delivery(key="other", source_id=1, proposal_id=1, target="one",
+                       implementation="integrada", verification="probada")
+    row = next(d for d in query.genealogy(db, source_id=1)["deliveries"] if d["id"] == 1)
+    change(db, unlink_task=3, revision=row["check_revision"])
+    p = db.one("SELECT * FROM proposals WHERE id=1")
+    assert p["agora_task"] is None and p["state"] == "aceptada"
+    assert db.one("SELECT verification FROM deliveries WHERE key='other'")["verification"] == "probada"
+    rev = next(d for d in query.genealogy(db, source_id=1)["deliveries"] if d["id"] == 1)["check_revision"]
+    change(db, "restaurar", revision=rev)
+    assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] == 3
+
+
+@pytest.mark.parametrize("event", ["new", "thread", "other-task", "manual", "bad-id"])
+def test_tracker_link_confirmation_is_atomic(db, event):
+    tracker(db)
+    rev = current(db)["check_revision"]
+    if event == "new":
+        db.upsert_delivery(key="second", source_id=1, proposal_id=1, target="one", agora_space="shared",
+                           agora_task=3, implementation="parcial")
+    elif event != "bad-id":
+        with db.tx() as c:
+            patch = {"thread": "agora_thread=9", "other-task": "agora_task=4", "manual": "origin='owner'"}[event]
+            c.execute("UPDATE proposals SET " + patch + " WHERE id=1")
+    with pytest.raises(DarwinError):
+        change(db, revision=rev, unlink_task=4 if event == "bad-id" else 3)
+    assert db.one("SELECT implementation FROM deliveries WHERE id=1")["implementation"] == "integrada"
+    assert not db.q("SELECT * FROM attribution_changes")
+    assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] == (4 if event == "other-task" else 3)
+
+
+def test_restore_never_replaces_new_tracker_task(db):
+    tracker(db)
+    change(db, unlink_task=3)
+    with db.tx() as c:
+        c.execute("UPDATE proposals SET agora_task=5 WHERE id=1")
+    change(db, "restaurar")
+    assert db.one("SELECT agora_task FROM proposals WHERE id=1")["agora_task"] == 5

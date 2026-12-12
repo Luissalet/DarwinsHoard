@@ -76,11 +76,32 @@ def _context(c, delivery_id):
     return row, _version(row, last, sharing), sharing
 
 
-def _import_link(store, c, row, action, prior, signature, by, note):
+def _tracker_candidate(one, row):
+    """Offer explicit unlinking only for the last active receipt for this task."""
+    if not row["agora_task"] or row["implementation"] not in ("integrada", "parcial"):
+        return None
+    proposal = one(
+        "SELECT id FROM proposals p WHERE id=? AND source_id=? AND target=? AND origin='tracker' "
+        "AND agora_thread IS NULL AND agora_space=? AND agora_task=? AND NOT EXISTS ("
+        "SELECT 1 FROM deliveries d WHERE d.proposal_id=p.id AND d.agora_task=p.agora_task "
+        "AND d.agora_space=p.agora_space AND d.implementation IN ('integrada','parcial') AND d.id<>?)",
+        (row["proposal_id"], row["source_id"], row["target"], row["agora_space"], row["agora_task"], row["id"]))
+    return row["agora_task"] if proposal else None
+
+
+def _import_link(store, c, row, action, prior, signature, by, note, unlink_task):
     # A range once imported as a citation can leave a stale Collect button.
     # Only repair the importer’s own pointer. Never replace a later decision.
     p = c.execute("SELECT * FROM proposals WHERE id=?", (row["proposal_id"],)).fetchone()
-    if not (p and p["origin"] == "agora" and not p["agora_thread"] and row["agora_task"]
+    if unlink_task is not None:
+        if (action != "retirar" or type(unlink_task) is not int
+                or _tracker_candidate(lambda sql, args: c.execute(sql, args).fetchone(), row) != unlink_task):
+            raise DarwinError("conflict", "Check the task and remaining tracker receipts before unlinking.",
+                              "Revisa la tarea y las entregas del seguimiento antes de quitar el enlace.")
+        store._write_state(c, "proposals", p["id"], "agora_task", unlink_task, None, by, note)
+        return True
+    if not (p and (p["origin"] == "agora" or (p["origin"] == "tracker" and action == "restaurar"))
+            and not p["agora_thread"] and row["agora_task"]
             and p["agora_space"] == row["agora_space"]):
         return False
     if action == "retirar" and p["agora_task"] == row["agora_task"]:
@@ -96,7 +117,7 @@ def _import_link(store, c, row, action, prior, signature, by, note):
     return False
 
 
-def attribute(store, *, delivery_id, proposal_id, revision, action, note, by):
+def attribute(store, *, delivery_id, proposal_id, revision, action, note, by, unlink_task=None):
     note = note.strip()
     if not note or action not in ("retirar", "restaurar"):
         raise DarwinError("invalid", "State the reason for the attribution change.", "Explica el cambio de atribución.")
@@ -115,7 +136,7 @@ def attribute(store, *, delivery_id, proposal_id, revision, action, note, by):
             replacement = prior["before_scope"] if prior["reference"] == signature else "parcial"
         else:
             raise DarwinError("conflict", "This attribution cannot be changed.", "Revisa la entrega actual.")
-        removed = _import_link(store, c, row, action, prior, signature, by, note)
+        removed = _import_link(store, c, row, action, prior, signature, by, note, unlink_task)
         store._write_state(c, "deliveries", delivery_id, "implementation", scope, replacement, by, note)
         store._write_state(c, "deliveries", delivery_id, "verification", row["verification"], "recomprobar", by, note)
         event = c.execute("SELECT last_insert_rowid()").fetchone()[0]
@@ -140,7 +161,7 @@ def describe(store, delivery):
     for check in checks:
         check["previous_reference"] = check["history_id"] < changed
     return {"check_revision": _version(delivery, last, sharing), "checks": checks,
-            "shared_receipts": sharing, "attributions": changes}
+            "shared_receipts": sharing, "attributions": changes, "unlinkable_task": _tracker_candidate(store.one, delivery)}
 
 
 def record(store, *, delivery_id, revision, scenario, observed, environment, result, evidence_ref, by, proposal_id=None):
