@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import io
+import json
+
 import pytest
 
 from darwin_hoard import query
@@ -54,6 +57,44 @@ def test_parse_radar_formats():
     e2 = parse_radar_line("- **#503** **[g/mcp-audit-tool](https://github.com/g/mcp-audit-tool)** · — · H/G · NEW — x. Destino: Faustus.", 3, 503)
     assert e2.repo == "g/mcp-audit-tool" and e2.label == "new" and e2.targets == ["faustus"]
     assert app_mentions("en Prospero's Hoard y Hoard Link") == ["prospero", "hoardhub"]
+
+
+def test_task_reference_is_not_a_second_destination(env):
+    store, _, ideas = env
+    ideas.write_text(
+        "- **#478** **[org/memory](https://github.com/org/memory)** — Destino: Faustus. Ágora #242.\n"
+        "- **#479** **[org/tasks](https://github.com/org/tasks)** — Destino: Faustus y Ágora. Agora **#243**.\n",
+        encoding="utf-8",
+    )
+    importer = LegacyImporter(store)
+    for _ in range(2):
+        importer.import_radar(ideas, channel="radar-ideas")
+    first = query.genealogy(store, radar_no=478)
+    assert [p["target"] for p in first["proposals"]] == ["faustus"]
+    assert first["captures"][0]["declared"]["tasks"] == [242]
+    second = query.genealogy(store, radar_no=479)
+    assert {p["target"] for p in second["proposals"]} == {"faustus", "hoardhub"}
+    assert second["captures"][0]["declared"]["tasks"] == [243]
+
+
+def test_agora_dates_and_ambiguous_numbers_do_not_link_a_source(env, monkeypatch):
+    store, _, _ = env
+    store.upsert_source(repo="org/ten", legacy_radar_no=10)
+    store.upsert_source(repo="org/one", legacy_radar_no=21)
+    store.upsert_source(repo="org/two", legacy_radar_no=21)
+    tasks = [
+        {"id": 261, "title": "Browser (radar 10-10)"},
+        {"id": 263, "title": "Schedule (radar 10-10)"},
+        {"id": 264, "title": "Radar 10/10/2026 and radar 10.10."},
+        {"id": 265, "title": "Radar #21"},
+        {"id": 266, "title": "Faustus. Radar #10. 2 checks.", "body": "Ágora #242."},
+    ]
+    monkeypatch.setattr("darwin_hoard.legacy.urllib.request.urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps({"tasks": tasks}).encode()))
+    report = LegacyImporter(store).import_agora("http://local", spaces=["ecosystem"])
+    assert store.q("SELECT capture_key FROM captures") == [{"capture_key": "agora:ecosystem:266:10"}]
+    assert store.q("SELECT target, agora_task FROM proposals") == [{"target": "faustus", "agora_task": 266}]
+    assert len(report.skipped) == 1 and "#21" in report.skipped[0]
 
 
 def test_import_all_is_idempotent_and_keeps_provenance(env):

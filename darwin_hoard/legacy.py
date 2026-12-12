@@ -38,16 +38,16 @@ STARS_RE = re.compile(r"⭐\s*([~<>]?\s*[\d.,]+\s*[kKmM]?|—|-)")
 SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
 TASK_RE = re.compile(r"(?:tareas?|Ágora|agora|task)\s*\*{0,2}#(\d{2,5})\*{0,2}|\(#(\d{4,5})\)", re.I)
 RADAR_REF_RE = re.compile(r"\bradar[ \t]*#?[ \t]*(\d{1,3})\b", re.I)
-_RADAR_RANGE = re.compile(r"[ \t]*(?:[-–—…]|\.{2,3}|a\b|to\b|hasta\b)[ \t]*#?[ \t]*\d", re.I)
+_RADAR_RANGE_OR_DATE = re.compile(r"[./]\d|[ \t]*(?:[-–—…]|\.{2,3}|a\b|to\b|hasta\b)[ \t]*#?[ \t]*\d", re.I)
 _RADAR_NEXT = re.compile(r"(?:[ \t]*\([^()\n]{1,140}\))?[ \t]*(?:,|y\b|and\b)[ \t]*#[ \t]*(\d{1,3})\b", re.I)
 
 
 def radar_refs(text: str) -> list[int]:
-    """Only explicit citations. A report range gives context, not evidence for either endpoint."""
+    """Only explicit citations. Ranges and calendar dates are context, not source numbers."""
     refs = set()
     for first in RADAR_REF_RE.finditer(text):
         match = first
-        while match and not _RADAR_RANGE.match(text, match.end()):
+        while match and not _RADAR_RANGE_OR_DATE.match(text, match.end()):
             refs.add(int(match[1]))
             match = _RADAR_NEXT.match(text, match.end())
     return sorted(refs)
@@ -105,7 +105,8 @@ SPACE_APP = {"hoardlink": "hoardhub", "writers": "writer", "kinect": "kinect-hoa
 
 def app_mentions(text: str) -> list[str]:
     seen: list[str] = []
-    for m in _APP_RE.finditer(text or ""):
+    # A numbered Ágora task is provenance. An explicit Ágora destination still names the Hub.
+    for m in _APP_RE.finditer(TASK_RE.sub(" ", text or "")):
         app = APP_WORDS[m.group(1).lower()]
         if app not in seen:
             seen.append(app)
@@ -474,10 +475,14 @@ class LegacyImporter:
                 target = SPACE_APP.get(space, space)
                 state = status_state.get(t.get("status", ""), "pendiente")
                 for number in numbers:
-                    src = self.store.one("SELECT id, key FROM sources WHERE legacy_radar_no=? ORDER BY id LIMIT 1", (number,))
-                    if not src:
+                    sources = self.store.q("SELECT id FROM sources WHERE legacy_radar_no=? LIMIT 2", (number,))
+                    if not sources:
                         rep.skipped.append(f"tarea {t['id']}: radar #{number} sin fuente importada")
                         continue
+                    if len(sources) > 1:
+                        rep.skipped.append(f"tarea {t['id']}: radar #{number} con varias fuentes importadas")
+                        continue
+                    src = sources[0]
                     mentions = app_mentions(text) if not target else []
                     tgt = target or (mentions[0] if len(mentions) == 1 else "")
                     key = f"agora:{space}:{t['id']}:{number}"
