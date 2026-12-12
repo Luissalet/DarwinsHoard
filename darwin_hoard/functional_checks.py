@@ -78,13 +78,13 @@ def _context(c, delivery_id):
 
 def _tracker_candidate(one, row):
     """Offer explicit unlinking only for the last active receipt for this task."""
-    if not row["agora_task"] or row["implementation"] not in ("integrada", "parcial"):
+    if not row["agora_task"] or row["implementation"] not in ("integrada", "parcial", "sin_implementar"):
         return None
     proposal = one(
         "SELECT id FROM proposals p WHERE id=? AND source_id=? AND target=? AND origin='tracker' "
         "AND agora_thread IS NULL AND agora_space=? AND agora_task=? AND NOT EXISTS ("
         "SELECT 1 FROM deliveries d WHERE d.proposal_id=p.id AND d.agora_task=p.agora_task "
-        "AND d.agora_space=p.agora_space AND d.implementation IN ('integrada','parcial') AND d.id<>?)",
+        "AND d.agora_space=p.agora_space AND d.implementation IN ('integrada','parcial','sin_implementar') AND d.id<>?)",
         (row["proposal_id"], row["source_id"], row["target"], row["agora_space"], row["agora_task"], row["id"]))
     return row["agora_task"] if proposal else None
 
@@ -106,7 +106,7 @@ def _import_link(store, c, row, action, prior, signature, by, note, unlink_task)
         return False
     if action == "retirar" and p["agora_task"] == row["agora_task"]:
         other = c.execute("SELECT 1 FROM deliveries WHERE proposal_id=? AND agora_task=? AND agora_space=? "
-                          "AND implementation IN ('integrada','parcial') AND id<>?",
+                          "AND implementation IN ('integrada','parcial','sin_implementar') AND id<>?",
                           (p["id"], row["agora_task"], row["agora_space"], row["id"])).fetchone()
         if not other:
             store._write_state(c, "proposals", p["id"], "agora_task", p["agora_task"], None, by, note)
@@ -129,11 +129,13 @@ def attribute(store, *, delivery_id, proposal_id, revision, action, note, by, un
                           (delivery_id,)).fetchone()
         scope = row["implementation"]
         signature = json.dumps(_reference(row), separators=(",", ":"))
-        if action == "retirar" and scope in ("integrada", "parcial"):
+        if action == "retirar" and scope in ("integrada", "parcial", "sin_implementar"):
             replacement = "sustituida"
         elif action == "restaurar" and scope == "sustituida" and prior and prior["action"] == "retirar":
             # Never transfer a full implementation claim onto a different reference.
-            replacement = prior["before_scope"] if prior["reference"] == signature else "parcial"
+            replacement = prior["before_scope"]
+            if replacement == "integrada" and prior["reference"] != signature:
+                replacement = "parcial"
         else:
             raise DarwinError("conflict", "This attribution cannot be changed.", "Revisa la entrega actual.")
         removed = _import_link(store, c, row, action, prior, signature, by, note, unlink_task)
@@ -153,7 +155,7 @@ def describe(store, delivery):
     changed = max((h["id"] for h in history if h["field"] in ("repo", "commit_sha", "agora_task", "target")
                    or h["by"] == "receipt"), default=0)
     checks = store.q("SELECT * FROM delivery_checks WHERE delivery_id=? ORDER BY id DESC", (delivery["id"],))
-    changes = store.q("SELECT proposal_id,action,note,at,history_id FROM attribution_changes "
+    changes = store.q("SELECT proposal_id,action,note,at,history_id,before_scope FROM attribution_changes "
                       "WHERE delivery_id=? ORDER BY id DESC", (delivery["id"],))
     if changes:
         changed = max(changed, changes[0]["history_id"])
