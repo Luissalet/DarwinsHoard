@@ -380,7 +380,7 @@ class PostsArgs(BaseModel):
 
 
 class CollectArgs(BaseModel):
-    verify_main: bool = Field(False, strict=True, description="For an approved task awaiting closure, verify every reviewed commit on local main.")
+    verify_main: bool = Field(False, strict=True, description="For an approved task awaiting closure, verify every reviewed commit on local main or, when main is absent, a verified master tracking origin/master.")
     proposal_id: int = Field(ge=1)
     task_id: int = Field(ge=1)
     implementation: Literal["parcial", "integrada"]

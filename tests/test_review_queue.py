@@ -221,11 +221,43 @@ def test_collect_reviewed_main_requires_current_approval_and_exact_commits(store
         collect()
     inventory.spaces["one"] = str(repo)
     assert not store.q("SELECT id FROM deliveries")
+    git("branch", "master", topic)
+    git("remote", "add", "origin", str(tmp_path / "offline"))
+    git("update-ref", "refs/remotes/origin/master", base)
+    git("branch", "--set-upstream-to=origin/master", "master")
+    task.update(commits=[base, topic], reviewed_commits=[base, topic])
+    with pytest.raises(DarwinError):  # main exists, master is not evidence
+        collect()
+    git("branch", "-D", "main")
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    with pytest.raises(DarwinError):
+        collect()
+    git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    git("update-ref", "refs/remotes/origin/main", base)
+    with pytest.raises(DarwinError):
+        collect()
+    git("update-ref", "-d", "refs/remotes/origin/main")
+    git("config", "branch.master.remote", "other")
+    with pytest.raises(DarwinError):
+        collect()
+    git("config", "branch.master.remote", "origin")
+    git("update-ref", "-d", "refs/remotes/origin/master")
+    with pytest.raises(DarwinError):
+        collect()
+    git("update-ref", "refs/remotes/origin/master", base)
+    assert not store.q("SELECT id FROM deliveries")
     git("branch", "-f", "main", topic)
     task.update(commits=[base, topic], reviewed_commits=[base, topic])
     receipt = collect()
     assert receipt["verification"] == "documentada"
     assert receipt["declared"] == {"what": "Feature", "commits": [base, topic],
-                                              "submission_revision": 2, "main_sha": topic, "agora_status": "approved"}
+                                              "submission_revision": 2, "main_branch": "main", "main_sha": topic, "agora_status": "approved"}
     assert collect(status="done")["id"] == receipt["id"]
     assert len(store.q("SELECT id FROM deliveries")) == 1
+
+    git("branch", "-D", "main")
+    p = store.upsert_proposal(key="second", source_id=1, target="one", agora_space="one", agora_task=3)
+    receipt = collect()
+    assert receipt["declared"]["main_branch"] == "master"
+    assert receipt["declared"]["main_sha"] == topic
+    assert receipt["verification"] == "documentada"

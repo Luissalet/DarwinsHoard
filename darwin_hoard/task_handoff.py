@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from subprocess import SubprocessError
+from subprocess import CalledProcessError, SubprocessError
 import time
 from urllib.parse import urlencode
 
@@ -132,8 +132,32 @@ def refresh_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: 
     return {"task": {**receipt, "status": status}, "done": bool(done)}
 
 
+def _primary_branch(git) -> str:
+    """Match the historical verifier's main-first order. Never use the checked-out branch."""
+    refs = git("for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/remotes/origin/main").splitlines()
+    if b"refs/heads/main" in refs:
+        return "main"
+    # A local master can be an unrelated topic. Require a matching upstream and
+    # reject even a dangling remote HEAD pointing at a different default branch.
+    remote = b"refs/remotes/origin/master"
+    try:
+        default = git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    except CalledProcessError as exc:
+        if exc.returncode != 1:
+            raise
+        default = None
+    if (b"refs/remotes/origin/main" in refs or default not in (None, remote)
+            or git("for-each-ref", "--format=%(upstream)", "refs/heads/master") != remote
+            or git("config", "--get", "branch.master.remote") != b"origin"
+            or git("config", "--get", "branch.master.merge") != b"refs/heads/master"):
+        raise DarwinError("conflict", "Cannot establish the primary branch from local references.",
+                          "No se puede confirmar la rama principal con las referencias locales.")
+    git("rev-parse", "--verify", "refs/remotes/origin/master^{commit}")
+    return "master"
+
+
 def _approved_main(task: dict, repo_map) -> dict:
-    """Only attest a reviewed snapshot in the registered space's local main."""
+    """Only attest a reviewed snapshot in the registered space's primary branch."""
     repo, revision, commits = task.get("repo"), task.get("submission_revision"), task["commits"]
     if (task.get("reviewed") is not True or not task.get("reviewer") or not task.get("owner")
             or task["owner"] == task["reviewer"] or type(revision) is not int or revision < 1
@@ -154,14 +178,19 @@ def _approved_main(task: dict, repo_map) -> dict:
                           timeout=10, capture_output=True, check=True).stdout.strip()
 
     try:
-        main = git("rev-parse", "--verify", "refs/heads/main^{commit}").decode("ascii")
+        branch = _primary_branch(git)
+        ref = "refs/heads/" + branch + "^{commit}"
+        main = git("rev-parse", "--verify", ref).decode("ascii")
         for sha in commits:
             if len(sha) != len(main) or git("cat-file", "-t", sha) != b"commit":
                 raise DarwinError("conflict", "Expected a full commit ID.")
             git("merge-base", "--is-ancestor", sha, main)
+        if git("rev-parse", "--verify", ref).decode("ascii") != main or _primary_branch(git) != branch:
+            raise DarwinError("conflict", "The primary branch changed during verification.")
     except (OSError, SubprocessError) as exc:
-        raise DarwinError("conflict", "Could not confirm all reviewed commits on local main.") from exc
-    return {"main_sha": main, "submission_revision": revision}
+        raise DarwinError("conflict", "Could not confirm all reviewed commits on the local primary branch.",
+                          "No se pudieron confirmar todos los commits revisados en la rama principal local.") from exc
+    return {"main_sha": main, "main_branch": branch, "submission_revision": revision}
 
 
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
@@ -187,7 +216,7 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         if any(latest.get(k) != task.get(k) for k in (
                 "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
                 "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
-            raise DarwinError("conflict", "The task changed while checking main. Reload before collecting.")
+            raise DarwinError("conflict", "The task changed while checking the primary branch. Reload before collecting.")
     else:
         repo, commits, proof = closed_group(task, p["target"], repo_map)
     # The importer keys a receipt by the task tip, even if the proposal belongs to another group.

@@ -60,7 +60,7 @@ const fail = (e) => toast(e.hint ? `${e.message} ${e.hint}` : e.message, 'err');
 const when = (t) => t ? new Date(t * 1000).toLocaleDateString(dateLocale, { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
 const whenFull = (t) => t ? new Date(t * 1000).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : '—';
 const chip = (st, label) => `<span class="chip st-${esc(st)}">${esc(label || STATE_LABEL[st] || st)}</span>`;
-const PROOF = { en_main: ['commit en main', 'st-integrada'], documentos: ['según documentos', 'st-pendiente'], fuera_de_main: ['commit fuera de main', 'st-aplazada'] };
+const PROOF = { en_main: ['commit en la rama principal', 'st-integrada'], documentos: ['según documentos', 'st-pendiente'], fuera_de_main: ['commit fuera de la rama principal', 'st-aplazada'] };
 const proofChip = (p) => p && PROOF[p] ? `<span class="chip ${PROOF[p][1]}" title="Cómo se sabe que está integrada">${PROOF[p][0]}</span>` : '';
 const appName = (id) => state.names[id] || id;
 const appChip = (id) => `<span class="chip app" data-app="${esc(id)}" title="Ver en el historial">${esc(appName(id))}</span>`;
@@ -152,11 +152,11 @@ async function loadOverview() {
       (k) => { $('f-target').value = k; state.page = 0; show('history'); });
     bars($('ov-channels'), Object.entries(ov.captures_by_channel).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, n, CHANNEL_LABEL[k] || k]),
       (k) => { $('f-channel').value = k; state.page = 0; show('history'); });
-    const ANC = { en_main: 'Commit en main', equivalente: 'Equivalente en main (patch-id o Ágora)', importada: 'Importada sin historia', fuera_de_main: 'Commit fuera de main', commit_no_encontrado: 'Commit no encontrado', sin_comprobar: 'Sin poder comprobar' };
+    const ANC = { en_main: 'Commit en la rama principal', equivalente: 'Equivalente en la rama principal (patch-id o Ágora)', importada: 'Importada sin historia', fuera_de_main: 'Commit fuera de la rama principal', commit_no_encontrado: 'Commit no encontrado', sin_comprobar: 'Sin poder comprobar' };
     const dv = [...Object.entries(ov.deliveries_by_implementation).map(([k, n]) => [k, n, `Declarada ${(STATE_LABEL[k] || k).toLowerCase()}`]),
       ...['en_main', 'equivalente', 'importada', 'fuera_de_main', 'commit_no_encontrado', 'sin_comprobar'].filter((k) => ov.deliveries_by_ancestry?.[k]).map((k) => [`a:${k}`, ov.deliveries_by_ancestry[k], ANC[k]])];
     bars($('ov-deliveries'), dv);
-    $('ov-deliveries').insertAdjacentHTML('beforeend', `<p class="hint">${ov.deliveries_verified_at ? `Commits comprobados contra la rama principal el ${whenFull(ov.deliveries_verified_at)}.` : 'Aún no se han comprobado los commits: pulsa «Comprobar entregas».'} Un commit en main es evidencia de código, no una prueba de que funcione.</p>`);
+    $('ov-deliveries').insertAdjacentHTML('beforeend', `<p class="hint">${ov.deliveries_verified_at ? `Commits comprobados contra la rama principal el ${whenFull(ov.deliveries_verified_at)}.` : 'Aún no se han comprobado los commits: pulsa «Comprobar entregas».'} Un commit en la rama principal es evidencia de código, no una prueba de que funcione.</p>`);
     $('ov-imports').innerHTML = ov.imports.length ? `<table><thead><tr><th>Qué</th><th>Fichero</th><th>Entradas</th><th>Nuevas</th><th>Cuándo</th></tr></thead><tbody>${ov.imports.map((i) => `<tr><td>${esc(CHANNEL_LABEL[i.name] || i.name)}</td><td class="mono" title="sha256 ${esc(i.sha256)}">${esc(i.file)}</td><td>${i.counts?.entries ?? ''}</td><td>${i.counts?.new_captures ?? ''}</td><td>${whenFull(i.at)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Todavía no se ha importado nada. Pulsa «Importar histórico».</div>';
     const miss = ov.radar_missing || [];
     $('ov-missing').textContent = ov.radar?.n ? `Radar: ${ov.radar.n} números distintos, el más alto el ${ov.radar.max}.${miss.length ? ` Sin entrada en ninguna fuente: ${miss.join(', ')}.` : ''}` : '';
@@ -173,7 +173,7 @@ $('btn-verify').addEventListener('click', async () => {
     const r = await call('darwin_verify_deliveries'); const s = r.summary;
     const sum = (pre) => Object.entries(s).filter(([k]) => k === pre || k.startsWith(`${pre}:`)).reduce((n, [, v]) => n + v, 0);
     const direct = s.integrated || 0, eq = sum('integrated') - direct, imp = s.imported || 0, out = s.not_in_main || 0;
-    toast(`Entregas: ${direct} en main, ${eq} por equivalencia o por el Ágora, ${imp} importadas sin historia, ${out} fuera de main, ${r.checked - direct - eq - imp - out} sin poder comprobar.`);
+    toast(`Entregas: ${direct} en la rama principal, ${eq} por equivalencia o por el Ágora, ${imp} importadas sin historia, ${out} fuera de la rama principal, ${r.checked - direct - eq - imp - out} sin poder comprobar.`);
     loadOverview(); if (!$('repomap-table').hidden && $('repomap-table').innerHTML) loadRepoMap();
   }
   catch (e) { fail(e); } finally { b.disabled = false; b.textContent = 'Comprobar entregas'; }
@@ -415,7 +415,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
           <form class="inline-form" data-collect="${p.id}" data-task="${p.agora_task}">
             <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
             <input name="what" maxlength="1500" required placeholder="${label('Qué se incorporó','What was delivered')}">
-            <label><input type="checkbox" name="verify_main"> ${label('Si aún falta el cierre, comprobar la revisión aprobada en main', 'If still awaiting closure, verify the approved revision on main')}</label>
+            <label><input type="checkbox" name="verify_main"> ${label('Si aún falta el cierre, comprobar la revisión aprobada en la rama principal', 'If still awaiting closure, verify the approved revision on the primary branch')}</label>
             <button class="btn small">${label('Recoger commits','Collect commits')}</button>
             <div class="body" role="alert"></div>
           </form></details>` : ''}
@@ -430,7 +430,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : `${label('sin commit', 'no commit')}`}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
         ${d.declared?.repository_count > 1 ? `<div class="body">${label('Solo', 'Only')} <strong>${esc(d.repo)}</strong> · ${label('1 de', '1 of')} ${esc(d.declared.repository_count)} ${label('repositorios', 'repositories')}</div>` : ''}
         ${ancestry(d)}
-        ${d.declared?.main_sha ? `<div class="prov">${label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · main <code>${esc(d.declared.main_sha)}</code></div>` : ''}
+        ${d.declared?.main_sha ? `<div class="prov">${label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · ${esc(d.declared.main_branch || 'main')} <code>${esc(d.declared.main_sha)}</code></div>` : ''}
         ${d.declared?.what ? `<div class="body">${esc(d.declared.what)}</div>` : ''}
         ${testRecord(d)}</div>`).join('') || `<div class="empty">${label('Nada entregado todavía.', 'No deliveries yet.')}</div>`}
       <h4>${label('Apariciones', 'Captures')} (${g.captures.length})</h4>
@@ -558,8 +558,8 @@ function coverageHtml(r) {
 
 function groupProof(proof) {
   const states = {
-    integrated: label('En la rama principal', 'On main'),
-    not_in_main: label('Fuera de la rama principal', 'Off main'),
+    integrated: label('En la rama principal', 'On the primary branch'),
+    not_in_main: label('Fuera de la rama principal', 'Off the primary branch'),
     unknown: label('Sin comprobar', 'Unconfirmed'),
   };
   return `<div class="hist">${proof.commits.map(item =>
