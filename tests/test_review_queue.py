@@ -31,6 +31,54 @@ def test_exploration_is_independent_and_reappears(store):
     assert g["state"] == "sin_propuesta" and not g["deliveries"]
 
 
+def test_check_filter_preserves_scope_counts_and_history(store):
+    from darwin_hoard import functional_checks
+
+    def receipt(pid, key, scope="integrada", verification="documentada"):
+        return store.upsert_delivery(key=key, source_id=1, target="one", proposal_id=pid,
+                                     implementation=scope, verification=verification, commit_sha="abc1234")
+
+    def record(did, result):
+        d = next(r for r in query.genealogy(store, source_id=1)["deliveries"] if r["id"] == did)
+        functional_checks.record(store, delivery_id=did, proposal_id=d["proposal_id"], revision=d["check_revision"],
+                                 scenario="Check delivery", observed="Result", environment="aislado",
+                                 result=result, evidence_ref="", by="agent")
+
+    a = store.upsert_proposal(key="a", source_id=1, target="one", state="aceptada")
+    b = store.upsert_proposal(key="b", source_id=1, target="one", state="investigando")
+    d1 = receipt(a, "one")
+    d2 = receipt(a, "two")
+    d3 = receipt(a, "three", "parcial")
+    d4 = receipt(b, "four", "parcial")
+    receipt(b, "five", "sin_implementar")
+    assert views.proposals(store, check="sin_prueba", limit=1)["total"] == 2
+    for did in (d1, d2, d4):
+        record(did, "bloqueada")
+    record(d3, "fallida")
+    page = views.proposals(store, check="bloqueada", offset=1, limit=1)
+    assert page["total"] == 2 and len(page["items"]) == 1
+    assert page["check_counts"]["bloqueada"] == 2 and page["check_counts"]["fallida"] == 1
+    assert page["work_counts"]["verificar"] == page["work_counts"]["implementar"] == 1
+    assert views.proposals(store, work="verificar", check="fallida")["check_counts"]["bloqueada"] == 1
+    assert views.proposals(store, check="fallida", state="investigando")["total"] == 0
+    assert views.proposals(store, check="fallida", target="two")["total"] == 0
+    record(d3, "correcta")
+    assert views.proposals(store, check="fallida")["total"] == 0
+    row = views.proposals(store, check="correcta")["items"][0]
+    assert row["id"] == a and row["work"] == "verificar"
+    assert row["checks"][0]["delivery_id"] == d3 and row["checks"][0]["scenario"] == "Check delivery"
+    store.set_state("deliveries", d3, "verification", "recomprobar", by="receipt")
+    assert views.proposals(store, check="correcta")["total"] == 0
+    stale = views.proposals(store, check="repetir")["items"][0]["checks"][0]
+    assert stale["check_id"] is None and not stale["scenario"] and stale["at"] is None
+    store.set_state("deliveries", d3, "implementation", "sustituida")
+    assert views.proposals(store, check="repetir")["total"] == 0
+    assert views.proposals(store, check="sin_prueba")["total"] == 0
+    receipt(b, "legacy", verification="probada")
+    assert views.proposals(store, check="sin_detalle")["total"] == 1
+    assert views.proposals(store, check="correcta")["total"] == 0
+
+
 def test_generic_placeholder_is_history_only(store):
     generic = store.upsert_proposal(key="generic", source_id=1, origin="radar")
     assert views.proposals(store, current=True)["total"] == 1

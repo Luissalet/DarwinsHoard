@@ -42,7 +42,36 @@ def _proposal_work(row: dict, receipts: list[dict]) -> str:
     return "implementar" if receipts or row["state"] == "aceptada" else "decidir"
 
 
-def proposals(store: Store, *, work: str = "", current: bool = False, state: str = "", target: str = "", origin: str = "", query_text: str = "",
+CHECK_RESULTS = ("fallida", "bloqueada", "repetir", "sin_prueba", "correcta", "sin_detalle")
+
+
+def _check_result(d: dict) -> str:
+    """The latest check only applies until the next reference or status change."""
+    if d["implementation"] not in ("integrada", "parcial"):
+        return ""
+    if d["result"] and d["history_id"] == d["last_event"]:
+        expected = "probada" if d["result"] == "correcta" else "recomprobar"
+        if d["verification"] == expected:
+            return d["result"]
+    if d["result"] or d["verification"] == "recomprobar":
+        return "repetir"
+    return "sin_detalle" if d["verification"] == "probada" else "sin_prueba"
+
+
+def _checks(receipts: list[dict]) -> list[dict]:
+    result = []
+    for d in receipts:
+        status = _check_result(d)
+        if not status:
+            continue
+        current = status in ("correcta", "fallida", "bloqueada")
+        result.append({"delivery_id": d["id"], "implementation": d["implementation"], "status": status,
+                       "check_id": d["check_id"] if current else None, "at": d["at"] if current else None,
+                       "scenario": d["scenario"] if current else ""})
+    return result
+
+
+def proposals(store: Store, *, check: str = "", work: str = "", current: bool = False, state: str = "", target: str = "", origin: str = "", query_text: str = "",
               limit: int = 100, offset: int = 0) -> dict[str, Any]:
     # Keep the full ledger addressable. An app decision replaces only the radar placeholder.
     historical = """(COALESCE(p.target,'')='' AND COALESCE(p.origin,'')='radar' AND p.state='pendiente'
@@ -71,10 +100,19 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
     siblings = Counter((p["source_id"], p["target"]) for p in store.q(
         "SELECT source_id, target, state FROM proposals") if p["state"] not in query.CLOSED_PROPOSAL_STATES)
     by_source = defaultdict(list)
-    for d in store.q("SELECT id, source_id, proposal_id, target, capability_key, implementation, verification "
-                     "FROM deliveries ORDER BY id DESC"):
+    # Read each receipt and its latest check together. History IDs also distinguish
+    # a return to the same commit or restoration of a withdrawn delivery.
+    for d in store.q("""
+        SELECT d.id, d.source_id, d.proposal_id, d.target, d.capability_key, d.implementation, d.verification,
+               c.id AS check_id, c.result, c.history_id, c.at, substr(c.scenario,1,160) AS scenario,
+               (SELECT MAX(h.id) FROM history h WHERE h.entity='deliveries' AND h.entity_id=d.id AND
+                  (h.field IN ('repo','commit_sha','agora_task','target','implementation','verification')
+                   OR h.by='receipt')) AS last_event
+          FROM deliveries d LEFT JOIN delivery_checks c ON c.id=(
+               SELECT MAX(id) FROM delivery_checks WHERE delivery_id=d.id)
+         ORDER BY d.id DESC"""):
         by_source[d["source_id"]].append(d)
-    steps, states = Counter(), Counter()
+    steps, states, outcomes = Counter(), Counter(), Counter()
     rows = []
     total = 0
     for p in store.q("SELECT p.id, p.source_id, p.target, p.state, p.reason, p.origin, p.capability_key, p.agora_space, "
@@ -84,6 +122,12 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
         sibling_count = siblings[p["source_id"], p["target"]]
         receipts = [d for d in by_source[p["source_id"]] if _matches_receipt(p, d, sibling_count)]
         step = _proposal_work(p, receipts)
+        checks = _checks(receipts)
+        statuses = {c["status"] for c in checks}
+        if (not work or step == work) and (not state or state == p["state"]):
+            outcomes.update(statuses)
+        if check and check not in statuses:
+            continue
         if not work or step == work:
             states[p["state"]] += 1
         if state and p["state"] != state:
@@ -93,7 +137,7 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
             continue
         if offset <= total < offset + limit:
             p.pop("historical")
-            p.update(work=step, receipts=[d["id"] for d in receipts],
+            p.update(work=step, checks=checks, receipts=[d["id"] for d in receipts],
                      untested=[d["id"] for d in receipts
                                if d["implementation"] == "integrada" and d["verification"] != "probada"])
             rows.append(p)
@@ -113,7 +157,8 @@ def proposals(store: Store, *, work: str = "", current: bool = False, state: str
             row["origin_actor"] = raw_origin.removeprefix("owner:") if raw_origin != "owner" else ""
     return {"total": total, "offset": offset, "limit": limit, "items": rows, "counts": {k: counts.get(k, 0) for k in PROPOSAL_STATES},
             "state_counts": {k: states[k] for k in PROPOSAL_STATES},
-            "origins": origins, "work_counts": {k: steps[k] for k in WORK}}
+            "origins": origins, "check_counts": {k: outcomes[k] for k in CHECK_RESULTS},
+            "work_counts": {k: steps[k] for k in WORK}}
 
 
 # ---------------------------------------------------------------------- saved filters of the history

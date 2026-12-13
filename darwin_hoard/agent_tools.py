@@ -120,6 +120,10 @@ class WatchUpdateArgs(BaseModel):
 
 
 class ProposalsArgs(BaseModel):
+    check: Literal["", "fallida", "bloqueada", "repetir", "sin_prueba", "correcta", "sin_detalle"] = Field(
+        "", description="Require a matching integrated or partial receipt. checks lists status per receipt. "
+                        "check_counts counts proposals once per status before this filter. repetir is a stale or "
+                        "reset check, sin_detalle is marked tested without a recorded run.")
     work: Literal["", "decidir", "implementar", "verificar", "aplazada", "resuelta", "historica"] = Field(
         "", description="Next step for this proposal and app. work_counts ignores work but honors other filters. "
                         "receipts and untested list matching delivery IDs and integrated IDs without a recorded test.")
@@ -1062,7 +1066,7 @@ TOOLS: list[Tool] = [
     Tool("darwin_watch_update", _d("Pause, resume or delete a saved question, or mark its news as read."), WatchUpdateArgs, ann(), _watch_update),
     Tool("darwin_proposals", _d("Proposals (a discovery for an app) filtered by state, app, origin or words, newest change first, with counts per state.",
                                 synonyms="propuestas, qué se propuso, pendientes de decidir"), ProposalsArgs, ann(read_only=True),
-         lambda s, a: views.proposals(s.store, work=a.work, current=a.current, state=a.state, target=a.target, origin=a.origin, query_text=a.query, limit=a.limit, offset=a.offset)),
+         lambda s, a: views.proposals(s.store, check=a.check, work=a.work, current=a.current, state=a.state, target=a.target, origin=a.origin, query_text=a.query, limit=a.limit, offset=a.offset)),
     Tool("darwin_saved_filters", _d("List, save or delete named filters of the discovery history; darwin_find applies one with saved=<name>.",
                                     synonyms="filtros guardados, vistas guardadas"), FiltersArgs, ann(idempotent=True), _filters),
     Tool("darwin_panel", _d("What Darwin knows about one app (or the whole family): open discoveries worth a look, proposals by state, gaps, recent "

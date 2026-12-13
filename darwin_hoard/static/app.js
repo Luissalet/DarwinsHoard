@@ -1250,7 +1250,7 @@ const ORIGIN_LABEL = { owner: label('Persona responsable', 'Owner'), agent: 'Age
 state.pPage = 0;
 let pTimer = 0;
 $('p-q').addEventListener('input', () => { clearTimeout(pTimer); pTimer = setTimeout(() => { state.pPage = 0; loadProposals(); }, 250); });
-for (const id of ['p-current', 'p-state', 'p-target', 'p-origin']) $(id).addEventListener('change', () => { state.pPage = 0; loadProposals(); });
+for (const id of ['p-current', 'p-state', 'p-target', 'p-origin', 'p-check']) $(id).addEventListener('change', () => { state.pPage = 0; loadProposals(); });
 $('p-prev').addEventListener('click', () => { if (state.pPage > 0) { state.pPage--; loadProposals(); } });
 $('p-next').addEventListener('click', () => { state.pPage++; loadProposals(); });
 
@@ -1272,20 +1272,41 @@ $('p-work').addEventListener('click', (e) => {
   state.pPage = 0;
   loadProposals();
 });
+const checkLabels = {
+  '': label('Todas las pruebas', 'All test results'),
+  fallida: label('Fallida', 'Failed'), bloqueada: label('Bloqueada', 'Blocked'),
+  repetir: label('Repetir', 'Recheck'), sin_prueba: label('Sin prueba', 'Untested'),
+  correcta: label('Superada', 'Passed'), sin_detalle: label('Probada sin detalle', 'Tested without details')
+};
+function checkOptions(counts, active) {
+  const select = $('p-check');
+  select.setAttribute('aria-label', label('Resultado de la prueba', 'Test result'));
+  select.replaceChildren(...Object.entries(checkLabels).map(([k, name]) =>
+    new Option(k && counts ? `${name} (${counts[k]})` : name, k, false, active === k)));
+}
+checkOptions(null, PAGE.get('check') || '');
 function workCell(p) {
-  const ids = p.untested.length ? p.untested : p.receipts;
-  const title = p.untested.length ? label('Sin prueba', 'Untested') : label('Entrega', 'Delivery');
-  return `${esc(workLabels[p.work])}${ids.map(id => `<a class="receipt" href="?item=delivery:${id}">${title} #${id}</a>`).join('')}`;
+  const active = $('p-check').value;
+  const checks = new Map((p.checks || []).map(c => [c.delivery_id, c]));
+  const links = p.receipts.filter(id => !active || checks.get(id)?.status === active).map(id => {
+    const c = checks.get(id);
+    const status = checkLabels[c?.status] || label('Entrega', 'Delivery');
+    const prefix = c?.implementation === 'parcial' ? label('Parcial · ', 'Partial · ') : '';
+    const hint = c?.scenario ? ` title="${esc(c.scenario)}"` : '';
+    return `<a class="receipt" href="?item=delivery:${id}"${hint}>${prefix}${status} #${id}</a>`;
+  });
+  return esc(workLabels[p.work]) + links.join('');
 }
 async function loadProposals() {
   const request = ++proposalRequest;
   if ($('p-current').checked && workFilter === 'historica') workFilter = '';
   const size = 80;
-  const params = new URLSearchParams({ work: workFilter, current: $('p-current').checked, state: $('p-state').value, target: $('p-target').value, origin: $('p-origin').value, q: $('p-q').value, limit: size, offset: state.pPage * size });
+  const params = new URLSearchParams({ check: $('p-check').value, work: workFilter, current: $('p-current').checked, state: $('p-state').value, target: $('p-target').value, origin: $('p-origin').value, q: $('p-q').value, limit: size, offset: state.pPage * size });
   try {
     const r = await api(`/api/proposals?${params}`);
     if (request !== proposalRequest) return;
     if (!r.items.length && state.pPage) { state.pPage = 0; return loadProposals(); }
+    checkOptions(r.check_counts, $('p-check').value);
     workButtons(r.work_counts);
     const pages = Math.max(1, Math.ceil(r.total / size));
     $('p-count').textContent = `${r.total.toLocaleString('es-ES')} ${r.total === 1 ? label('propuesta', 'proposal') : label('propuestas', 'proposals')}`;
