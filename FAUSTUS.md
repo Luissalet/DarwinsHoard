@@ -2,6 +2,8 @@
 
 **Purpose:** before proposing, researching or building something, ask Darwin whether it was already seen, proposed, delivered or covered by another app.
 
+Pass complete Gittrend card URLs (`gittrend.io/repo/owner/project`) directly to `darwin_add`. They share the GitHub source key. Preserve the capture text, including spaces introduced by OCR.
+
 The attribution fields in the WhatsApp panel configure the owner’s display name and account separately. The browser records owner actions; agent calls record an agent action. Chat filtering uses the bridge’s `from_me` flag. Stored account values, origins and previous authors remain in history. Existing unqualified owner origins classify as owner, and a legacy `from_<account>` reply filter is accepted alongside `from_me`. An additional historical identifier can be configured in `legacy_owner_ids`.
 
 ## When to call what

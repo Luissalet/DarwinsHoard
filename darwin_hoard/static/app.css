@@ -133,11 +133,13 @@ ul.tree ul { padding-left: 18px; border-left: 1px dashed var(--hoard-border); ma
 .toast { background: var(--hoard-elevated); border: 1px solid var(--hoard-border); border-left: 3px solid var(--hoard-accent); padding: 8px 12px; border-radius: var(--hoard-radius); max-width: 420px; box-shadow: var(--hoard-shadow); }
 .toast.err { border-left-color: var(--hoard-danger); }
 .table-wrap table { width: 100%; border-collapse: collapse; font-size: 12.5px; } .table-wrap td, .table-wrap th { padding: 5px 8px; border-bottom: 1px solid var(--hoard-border); text-align: left; }
-@media (max-width: 1000px) { .split { grid-template-columns: 1fr; } .detail { position: static; max-height: none; } .quick-add { display: none; } }
+@media (max-width: 1000px) { .split { grid-template-columns: 1fr; } .detail { position: static; max-height: none; } }
 /* Narrow windows: the header is never wider than the window. The brand keeps the first row and the tabs take a row of their
    own that scrolls sideways (the active tab is scrolled into view by show()). */
 @media (max-width: 1000px) {
   .top { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+  .quick-add { min-width: 0; flex: 1 1 100%; }
+  .quick-add input { min-width: 0; }
   .tabs { flex: 1 1 100%; overscroll-behavior-x: contain; padding-bottom: 2px; }
   .card-head, .actions { flex-wrap: wrap; }
 }

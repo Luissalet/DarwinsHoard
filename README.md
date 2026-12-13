@@ -2,6 +2,8 @@
 
 A local app that keeps every discovery that could improve Faustus or one of the Hoards (a GitHub repository, an article, a paper, a reel, a loose idea) together with its source, the proposals made for each app, what was delivered, and the capability tree of the whole family.
 
+Paste a Gittrend link (`gittrend.io/repo/owner/project`) or read one from a screenshot to reuse the GitHub discovery and keep the original message. OCR completes a shortened name only when a single repository matches.
+
 [Leer en español](README.es.md)
 
 ## What it is

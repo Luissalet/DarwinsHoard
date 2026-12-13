@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .canon import extract_refs, repo_of
+from .canon import URL_RE, card_repo, extract_refs, repo_of
 from .store import Store
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
@@ -98,17 +98,28 @@ def complete_truncated(text: str, repo_list: RepoList = github_owner_repos) -> t
     # Fast OCR engines split a link at its dots («github. com/ owner/repo»): join it back first.
     text = SPLIT_GITHUB.sub("github.com/", text)
 
-    def fix(match: re.Match) -> str:
-        owner, prefix = match.group(1), match.group(2).rstrip(".")
+    def complete(owner: str, prefix: str, fallback: str) -> str:
         if owner not in cache:
             cache[owner] = repo_list(owner)
         names = [n for n in (cache[owner] or []) if n.lower().startswith(prefix.lower())]
         if len(names) == 1:
             done.append(f"{owner}/{names[0]}")
             return f"https://github.com/{owner}/{names[0]} "
-        return f"{owner}/{prefix}… "
+        return fallback
 
-    return TRUNCATED_GITHUB.sub(fix, text), done
+    def fix(match: re.Match) -> str:
+        owner, prefix = match.group(1), match.group(2).rstrip(".")
+        return complete(owner, prefix, f"{owner}/{prefix}… ")
+
+    def truncated_card(match: re.Match) -> str:
+        value = match.group()
+        shortened = re.sub(r"\s*(?:\.{2,}|…)$", "", value)
+        if shortened != value and (repo := card_repo(shortened)):
+            owner, prefix = repo.split("/")
+            return complete(owner, prefix, value)
+        return value
+
+    return TRUNCATED_GITHUB.sub(fix, URL_RE.sub(truncated_card, text)), done
 
 
 LINKISH_END = re.compile(r"(?:github\s*\.\s*com|https?:/|www\.)\S*[/_-]$", re.IGNORECASE)

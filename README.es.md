@@ -2,6 +2,8 @@
 
 Aplicación local que guarda cada hallazgo que pueda mejorar Faustus o uno de los Hoards (un repositorio de GitHub, un artículo, un paper, un reel, una idea suelta) junto con su fuente, las propuestas hechas para cada app, lo entregado y el árbol de capacidades de toda la familia.
 
+Al pegar un enlace de Gittrend (`gittrend.io/repo/autor/proyecto`) o leerlo en una captura, Darwin lo reúne con la ficha de GitHub y conserva el mensaje original. Si el nombre aparece cortado, el OCR solo lo completa cuando existe una única coincidencia.
+
 [Read in English](README.md)
 
 ## Qué es

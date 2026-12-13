@@ -26,13 +26,37 @@ HOST_ALIASES = {"twitter.com": "x.com", "mobile.twitter.com": "x.com", "mobile.x
 _RESERVED = {"orgs", "topics", "trending", "collections", "sponsors", "marketplace", "features", "about", "settings",
              "login", "join", "search", "explore", "notifications", "pulls", "issues", "apps", "users", "site", "enterprise"}
 REPO_RE = re.compile(r"(?<![\w.@/-])([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})(?![\w/-])")
-URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+|(?<![\w@])(?:www\.)?github\.com/[^\s<>()\[\]\"'`]+", re.I)
+# A card is an explicit alias, including in OCR where separators often acquire spaces.
+# Consume the whole final token so an ellipsis or an extra path never becomes a shorter repo.
+_URL_TOKEN = r"[^\s<>()\[\]\"'`]+"
+_CARD = (r"(?:https?://)?(?:www\.)?gittrend[ \t]*\.[ \t]*io[ \t]*/[ \t]*repo[ \t]*/[ \t]*"
+         r"[\w-]+[ \t]*/[ \t]*(?!https?://)" + _URL_TOKEN + r"(?:[ \t]+(?:…|\.{2,}))?")
+_CARD_RE = re.compile(_CARD, re.I)
+URL_RE = re.compile(r"(?<![\w@./=-])" + _CARD + r"|(?:https?://|(?<![\w@])(?:www\.)?github\.com/)" + _URL_TOKEN, re.I)
+
+
+def card_repo(value: str) -> str | None:
+    """Resolve a complete Gittrend card without guessing a truncated repository name."""
+    if not _CARD_RE.fullmatch(value):
+        return None
+    path = re.split(r"[?#]", value, maxsplit=1)[0].replace(" ", "").replace("\t", "").rstrip(",;:»”")
+    if path.rstrip("/").endswith(("..", "…")):
+        return None
+    _, route = re.split(r"/repo/", path, maxsplit=1, flags=re.I)
+    route = route.removesuffix("/").removesuffix(".")
+    if route.count("/") != 1 or route.endswith("."):
+        return None
+    repo = _github_repo_from_path(route)
+    return "/".join(repo) if repo else None
 
 
 def canonical_url(raw: str) -> str:
     """Normalise a URL: https, lower-case host without ``www.``, no fragment, no default port, tracking parameters
     removed, query sorted, no trailing slash (except the root). GitHub repository URLs collapse to the repository."""
-    text = (raw or "").strip().strip(".,;:)»”\"'")
+    value = (raw or "").strip()
+    if card := card_repo(value):
+        return f"https://github.com/{card}"
+    text = value.strip(".,;:)»”\"'")
     if not text:
         return ""
     if not re.match(r"^[a-z][a-z0-9+.-]*://", text, re.I):
@@ -78,8 +102,12 @@ def repo_of(text: str) -> str | None:
     value = (text or "").strip()
     if not value:
         return None
+    if card := card_repo(value):
+        return card
     if "github.com" in value.lower():
         parts = urlsplit(value if "://" in value else "https://" + value)
+        if (parts.hostname or "").lower() not in GITHUB_HOSTS:
+            return None
         repo = _github_repo_from_path(parts.path)
         return f"{repo[0]}/{repo[1]}" if repo else None
     match = REPO_RE.fullmatch(value)
@@ -122,6 +150,8 @@ def extract_refs(text: str) -> list[dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     for m in URL_RE.finditer(text or ""):
         raw = m.group(0)
+        if _CARD_RE.fullmatch(raw) and not card_repo(raw):
+            continue
         key = source_key(url=raw)
         out.setdefault(key, {"key": key, "url": canonical_url(raw), "raw": raw, "kind": "url"})
     stripped = URL_RE.sub(" ", text or "")
