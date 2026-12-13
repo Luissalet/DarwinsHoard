@@ -238,13 +238,119 @@ def parent_commits(declared: list[str], commit_sha, corrected_from=()) -> list[s
                       "Corrige la entrega con darwin_delivery_fix para que los commits declarados y los guardados casen.")
 
 
+def _invalid_receipt(old: dict | None, target: str, repo_map) -> str:
+    """Why the linked task cannot be a receipt, or a conflict when it can."""
+    if old is None:
+        return "la tarea enlazada no se puede leer"
+    if old.get("status") != "done":
+        raise DarwinError("conflict", "The linked task is still open: collect it when it closes.",
+                          "La tarea enlazada sigue abierta; recógela cuando se cierre.")
+    reasons = []
+    for recover in (False, True):
+        try:
+            closed_group(old, target, repo_map, recover_rewrites=recover)
+        except DarwinError as exc:
+            reasons.append(exc.hint or str(exc))
+        else:
+            raise DarwinError("conflict", "The linked task is a valid receipt: collect it directly.",
+                              "La tarea enlazada sirve como recibo: recógela sin sustituirla.")
+    return " / ".join(dict.fromkeys(reasons))
+
+
+def _on_primary(repo_map, repo: str, commits: list[str]) -> dict:
+    """Every commit is a full ID on the primary branch of the repository the name resolves to."""
+    from .task_commits import _path
+    path = _path(repo_map(), repo) if repo_map else None
+    if not path or not (path / ".git").exists():
+        raise DarwinError("conflict", f"Cannot locate the local repository of {repo}.",
+                          f"No se encuentra el repositorio local de {repo}.")
+
+    def git(*args):
+        return run_hidden(["git", "--no-replace-objects", "-C", str(path), *args],
+                          timeout=10, capture_output=True, check=True).stdout.strip()
+
+    try:
+        branch = _primary_branch(git)
+        main = git("rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").decode("ascii")
+        full = []
+        for sha in commits:
+            resolved = git("rev-parse", "--verify", f"{sha}^{{commit}}").decode("ascii")
+            git("merge-base", "--is-ancestor", resolved, main)
+            full.append(resolved)
+    except (OSError, SubprocessError) as exc:
+        raise DarwinError("conflict", f"Not every commit is on the primary branch of {repo}.",
+                          f"No todos los commits están en la rama principal de {repo}.") from exc
+    return {"commits": full, "main_branch": branch, "main_sha": main}
+
+
+def collect_replacing(store: Store, p: dict, task_id: int, implementation: str, what: str, hub: str, headers: dict,
+                      fetch: Fetch, repo_map, *, task_space: str = "", evidence_repo: str = "",
+                      evidence_commits: list[str] | None = None) -> dict:
+    """The linked task cannot be a receipt (no repository, an unrecoverable closure): collect from explicit evidence,
+    either a later closed task that names the proposal or a repository with commits on its primary branch.
+    The proposal's history keeps the invalid receipt and why."""
+    if not p["target"] or not p["agora_space"] or not p["agora_task"]:
+        raise DarwinError("conflict", "The proposal has no linked task to replace.")
+    if not what.strip() or implementation not in ("integrada", "parcial"):
+        raise DarwinError("invalid", "Specify the delivered change and its scope.")
+    old_space, old_id = p["agora_space"], p["agora_task"]
+    try:
+        old = _task(hub, headers, fetch, old_id, old_space)
+    except DarwinError:
+        old = None
+    reason = _invalid_receipt(old, p["target"], repo_map)
+    if evidence_commits:
+        if task_id != old_id or not evidence_repo.strip():
+            raise DarwinError("invalid", "Explicit evidence needs the linked task_id, a repository and commits.")
+        source = {"id": old_id, "space_id": old_space, "status": "done", "repo": evidence_repo.strip(),
+                  "repositories": [evidence_repo.strip()], "commits": list(evidence_commits), "commits_by_repo": {}}
+        space, kind = old_space, "explicit"
+    else:
+        space = task_space or old_space
+        source = _task(hub, headers, fetch, task_id, space)
+        text = " ".join(str(source.get(k) or "") for k in ("title", "body", "result", "origin_ref"))
+        if (task_id == old_id or source.get("status") != "done" or source.get("space_id") != space
+                or not re.search(rf"(?:hoard://darwin/proposal/|\bDarwin #?){p['id']}(?!\d)", text)):
+            raise DarwinError("conflict", "The evidence task must be another closed task that names the proposal.",
+                              f"La tarea de evidencia debe estar cerrada y nombrar la propuesta (Darwin {p['id']}).")
+        kind = "task"
+    repo, commits, proof = closed_group(source, p["target"], repo_map)
+    main = _on_primary(repo_map, repo, commits)
+    commits = main.pop("commits")
+    note = f"Recibo original {old_space}#{old_id} inválido: {reason}"
+    with store.tx() as c:
+        if kind == "task":
+            store._write_state(c, "proposals", p["id"], "agora_task", old_id, task_id, "agent", note)
+            c.execute("UPDATE proposals SET agora_space=? WHERE id=?", (space, p["id"]))
+        else:
+            c.execute("INSERT INTO history(entity, entity_id, field, old, new, at, by, note) VALUES "
+                      "('proposals', ?, 'receipt', ?, ?, ?, 'agent', ?)",
+                      (p["id"], f"{old_space}#{old_id}", f"{evidence_repo.strip()}@{commits[-1][:12]}", time.time(), note))
+    p = store.one("SELECT * FROM proposals WHERE id=?", (p["id"],))
+    did = store.upsert_delivery(
+        key=f"{p['key']}@{commits[-1]}", linked_task_tip=commits[-1], source_id=p["source_id"], target=p["target"],
+        proposal_id=p["id"], capability_key=p["capability_key"], repo=repo, commit_sha=", ".join(commits),
+        implementation=implementation, verification="documentada", agora_space=p["agora_space"], agora_task=p["agora_task"],
+        declared={"what": what.strip(), "commits": commits, "agora_status": "done", "evidence": kind,
+                  "invalid_receipt": {"space": old_space, "task": old_id, "reason": reason}, **proof, **main})
+    return store.one("SELECT * FROM deliveries WHERE id=?", (did,))
+
+
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
             hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None, recover_rewrites: bool = False,
-            continuation_of: int | None = None, parent_revision: str | None = None) -> dict:
+            continuation_of: int | None = None, parent_revision: str | None = None, replace_invalid_task: bool = False,
+            task_space: str = "", evidence_repo: str = "", evidence_commits: list[str] | None = None) -> dict:
     """Collect a declared result only from the linked task. Tests remain a separate decision."""
     p = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
     if not p:
         raise DarwinError("not_found", "No such proposal.")
+    if replace_invalid_task:
+        if continuation_of is not None or recover_rewrites:
+            raise DarwinError("invalid", "Replace an invalid receipt on its own, without continuation or recovery.")
+        return collect_replacing(store, p, task_id, implementation, what, hub, headers, fetch, repo_map,
+                                 task_space=task_space, evidence_repo=evidence_repo, evidence_commits=evidence_commits)
+    if task_space or evidence_repo or evidence_commits:
+        raise DarwinError("invalid", "task_space and evidence_* are only for replace_invalid_task.")
     follow = continuation_of is not None
     if (not p["target"] or not p["agora_space"] or not p["agora_task"]
             or follow != (parent_revision is not None) or follow != (p["agora_task"] != task_id)

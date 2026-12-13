@@ -412,6 +412,13 @@ class CollectArgs(BaseModel):
     continuation_of: Optional[int] = Field(None, strict=True, ge=1, description="Partial receipt ID. Requires parent_revision, verify_main and an explicit proposal reference on the later task.")
     parent_revision: Optional[str] = Field(None, pattern="^[a-f0-9]{64}$", description="The partial receipt's check_revision.")
     verify_main: bool = Field(False, strict=True, description="For an approved task awaiting closure, verify every reviewed commit on local main or, when main is absent, a verified master tracking origin/master.")
+    replace_invalid_task: bool = Field(False, strict=True, description=(
+        "When the linked task cannot be a receipt (no repository, unrecoverable closure): collect from a later closed "
+        "task that names the proposal (task_id, task_space) or from evidence_repo and evidence_commits on its primary "
+        "branch (task_id = the linked task). The history records the invalid receipt and why."))
+    task_space: str = Field("", max_length=60, description="Space of the evidence task (default: the proposal's space).")
+    evidence_repo: str = Field("", max_length=200)
+    evidence_commits: Optional[list[str]] = Field(None, max_length=50)
     proposal_id: int = Field(ge=1)
     task_id: int = Field(ge=1)
     implementation: Literal["parcial", "integrada"]
