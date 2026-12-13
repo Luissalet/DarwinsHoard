@@ -117,6 +117,7 @@ def test_recover_closed_group_requires_exact_mapping_and_matching_change(case, r
     inv = RepoMap(hub_repos={"One": str(path)}, spaces={})
     for kwargs in ({"reviewed_submission_revision": 2.0}, {"recover": False}, {"reviewed": False}, {"reviewer": "a"},
                    {"reviewed_submission_revision": 1}, {"second": {"status": "claimed"}},
+                   {"second": {"reviewed": 1}}, {"second": {"reviewed_submission_revision": 2.0}},
                    {"second": {"reviewed_commits": [old]}}, {"repositories": ["One", "Two"]}):
         with pytest.raises(DarwinError):
             collect(**kwargs)

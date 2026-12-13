@@ -240,7 +240,7 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         repo, commits, proof = closed_group(task, p["target"], repo_map, recover_rewrites=recover_rewrites)
     if task["status"] == "approved" or follow or recover_rewrites:
         latest = _task(hub, headers, fetch, task_id, p["agora_space"])
-        if any(latest.get(k) != task.get(k) for k in (
+        if any(type(latest.get(k)) is not type(task.get(k)) or latest.get(k) != task.get(k) for k in (
                 "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
                 "origin_ref", "body", "result",
                 "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
