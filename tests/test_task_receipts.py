@@ -146,7 +146,7 @@ def test_attribution_uses_destination_not_global_tip(case, repos):
 def test_reject_ambiguous_stale_and_unattributable_closures(case, repos):
     a, b, c = case.task["commits"]
     for change in (
-        dict(commits_by_repo={}), dict(repo="", repositories=[], commits_by_repo={}),
+        dict(commits_by_repo={}, commits=[a, b, "f" * 40]), dict(repo="", repositories=[], commits_by_repo={}),
         dict(commits_by_repo={"One": [a], "Two": [b]}),
         dict(commits_by_repo={"One": [a, c], "Two": [b]}),
         dict(commits_by_repo={"One": [a, b], "Two": "bad"}),
@@ -228,8 +228,8 @@ def test_background_import_both_routes_retry_and_skips(case, repos, monkeypatch)
     for t in (task, radar):
         t["commits_by_repo"] = {}
     report = run()
-    assert report["deliveries"] == 0 and report["skipped_count"] == 3
-    assert all("reparto" in reason for reason in report["skipped"])
+    # Without groups each commit is found in its own repository: the same receipts, nothing skipped.
+    assert report["deliveries"] == 3 and report["skipped_count"] == 0
     assert case.store.one("SELECT repo, commit_sha, verification FROM deliveries WHERE id=3") == {
         "repo": "Corrected", "commit_sha": repos.base, "verification": "probada"}
     assert len(case.store.q("SELECT * FROM deliveries")) == 3

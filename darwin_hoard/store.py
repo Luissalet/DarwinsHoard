@@ -562,6 +562,21 @@ class Store:
             "(SELECT action FROM attribution_changes WHERE delivery_id=d.id ORDER BY id DESC LIMIT 1)='retirar'))",
             (pid, space, task)).fetchone() is not None
 
+    def has_decision(self, c, row) -> bool:
+        """A proposal is decided once a person or an agent set it (its origin), or once anyone but an import changed
+        its state, even back to «pendiente». Imported documents only rank against each other until then."""
+        if self.origin_role(row["origin"]) in ("agent", "owner"):
+            return True
+        return c.execute("SELECT 1 FROM history WHERE entity='proposals' AND entity_id=? AND field='state' "
+                         "AND COALESCE([by], '')<>'import' LIMIT 1", (row["id"],)).fetchone() is not None
+
+    @staticmethod
+    def link_withdrawn(c, pid, task=None) -> bool:
+        """Someone removed this proposal's link to ``task`` (to any task when ``task`` is None)."""
+        return c.execute("SELECT 1 FROM history WHERE entity='proposals' AND entity_id=? AND field='agora_task' "
+                         "AND new IS NULL AND (? IS NULL OR CAST(old AS INTEGER)=?) LIMIT 1",
+                         (pid, task, task)).fetchone() is not None
+
     def upsert_proposal(self, *, key: str, source_id: Optional[int], target: str = "", state: Optional[str] = "pendiente", reason: str = "",
                         origin: str = "", idea_id: Optional[int] = None, capability_key: str = "", agora_space: str = "",
                         agora_task: Optional[int] = None, agora_thread: Optional[int] = None, declared: Optional[dict] = None,
@@ -587,6 +602,14 @@ class Store:
                 # A task's workflow status is not a new decision by the reviewer.
                 if self.origin_role(row["origin"]) in ("agent", "owner"):
                     state = None
+            decided = by == "import" and self.has_decision(c, row)
+            if decided:
+                # Replaying a radar, tracker, guide or Ágora history never rewrites a decided proposal:
+                # its state, reason, destination and links stay as the reviewer left them. Only a task that names the
+                # proposal itself («Darwin <id>») may still be linked, through LegacyImporter._link_proposals.
+                state = None
+                reason = ""
+                agora_space, agora_task, agora_thread = "", None, None
             fields = {"idea_id": idea_id, "target": target, "capability_key": capability_key, "reason": reason,
                       "agora_space": agora_space, "agora_task": agora_task, "agora_thread": agora_thread}
             updates = {k: v for k, v in fields.items() if v not in (None, "") and row[k] in (None, "")}
@@ -702,10 +725,26 @@ class Store:
                 return unlink_imported_task is not None
             if entity == "proposals" and proposal_origin is not None:
                 if _ORIGIN_RANK[self.origin_role(proposal_origin)] < self._proposal_rank(c, row):
-                    return False
+                    if not self._agent_may_close(c, row, value, note, proposal_origin):
+                        return False
+                    note = f"{note.strip()} (cierre de agente sobre «{old}» decidida por el dueño)"
                 c.execute("UPDATE proposals SET origin=? WHERE id=?", (proposal_origin, entity_id))
             self._write_state(c, entity, entity_id, field, old, value, by, note)
         return True
+
+    @staticmethod
+    def owner_veto(c, row) -> bool:
+        """For an owner-ranked proposal: the owner rejected it, or wrote «veto» on his latest decision."""
+        last = c.execute("SELECT note FROM history WHERE entity='proposals' AND entity_id=? AND field='state' "
+                         "ORDER BY at DESC, id DESC LIMIT 1", (row["id"],)).fetchone()
+        return row["state"] == "descartada" or "veto" in ((last["note"] if last else "") or "").lower()
+
+    def _agent_may_close(self, c, row, value: str, note: str, origin: str) -> bool:
+        """Agents close the backlog: with a reason they may mark an owner-ranked proposal covered or rejected
+        (its receipt, the capability or the reason goes in the note). They never reopen anything, nor touch
+        a proposal the owner rejected or vetoed."""
+        return (self.origin_role(origin) == "agent" and value in ("cubierta", "descartada")
+                and len(note.strip()) >= 10 and not self.owner_veto(c, row))
 
     @staticmethod
     def _write_state(c, entity, entity_id, field, old, value, by, note):

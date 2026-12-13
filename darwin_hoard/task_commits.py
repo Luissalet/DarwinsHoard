@@ -100,7 +100,7 @@ def _recover_closed(task, path, selected):
             signature = change(mapped)
             if not signature:
                 raise ValueError("missing change")
-            current = mapped
+            current, match = mapped, "ancestor"
             try:
                 git("merge-base", "--is-ancestor", mapped, head)
             except CalledProcessError as exc:
@@ -114,12 +114,23 @@ def _recover_closed(task, path, selected):
                 hits = [line.partition(b"\x00")[0].decode("ascii") for line in history
                         if line.partition(b"\x00")[2] == meta]
                 equal = [sha for sha in hits if change(sha) == signature]
+                match = "blobs"
+                if not equal and len(hits) == 1:
+                    # Rebased onto a different base: same author time, subject and changed paths with
+                    # modes, but other blob IDs. Still the same reviewed change, recorded as such.
+                    def paths(raw):
+                        fields = raw.split(b"\x00")
+                        return sorted((meta.split(b" ")[:2] + [meta.split(b" ")[-1], name])
+                                      for meta, name in zip(fields[0::2], fields[1::2]) if meta)
+                    if paths(change(hits[0])) == paths(signature):
+                        equal, match = hits, "paths"
                 if len(equal) != 1:
                     raise ValueError("no unique main equivalent")
                 current = equal[0]
             git("merge-base", "--is-ancestor", current, head)
             resolved.append(current)
-            proofs.append({"original": old, "mapped": mapped, "current": current})
+            proofs.append({"original": old, "mapped": mapped, "current": current,
+                           **({"match": "same paths, rebased"} if match == "paths" else {})})
         if (len(set(resolved)) != len(selected) or mapping.read_bytes() != raw or _primary_branch(git) != branch
                 or git("rev-parse", "--verify", ref).decode("ascii") != head):
             raise ValueError("unstable mapping")
@@ -129,19 +140,80 @@ def _recover_closed(task, path, selected):
     return resolved, dict(rewrites=proofs, main_branch=branch, main_sha=head, submission_revision=revision)
 
 
+#: «Hoard Hub + Faustus», «Faustus, Prospero», «Faustus & Prospero», «Faustus y Prospero»: one field, several repositories.
+_REPO_SEPARATORS = re.compile(r"\s*(?:\+|,|;|&|\s(?:y|and)\s)\s*", re.I)
+
+
+def split_repos(value) -> list:
+    """The repositories one ``repo`` field declares. Older closures wrote several names in a single string."""
+    if not isinstance(value, str):
+        return [value]
+    parts = [part.strip() for part in _REPO_SEPARATORS.split(value) if part.strip()]
+    return parts or [value]
+
+
+def _loose(key: str) -> str:
+    return key[:-1] if key.endswith("s") else key
+
+
+def _pick(chosen: str, named: dict) -> str:
+    """The declared repository a target names. « borges » finds « Borges's Hoard » and « BorgesHoard »."""
+    if chosen in named:
+        return chosen
+    hits = [key for key in named if _loose(key) == _loose(chosen)]
+    return hits[0] if len(hits) == 1 else chosen
+
+
+def _assign(commits: list[str], named: dict, inventory) -> dict[str, list[str]]:
+    """Resolve every commit of a multi-repository closure in its own local repository."""
+    if not inventory:
+        raise DarwinError("conflict", "Missing commits_by_repo for a multi-repository task.",
+                          "Falta el reparto de commits por repositorio y no hay inventario para resolverlos.")
+    homes: dict[str, set[str]] = {sha: set() for sha in commits}
+    seen: dict[Path, str] = {}
+    for key, name in named.items():
+        path = _path(inventory, name)
+        if not path or not (path / ".git").exists():
+            raise DarwinError("conflict", f"Cannot locate a unique local repository for {name}.",
+                              f"Revisa el inventario y los alias de {name} para repartir los commits.")
+        if path in seen:
+            raise DarwinError("conflict", f"{seen[path]} and {name} are the same repository.",
+                              f"{seen[path]} y {name} son el mismo repositorio. Declara uno solo.")
+        seen[path] = name
+        for sha in _present(path, name, commits) + _rewritten(path, commits):
+            homes[sha].add(key)
+    lost = [sha for sha, keys in homes.items() if len(keys) != 1]
+    if lost:
+        raise DarwinError("conflict", f"Cannot place {', '.join(lost)} in exactly one declared repository.",
+                          f"No se puede situar {', '.join(lost)} en uno solo de los repositorios declarados.")
+    return {key: [sha for sha in commits if key in homes[sha]] for key in named}
+
+
 def closed_group(task: dict, target: str, repo_map, *, recover_rewrites=False) -> tuple[str, list[str], dict]:
     """The Hub can replace the flat commit list on closure without updating its submission groups."""
-    repos = task.get("repositories", [task.get("repo")])
-    groups = task.get("commits_by_repo", {})
+    repos = task.get("repositories")
+    if repos is None:
+        repos = [task.get("repo")]
+    if isinstance(repos, list):
+        repos = [part for name in repos for part in split_repos(name)]
+    groups = task.get("commits_by_repo") or {}
     if not isinstance(repos, list) or not repos or not isinstance(groups, dict):
         raise DarwinError("conflict", "Invalid task repositories.", "Revisa los repositorios declarados en la tarea.")
     named = {_repo_id(name): name for name in repos}
     by_id = {_repo_id(name): refs for name, refs in groups.items()}
     if (len(named) != len(repos) or len(by_id) != len(groups)
-            or (task.get("repo") and _repo_id(task["repo"]) != _repo_id(repos[0]))):
+            or (task.get("repo") and _repo_id(split_repos(task["repo"])[0]) != _repo_id(repos[0]))):
         raise DarwinError("conflict", "Ambiguous task repositories.",
                           "Hay nombres equivalentes o el repositorio principal no coincide con la lista.")
     commits = task_commits(task)
+    extra: dict = {}
+    cached: list = []
+
+    def load():
+        if not cached:
+            cached.append(repo_map() if repo_map else None)
+        return cached[0]
+
     if groups:
         if (named.keys() != by_id.keys() or not all(isinstance(refs, list) and refs
                 and all(isinstance(sha, str) for sha in refs) for refs in groups.values())
@@ -149,11 +221,11 @@ def closed_group(task: dict, target: str, repo_map, *, recover_rewrites=False) -
             raise DarwinError("conflict", "commits_by_repo does not cover the final repositories and commits.",
                               "El reparto por repositorio no coincide con el cierre. Revisa todos los grupos y commits.")
     elif len(named) > 1:
-        raise DarwinError("conflict", "Missing commits_by_repo for a multi-repository task.",
-                          "Falta el reparto de commits por repositorio. Revisa el cierre en el Ágora.")
+        by_id = _assign(commits, named, load())
+        extra["commits_by_repo"] = {named[key]: refs for key, refs in by_id.items()}
 
-    chosen = _repo_id(target)
-    inventory = repo_map() if repo_map and (recover_rewrites or len(commits) > 1 or chosen not in named) else None
+    chosen = _pick(_repo_id(target), named)
+    inventory = load() if repo_map and (recover_rewrites or len(commits) > 1 or chosen not in named) else None
     paths = {}
     if inventory:
         # Match app slugs and registered aliases, never the task's umbrella space.
@@ -170,9 +242,12 @@ def closed_group(task: dict, target: str, repo_map, *, recover_rewrites=False) -
                           f"No hay un único repositorio declarado para {target}. Revisa el destino de la propuesta.")
     repo = named[chosen]
     selected = by_id.get(chosen, commits)
+    if not selected:
+        raise DarwinError("conflict", f"No commit of the closure belongs to {repo}.",
+                          f"Ningún commit del cierre pertenece a {repo}.")
     if recover_rewrites:
         resolved, proof = _recover_closed(task, paths.get(chosen), selected)
-        return repo, resolved, dict(repository_count=len(named), **proof)
+        return repo, resolved, dict(repository_count=len(named), **extra, **proof)
     if len(commits) > 1:
         # Older flat lists can silently mix repositories even when only one name is present.
         path = paths.get(chosen)
@@ -180,20 +255,47 @@ def closed_group(task: dict, target: str, repo_map, *, recover_rewrites=False) -
             raise DarwinError("conflict", f"Cannot locate a unique local repository for {repo}.",
                               f"Revisa el inventario y los alias de {repo} antes de atribuir varios commits.")
         _check_local(path, repo, selected)
-    return repo, selected, {"repository_count": len(named)}
+    return repo, selected, {"repository_count": len(named), **extra}
 
 
 def _path(inventory, name: str) -> Path | None:
     hit = inventory.resolve(name) or {}
-    if not hit.get("path") or hit.get("subdir"):
+    if not hit.get("path"):
         return None
+    # An app folded into another (Galton into Pygmalion) keeps committing in the host repository:
+    # the host's path is where its later commits live, and _check_local still proves each one.
     path = Path(hit["path"]).resolve()
-    # RepoMap normally picks one exact match. An ambiguous spelling cannot attest a receipt.
-    if any(Path(p).resolve() != path for n, p in inventory.hub.items()
-           if norm(n).removesuffix("hoard") == _repo_id(name)):
+    # RepoMap normally picks one exact match. An ambiguous spelling cannot attest a receipt; a configured or
+    # built-in alias is an explicit choice and wins over an old inventory entry with the same name.
+    if hit.get("via") == "inventory" and any(Path(p).resolve() != path for n, p in inventory.hub.items()
+                                             if norm(n).removesuffix("hoard") == _repo_id(name)):
         raise DarwinError("conflict", f"Ambiguous repository paths for {name}.",
                           f"El inventario tiene varias rutas posibles para {name}.")
     return path
+
+
+def _present(path: Path, repo: str, commits: list[str]) -> list[str]:
+    """The commits that resolve to exactly one commit object in ``path``."""
+    try:
+        lines = run_hidden(["git", "--no-replace-objects", "-C", str(path), "cat-file",
+                            "--batch-check=%(objectname) %(objecttype)"], timeout=10, capture_output=True,
+                           text=True, check=True, input="".join(sha + "\n" for sha in commits)).stdout.splitlines()
+    except (OSError, SubprocessError) as exc:
+        raise DarwinError("conflict", f"Could not inspect {repo}.", f"No se ha podido comprobar {repo}.") from exc
+    if len(lines) != len(commits):
+        raise DarwinError("conflict", f"Could not inspect {repo}.", f"No se ha podido comprobar {repo}.")
+    return [sha for sha, line in zip(commits, lines) if line.endswith(" commit") and line.startswith(sha.lower())]
+
+
+def _rewritten(path: Path, commits: list[str]) -> list[str]:
+    """Commits a history rewrite of ``path`` renamed (its filter-repo map lists them). Only places a commit in a
+    repository; collecting it still goes through _recover_closed, which proves every changed file on main."""
+    try:
+        olds = [line.split()[0] for line in (path / ".git" / "filter-repo" / "commit-map").read_text("ascii").splitlines()
+                if line.strip() and not line.startswith("old")]
+    except (OSError, ValueError, IndexError):
+        return []
+    return [sha for sha in commits if sum(old.startswith(sha.lower()) for old in olds) == 1]
 
 
 def _check_local(path: Path, repo: str, selected: list[str]) -> None:

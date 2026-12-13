@@ -62,7 +62,10 @@ def test_owner_attribution_preserves_old_decisions_and_distinguishes_agent(clien
     def set_state(route, arguments, **kwargs):
         return client.post(route, json={"name": "darwin_set_state", "arguments": arguments}, **kwargs).raise_for_status().json()
 
-    assert set_state("/api/agent/call", args, headers=headers)["changed"] is False
+    # An agent needs a reason to close an owner decision; without one it gets a refusal that says so.
+    refused = client.post("/api/agent/call", headers=headers, json={"name": "darwin_set_state", "arguments": args})
+    assert refused.status_code == 409 and "owner decided" in refused.text
+    assert store.one("SELECT state FROM proposals WHERE id=?", (proposal_id,))["state"] == "aceptada"
     updated = set_state("/api/ui/call", args)
     assert updated["changed"]
     assert [row["by"] for row in updated["history"]] == ["previous-profile", "Review profile"]
@@ -119,9 +122,10 @@ def test_legacy_reply_filter_and_origin_work_without_saved_settings(tmp_path):
             assert owner_row["origin_role"] == "owner" and owner_row["state"] == "aceptada"
         replay = client.post("/api/agent/call", headers=headers, json={
             "name": "darwin_set_state", "arguments": {"entity": "proposals", "id": proposal, "field": "state", "value": "descartada"},
-        }).raise_for_status().json()
-        assert replay["changed"] is False
-        assert replay["history"][0]["note"] == "Historical choice"
+        })
+        assert replay.status_code == 409
+        assert svc.store.history_of("proposals", proposal)[0]["note"] == "Historical choice"
+        assert svc.store.one("SELECT state FROM proposals WHERE id=?", (proposal,))["state"] == "aceptada"
 
 
 @pytest.mark.usefixtures("offline_tree_sources")

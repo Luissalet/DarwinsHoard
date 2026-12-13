@@ -18,6 +18,7 @@ from .hoard_link.agentkit import call_tool as _call_tool
 from .hoard_link.agentkit import tool_catalog as _catalog
 from .hoard_link.agentkit import uncapped  # noqa: F401 - re-exported for the UI routes
 from .services import Services
+from .source_fit import fit_source
 from .store import IMPLEMENTATION_STATES, PROPOSAL_STATES, VERIFICATION_STATES
 
 _caller: ContextVar[str] = ContextVar("darwin_caller", default="agent")
@@ -570,7 +571,7 @@ def _source(s: Services, a: SourceArgs) -> dict[str, Any]:
     if not g:
         raise DarwinError("not_found", "No such discovery.", "Search with darwin_find.")
     g["skill_impacts"] = s.skill_impacts(source_id=g["source"]["id"])
-    return g
+    return fit_source(g)
 
 
 def _add_refs(s: Services, text: str, scope: dict | None = None) -> list[dict[str, str]]:
@@ -717,6 +718,11 @@ def _set_state(s: Services, a: SetStateArgs) -> dict[str, Any]:
                                     unlink_imported_task=a.unlink_imported_task)
     except KeyError as exc:
         raise DarwinError("not_found", str(exc)) from exc
+    if (not changed and a.entity == "proposals" and a.field == "state"
+            and (s.store.one("SELECT state FROM proposals WHERE id=?", (a.id,)) or {}).get("state") != a.value):
+        raise DarwinError("conflict", "The owner decided this proposal.",
+                          "Un agente puede cerrarla como «cubierta» o «descartada» con el motivo o la evidencia en la "
+                          "nota (entrega, commit o capacidad); no puede reabrirla ni tocar una descartada o vetada por el dueño.")
     return {"changed": changed, "history": s.store.history_of(a.entity, a.id)}
 
 
@@ -805,7 +811,8 @@ TOOLS: list[Tool] = [
                            "historial, buscar repo, radar, qué hay de"), FindArgs, ann(read_only=True), _find),
     Tool("darwin_search_family", _d("Find items in central memory with family addresses, locators and matching excerpts when available."),
          FamilySearchArgs, ann(read_only=True), lambda s, a: memory.search(s.store, a.query, a.sphere)),
-    Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits.",
+    Tool("darwin_source", _d("One discovery's genealogy: captures with provenance, proposals per app with history, deliveries with commits. "
+                             "A large one is compacted (see compacted) but always keeps ids, states, commits and check_revision.",
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
     Tool("darwin_edit_source", _d("Read or edit a discovery's title, summary and working note while keeping its identity."),
          EditSourceArgs, ann(idempotent=True), _edit_source),
@@ -920,7 +927,10 @@ TOOLS: list[Tool] = [
                                       "If shared_receipts exist confirm proposal_id. A pass marks tested. Otherwise recheck.",
                                       "Registrar prueba funcional en una entrega, escenario, resultado y evidencia."),
          CheckDeliveryArgs, ann(idempotent=True), _check_delivery),
-    Tool("darwin_set_state", _d("Change a proposal state or a delivery's implementation/verification, keeping the history."),
+    Tool("darwin_set_state", _d("Change a proposal state or a delivery's implementation/verification, keeping the history.",
+                                "An agent can close a proposal the owner accepted or deferred as cubierta or descartada "
+                                "with the evidence or reason in note; it cannot reopen owner decisions or change one the "
+                                "owner rejected or vetoed."),
          SetStateArgs, ann(idempotent=True), _set_state),
     Tool("darwin_tree", _d("The capability tree from a node: Faustus > Hub > Hoards > modules > capabilities > tools, with evidence and state.",
                            synonyms="árbol, mapa de capacidades, qué hace cada hoard"), TreeArgs, ann(read_only=True), _tree),

@@ -245,11 +245,11 @@ class LegacyImporter:
                                           reason=reason, declared=declared, agora_space=agora_space, agora_task=agora_task)
 
     def _link_proposals(self, ids: list[int], space: str, task: dict[str, Any], *,
-                        report: ImportReport | None = None, repo_map=None) -> int:
+                        report: ImportReport | None = None, repo_map=None, explicit: bool = True) -> int:
         """Link proposals even when a closing receipt cannot yet be attributed safely."""
         written = 0
         for pid in ids:
-            row = self.store.one("SELECT id, key, source_id, target, agora_task FROM proposals WHERE id=?", (pid,))
+            row = self.store.one("SELECT id, key, source_id, target, agora_task, origin FROM proposals WHERE id=?", (pid,))
             if not row:
                 continue
             with self.store.tx() as c:
@@ -257,7 +257,8 @@ class LegacyImporter:
                     if report is not None:
                         report.skipped.append(f"{space} #{task['id']} → {pid}: decisión previa o atribución retirada")
                     continue
-                if not row["agora_task"]:
+                if (not row["agora_task"] and not self.store.link_withdrawn(c, pid, task["id"])
+                        and (explicit or not self.store.has_decision(c, row))):
                     c.execute("UPDATE proposals SET agora_space=?, agora_task=? WHERE id=? AND agora_task IS NULL",
                               (space, task["id"], pid))
             if task.get("status") != "done" or not task.get("commits"):
@@ -503,7 +504,7 @@ class LegacyImporter:
                     if not tgt and t.get("status") == "done":
                         rep.skipped.append(f"{space} #{t['id']} → {pid}: falta un destino inequívoco para radar #{number}")
                         continue
-                    rep.deliveries += self._link_proposals([pid], space, t, report=rep, repo_map=repo_map)
+                    rep.deliveries += self._link_proposals([pid], space, t, report=rep, repo_map=repo_map, explicit=False)
         self.store.record_import(name="agora", file=hub_url, sha256="", counts=rep.as_dict())
         return rep
 

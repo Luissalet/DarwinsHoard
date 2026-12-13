@@ -49,8 +49,18 @@ BUILTIN_ALIASES: dict[str, dict[str, Any]] = {
 
 
 def norm(name: Any) -> str:
-    """« Galton's Hoard », « GaltonsHoard », « galton hoard » → the same key."""
-    return re.sub(r"s(?=hoard$)", "", re.sub(r"[^a-z0-9]", "", str(name or "").lower().replace("'s", "")))
+    """« Galton's Hoard », « GaltonsHoard », « galton hoard » → the same key. A possessive keeps the name's own
+    final s: « Borges's Hoard » → « borgeshoard », not « borgehoard »."""
+    text = str(name or "").lower().replace("’", "'")
+    key = re.sub(r"[^a-z0-9]", "", text.replace("'s", ""))
+    return key if "'s" in text else re.sub(r"s(?=hoard$)", "", key)
+
+
+def norm_keys(name: Any) -> list[str]:
+    """``norm`` plus the key without a final s before «hoard», so « BorgesHoard » and « Borges's Hoard » meet."""
+    key = norm(name)
+    loose = re.sub(r"s(?=hoard$)", "", key)
+    return [key] if loose == key else [key, loose]
 
 
 def _clean(value: Any) -> dict[str, Any] | None:
@@ -109,17 +119,35 @@ class RepoMap:
         self.hub = {str(n): str(p) for n, p in hub_repos.items() if n and p}
         if faustus_dir:
             self.hub.setdefault("Faustus", str(faustus_dir))
-        self.known = {norm(n): {"path": p, "name": n} for n, p in self.hub.items()}
+        self.known = self._keyed((n, {"path": p, "name": n}) for n, p in self.hub.items())
         self.spaces = {str(k): str(v) for k, v in (spaces or {}).items() if v}
         self.aliases = merged_aliases(custom)
-        self._by_norm = {norm(k): v for k, v in self.aliases.items()}
+        self._by_norm = self._keyed(self.aliases.items())
         self._prov: dict[tuple[str, str], str] = {}
+
+    @staticmethod
+    def _keyed(items) -> dict[str, Any]:
+        """Exact keys first; the looser spelling only where no exact key claims it."""
+        items = list(items)
+        out = {norm(n): v for n, v in items}
+        for n, v in items:
+            for key in norm_keys(n)[1:]:
+                out.setdefault(key, v)
+        return out
+
+    @staticmethod
+    def _lookup(table: Mapping[str, Any], name: str) -> Any:
+        for candidate in (name, f"{name} Hoard"):
+            for key in norm_keys(candidate):
+                if key in table:
+                    return table[key]
+        return None
 
     def resolve(self, name: str) -> dict[str, Any] | None:
         """{'path', 'name', 'subdir', 'source_commit', 'via'} or {'search': True} or None (unknown name)."""
-        alias = self._by_norm.get(norm(name)) or self._by_norm.get(norm(f"{name} Hoard"))
+        alias = self._lookup(self._by_norm, name)
         if alias is None:
-            hit = self.known.get(norm(name)) or self.known.get(norm(f"{name} Hoard"))
+            hit = self._lookup(self.known, name)
             if hit:
                 return {**hit, "subdir": "", "via": "inventory"}
             ws = self.spaces.get(str(name))
@@ -132,7 +160,7 @@ class RepoMap:
             ws = self.spaces.get(alias["space"])
             base = {"path": ws, "name": alias["space"]} if ws else None
         else:
-            base = self.known.get(norm(alias.get("repo")))
+            base = self._lookup(self.known, alias["repo"]) if alias.get("repo") else None
         if not base:
             return None
         out = {**base, "subdir": alias.get("subdir", ""), "via": alias["origin"]}
