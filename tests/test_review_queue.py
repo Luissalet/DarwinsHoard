@@ -286,12 +286,12 @@ def test_partial_continuation(store, tmp_path):
 
     sibling = store.upsert_proposal(key="two", source_id=1, target="one", agora_space="one", agora_task=3)
     for changes in (dict(rev="0"*64), dict(id=2), dict(verify=False), dict(result=""), dict(result="Darwin 11."),
-                    dict(pid=sibling, result=f"Darwin {sibling}."), dict(space_id="two"), dict(reviewed=False),
+                    dict(pid=sibling, result=f"Darwin {sibling}."), dict(space_id="two"), dict(reviewed=False, status="approved"),
                     dict(origin_ref="hoard://darwin/proposal/99"), dict(body="Darwin 99."),
                     dict(body=f"Darwin {p}. Conflicts with `hoard://darwin/proposal/99`"),
                     dict(body=f"Darwin {p}. Conflicts with [hoard://darwin/proposal/99]"),
                     dict(result=f"hoard://darwin/proposal/{p}a"), dict(result=f"hoard://darwin/proposal/{p}.1"),
-                    dict(commits=[base], reviewed_commits=[base]), dict(reviewed_commits=[base])):
+                    dict(commits=[base], reviewed_commits=[base]), dict(reviewed_commits=[base], status="approved")):
         with pytest.raises(DarwinError):
             collect(**changes)
     assert len(store.q("SELECT * FROM deliveries")) == 1
@@ -304,7 +304,8 @@ def test_partial_continuation(store, tmp_path):
     finish = dict(id=5, commits=[final], reviewed_commits=[final], scope="integrada", result="", body=f"Darwin {p}.")
     with pytest.raises(DarwinError):
         collect(**finish)
-    assert collect(child["id"], **finish)["implementation"] == "integrada"
+    # A task the Ágora closed without a review still completes the receipt: its commits are proven on main.
+    assert collect(child["id"], **finish, reviewed=False, reviewer=None)["implementation"] == "integrada"
     assert len(store.q("SELECT * FROM deliveries")) == 3
 
 

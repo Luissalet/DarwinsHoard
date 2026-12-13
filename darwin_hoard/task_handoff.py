@@ -136,9 +136,12 @@ def refresh_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: 
 def _approved_main(task: dict, repo_map, ancestors=()) -> dict:
     """Only attest a reviewed snapshot in the registered space's primary branch."""
     repo, revision, commits = task.get("repo"), task.get("submission_revision"), task["commits"]
-    if (task.get("reviewed") is not True or not task.get("reviewer") or not task.get("owner")
-            or task["owner"] == task["reviewer"] or type(revision) is not int or revision < 1
-            or task.get("reviewed_submission_revision") != revision or task.get("reviewed_commits") != commits
+    # A task the Ágora already closed stands on its closure: its commits still have to be full IDs on main.
+    # One still waiting for closure needs its current approval.
+    pending = task.get("status") != "done"
+    if ((pending and (task.get("reviewed") is not True or not task.get("reviewer") or not task.get("owner")
+                      or task["owner"] == task["reviewer"] or type(revision) is not int or revision < 1
+                      or task.get("reviewed_submission_revision") != revision or task.get("reviewed_commits") != commits))
             or not repo or task.get("repositories") != [repo] or task.get("commits_by_repo")
             or not all(len(sha) in (40, 64) for sha in commits)):
         raise DarwinError("conflict", "A current approval for exact commits in one repository is required.")
@@ -146,8 +149,9 @@ def _approved_main(task: dict, repo_map, ancestors=()) -> dict:
     workspace = inventory.spaces.get(task["space_id"])
     names = {norm(repo), norm(f"{repo} Hoard")}
     matches = [Path(path).resolve() for name, path in inventory.hub.items() if norm(name) in names]
-    if (not workspace or len(matches) != 1 or matches[0] != Path(workspace).resolve()
-            or not (matches[0] / ".git").exists()):
+    # A closed task in a shared space (mejoras, ecosystem) names its repository; the space's workspace is not it.
+    if (len(matches) != 1 or not (matches[0] / ".git").exists()
+            or (pending and (not workspace or matches[0] != Path(workspace).resolve()))):
         raise DarwinError("conflict", "The repository must match the registered workspace unambiguously.")
 
     def git(*args):
@@ -175,7 +179,7 @@ def _approved_main(task: dict, repo_map, ancestors=()) -> dict:
     return {"main_sha": main, "main_branch": branch, "submission_revision": revision}
 
 
-def _continuation(task, p, parent, revision):
+def _continuation(task, p, parent, revision, corrected_from=()):
     """Only explicit declarations can associate a different task with this proposal."""
     refs = set()
     for field in ("origin_ref", "body", "result"):
@@ -198,10 +202,40 @@ def _continuation(task, p, parent, revision):
             or task["id"] <= parent["agora_task"] or task["repo"] != parent["repo"]):
         raise DarwinError("conflict", "Check the prior partial receipt and explicit proposal reference.",
                           "Revisa la entrega parcial y la referencia explícita a la propuesta en la tarea.")
-    commits = task_commits(parent["declared"])
-    if parent["commit_sha"] != ", ".join(commits):
-        raise DarwinError("conflict", "The receipt does not identify a unique set of commits.")
-    return commits
+    return parent_commits(task_commits(parent["declared"]), parent["commit_sha"], corrected_from)
+
+
+def _split_shas(value) -> list[str]:
+    return [sha for sha in re.split(r"[\s,;]+", str(value or "")) if sha]
+
+
+def parent_commits(declared: list[str], commit_sha, corrected_from=()) -> list[str]:
+    """The commits a receipt stands for. The stored ``commit_sha`` wins when it is the declared list, when every
+    declared (maybe abbreviated) ID is the prefix of exactly one stored ID, or when a recorded fix of the receipt
+    replaced the declared list (a rewritten history mapped to today's commits). Anything else names the clash."""
+    stored = _split_shas(commit_sha)
+    if [s.lower() for s in stored] == [s.lower() for s in declared]:
+        return stored
+    if not stored:
+        raise DarwinError("conflict", "The receipt has no stored commits.", "La entrega no guarda commits.")
+    hits = {d: [s for s in stored if s.lower().startswith(d.lower())] for d in declared}
+    clashes = {d: h for d, h in hits.items() if len(h) > 1}
+    if clashes:
+        detail = "; ".join(f"{d} → {', '.join(h)}" for d, h in clashes.items())
+        raise DarwinError("conflict", f"Ambiguous abbreviated commits in the receipt: {detail}.",
+                          f"Commits abreviados ambiguos en la entrega: {detail}.")
+    if all(len(h) == 1 for h in hits.values()) and len({h[0] for h in hits.values()}) == len(stored):
+        return stored
+    declared_text = {", ".join(declared).lower(), ",".join(declared).lower()}
+    if any(str(old or "").lower() in declared_text for old in corrected_from):
+        return stored
+    missing = [d for d, h in hits.items() if not h]
+    extra = [s for s in stored if not any(s in h for h in hits.values())]
+    raise DarwinError("conflict", "The receipt does not identify a unique set of commits: declared "
+                      f"{', '.join(declared)} not among the stored {', '.join(stored)}"
+                      + (f" (no match for {', '.join(missing)})" if missing else "")
+                      + (f" (stored only: {', '.join(extra)})" if extra else "") + ".",
+                      "Corrige la entrega con darwin_delivery_fix para que los commits declarados y los guardados casen.")
 
 
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
@@ -230,7 +264,9 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         ancestors = ()
         if follow:
             parent = store.one("SELECT * FROM deliveries WHERE id=?", (continuation_of,))
-            ancestors = _continuation(task, p, parent, parent_revision)
+            corrected = [h["old"] for h in store.q("SELECT old FROM history WHERE entity='deliveries' AND entity_id=? "
+                                                     "AND field='commit_sha'", (continuation_of,))]
+            ancestors = _continuation(task, p, parent, parent_revision, corrected)
         proof = _approved_main(task, repo_map, ancestors)
         if follow:
             proof.update(continuation_of=continuation_of, parent_revision=parent_revision,

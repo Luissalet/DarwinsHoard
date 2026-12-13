@@ -721,6 +721,15 @@ class Store:
                     raise DarwinError("conflict", "Check the imported task and receipts before unlinking.",
                                       "Revisa la tarea importada y sus entregas antes de quitar el enlace.")
                 self._write_state(c, entity, entity_id, "agora_task", unlink_imported_task, None, by, note)
+            if old == value and unlink_imported_task is None and note.strip():
+                # The author of the current decision may correct its reason: a new history row, same state.
+                last = c.execute("SELECT by, note FROM history WHERE entity=? AND entity_id=? AND field=? "
+                                 "ORDER BY at DESC, id DESC LIMIT 1", (entity, entity_id, field)).fetchone()
+                previous = (last["note"] or "").removesuffix(" (corrige la nota anterior)").strip() if last else ""
+                if last and last["by"] == by and previous != note.strip():
+                    self._write_state(c, entity, entity_id, field, old, value, by,
+                                      f"{note.strip()} (corrige la nota anterior)")
+                    return True
             if old == value:
                 return unlink_imported_task is not None
             if entity == "proposals" and proposal_origin is not None:
