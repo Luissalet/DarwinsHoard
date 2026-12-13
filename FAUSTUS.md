@@ -32,7 +32,7 @@ The attribution fields in the WhatsApp panel configure the owner’s display nam
 | Screenshots with no link | `darwin_read_screenshots` (family OCR; every GitHub repository checked, a cut or misread name completed from the owner's repositories when exactly one fits, otherwise not taken; Kafka stopped → the Hub starts it, failing that the vision model reads the picture; each image read once) |
 | A discovery that was a misreading of another | `darwin_source_correct` (captures, proposals and deliveries move to the right one; the wrong key, title and summary are kept) |
 | How long the chat has gone unsynced | `darwin_overview` (`whatsapp.days_without_sync`); Darwin catches up on start |
-| Re-read the legacy radar files and Ágora | `darwin_import_legacy` (idempotent; never changes the state, reason, destination or links of a decided proposal) |
+| Re-read the legacy radar files and Ágora | `darwin_import_legacy` (idempotent; never changes the state, reason, destination or links of a decided proposal, nor adds one without destination to a discovery that already has proposals per app) |
 | «¿Qué encargos sabes resolver?» (trajes) | `darwin_suits` (estado: proposed, partial, backed, evaluated), `darwin_suit_get` (operaciones con su prueba), `darwin_suit_save`, `darwin_suits_seed` |
 | Marcar una capacidad como implementada | `darwin_capability_mark` (exige prueba: commit, test o fichero de QA; sin ella se rechaza) |
 | Carencias que ya podrían estar resueltas | `darwin_gaps_reconcile` (marca «posiblemente obsoleta» con la prueba; `semantic: true` compara por significado con el modelo local; confirmar/descartar lo decide una persona) |

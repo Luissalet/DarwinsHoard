@@ -239,8 +239,13 @@ class LegacyImporter:
         return created
 
     def _proposal(self, sid: int, target: str, state: str | None, origin: str, *, reason: str = "", declared: Optional[dict] = None,
-                  agora_space: str = "", agora_task: Optional[int] = None) -> int:
+                  agora_space: str = "", agora_task: Optional[int] = None) -> Optional[int]:
         src = self.store.source(sid)
+        if not target and not self.store.one("SELECT 1 FROM proposals WHERE key=?", (f"{src['key']}->?",)) \
+                and self.store.one("SELECT 1 FROM proposals WHERE source_id=? AND target IS NOT NULL LIMIT 1", (sid,)):
+            # A discovery that already has proposals per app gains nothing from a new one without destination:
+            # it would only refill the queue with a duplicate someone has to close again.
+            return None
         return self.store.upsert_proposal(key=f"{src['key']}->{target or '?'}", source_id=sid, target=target, state=state, origin=origin,
                                           reason=reason, declared=declared, agora_space=agora_space, agora_task=agora_task)
 
@@ -500,6 +505,9 @@ class LegacyImporter:
                     rep.new_captures += int(created)
                     pid = self._proposal(src["id"], tgt, state, "agora", reason=f"tarea {space}#{t['id']} {t.get('status')}",
                                          agora_space=space, agora_task=t["id"])
+                    if pid is None:
+                        rep.skipped.append(f"{space} #{t['id']}: radar #{number} sin destino; la fuente ya tiene propuestas por app")
+                        continue
                     rep.proposals += 1
                     if not tgt and t.get("status") == "done":
                         rep.skipped.append(f"{space} #{t['id']} → {pid}: falta un destino inequívoco para radar #{number}")

@@ -55,3 +55,16 @@ def test_reimport_does_not_restore_a_withdrawn_task_link(env, monkeypatch):  # n
     imp.import_agora("http://local", spaces=["faustus"])
     assert store.one("SELECT state, agora_task FROM proposals WHERE id=?", (pid,)) == {
         "state": "investigando", "agora_task": None}
+
+
+def test_reimport_does_not_add_a_proposal_without_destination_to_a_routed_source(env):  # noqa: F811
+    store, insp, ideas = env
+    sid = store.upsert_source(repo="redhat-et/ripwire", legacy_radar_no=96, key="repo:redhat-et/ripwire")
+    store.upsert_proposal(key="repo:redhat-et/ripwire->faustus", source_id=sid, target="faustus", origin="agent",
+                          state="aceptada")
+    LegacyImporter(store).import_radar(insp / "RADAR_GITTREND.md")
+    assert store.one("SELECT id FROM sources WHERE key='repo:redhat-et/ripwire'")["id"] == sid
+    assert [r["target"] for r in store.q("SELECT target FROM proposals WHERE source_id=?", (sid,))] == ["faustus"]
+    # A discovery with no proposal yet still gets its first one, even without a destination.
+    assert store.q("SELECT 1 FROM proposals WHERE key LIKE 'idea:%->?' OR key LIKE '%voxel%'") or \
+        store.q("SELECT 1 FROM proposals WHERE target IS NULL")
