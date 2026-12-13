@@ -56,7 +56,8 @@ def _recover_closed(task, path, selected):
     """Match reviewed IDs through filter-repo, proving the exact changed blobs on main."""
 
     revision = task.get("submission_revision")
-    if (task.get("status") != "done" or not path or task.get("reviewed") is not True
+    if (task.get("status") != "done" or not path or not (path / ".git").exists()
+            or task.get("reviewed") is not True or type(task.get("reviewed_submission_revision")) is not int
             or not task.get("owner") or not task.get("reviewer") or task["owner"] == task["reviewer"]
             or type(revision) is not int or revision < 1 or revision != task.get("reviewed_submission_revision")
             or task.get("reviewed_commits") != task["commits"]):
@@ -70,14 +71,22 @@ def _recover_closed(task, path, selected):
         return git("diff-tree", "--root", "--no-commit-id", "--no-renames", "--no-abbrev", "-r", "-z", sha)
 
     try:
+        if Path(git("rev-parse", "--show-toplevel").decode("utf-8")).resolve() != path:
+            raise ValueError("not a repository root")
         branch = _primary_branch(git)
         ref = "refs/heads/" + branch
         head = git("rev-parse", "--verify", ref).decode("ascii")
         common = git("rev-parse", "--git-common-dir").decode("utf-8")
         mapping = path / common / "filter-repo" / "commit-map"
         raw = mapping.read_bytes()
-        pairs = [line.split() for line in raw.decode("ascii").splitlines()
-                 if re.fullmatch(r"[a-f0-9]{40}\s+[a-f0-9]{40}", line)]
+        pairs = []
+        for number, line in enumerate(raw.decode("ascii").splitlines()):
+            columns = line.split()
+            if not columns or (not number and columns == ["old", "new"]):
+                continue
+            if len(columns) != 2 or not all(re.fullmatch(r"[a-f0-9]{40}", col) for col in columns):
+                raise ValueError("malformed map")
+            pairs.append(columns)
         history = None
         resolved, proofs = [], []
         for short in selected:

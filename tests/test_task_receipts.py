@@ -103,13 +103,19 @@ def test_recover_closed_group_requires_exact_mapping_and_matching_change(case, r
                                     repo_map=lambda: inv, recover_rewrites=recover)
 
     good = f"{old} {base}\n{older} {detached}\n"
-    for text in ("", good + f"{old[:7]}{'3' * 33} {head}\n", good.replace(detached, wrong),
+    for text in ("", good + "unexpected\n", good + f"{old} {head}  \n", good + f"{old[:7]}{'3' * 33} {head}\n", good.replace(detached, wrong),
                  good.replace(detached, "0" * 40), good.replace(detached, base)):
         path_map.write_text(text)
         with pytest.raises(DarwinError):
             collect()
-    path_map.write_text(good)
-    for kwargs in ({"recover": False}, {"reviewed": False}, {"reviewer": "a"},
+    path_map.write_text("old            new\n" + good)
+    nested = path / "nested"
+    nested.mkdir()
+    inv = RepoMap(hub_repos={"One": str(nested)}, spaces={})
+    with pytest.raises(DarwinError):
+        collect()
+    inv = RepoMap(hub_repos={"One": str(path)}, spaces={})
+    for kwargs in ({"reviewed_submission_revision": 2.0}, {"recover": False}, {"reviewed": False}, {"reviewer": "a"},
                    {"reviewed_submission_revision": 1}, {"second": {"status": "claimed"}},
                    {"second": {"reviewed_commits": [old]}}, {"repositories": ["One", "Two"]}):
         with pytest.raises(DarwinError):
