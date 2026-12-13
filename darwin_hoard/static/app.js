@@ -409,6 +409,11 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         ${p.history.length ? `<div class="hist">${p.history.map((h) => `${whenFull(h.at)}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)}${h.note ? ` (${esc(h.note)})` : ''}`).join('<br>')}</div>` : ''}
         <div class="inline-form"><select data-pid="${p.id}">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select>
           <input data-note="${p.id}" placeholder="${label('Motivo del cambio', 'Reason for the change')}"><button class="btn small" data-save="${p.id}">${label('Cambiar','Change')}</button></div>
+        ${p.origin === 'agora' && p.agora_task && p.agora_space && !p.agora_thread &&
+            !g.deliveries.some(d => d.proposal_id === p.id && d.agora_task === p.agora_task && d.agora_space === p.agora_space)
+          ? `<label class="meta"><input type="checkbox" data-unlink-import="${p.id}" value="${p.agora_task}">
+            ${label('Quitar la tarea importada', 'Unlink imported task')} #${p.agora_task}
+            ${label('al marcar cubierta, descartada o aplazada con motivo', 'when covering, rejecting or deferring with a reason')}</label>` : ''}
         ${p.target && p.agora_task && p.agora_space ? `<details><summary>${label('Recoger entrega', 'Collect delivery')} · #${p.agora_task}</summary>
           <p class="body">${label('Solo se recogerán los commits de', 'Collect only the commits for')} <strong>${esc(appName(p.target))}</strong>.
             ${label('Si participan varias apps, el reparto por repositorio debe coincidir con el cierre.', 'For several apps, repository groups must match the final commit list.')}</p>
@@ -491,7 +496,8 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
     el.querySelectorAll('[data-thread]').forEach((btn) => btn.addEventListener('click', () => discussProposal(+btn.dataset.thread, false)));
     el.querySelectorAll('[data-save]').forEach((b) => b.addEventListener('click', async () => {
       const pid = +b.dataset.save;
-      try { await call('darwin_set_state', { entity: 'proposals', id: pid, field: 'state', value: el.querySelector(`[data-pid="${pid}"]`).value, note: el.querySelector(`[data-note="${pid}"]`).value }); toast('Estado cambiado.'); openDetail(id); loadHistory(); }
+      const unlink = el.querySelector(`[data-unlink-import="${pid}"]`);
+      try { await call('darwin_set_state', { entity: 'proposals', id: pid, ...(unlink?.checked ? { unlink_imported_task: +unlink.value } : {}), field: 'state', value: el.querySelector(`[data-pid="${pid}"]`).value, note: el.querySelector(`[data-note="${pid}"]`).value }); toast('Estado cambiado.'); openDetail(id); loadHistory(); }
       catch (e) { fail(e); }
     }));
     $('cov-btn').addEventListener('click', async () => {

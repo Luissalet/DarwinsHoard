@@ -263,6 +263,8 @@ def _check_delivery(s: Services, a: CheckDeliveryArgs) -> dict:
 
 
 class SetStateArgs(BaseModel):
+    unlink_imported_task: Optional[int] = Field(None, strict=True, ge=1, description=(
+        "Exact Agora task without receipts to unlink on cubierta, descartada or aplazada. Requires a note."))
     entity: Literal["proposals", "deliveries"]
     id: int = Field(..., ge=1)
     field: Literal["state", "implementation", "verification"]
@@ -704,7 +706,8 @@ def _set_state(s: Services, a: SetStateArgs) -> dict[str, Any]:
     try:
         actor = _actor(s)
         origin = f"owner:{actor}" if _caller.get() == "ui" else "agent"
-        changed = s.store.set_state(a.entity, a.id, a.field, a.value, by=actor, note=a.note, proposal_origin=origin)
+        changed = s.store.set_state(a.entity, a.id, a.field, a.value, by=actor, note=a.note, proposal_origin=origin,
+                                    unlink_imported_task=a.unlink_imported_task)
     except KeyError as exc:
         raise DarwinError("not_found", str(exc)) from exc
     return {"changed": changed, "history": s.store.history_of(a.entity, a.id)}

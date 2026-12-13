@@ -136,6 +136,9 @@ def test_rejects_mistakes(db, values):
     ("radar 30, #32–34", [30]),
     ("Radar #7 - item. Radar #7. radar 1234", [7]),
     ("Radar 25 ... 39. Task #30", []),
+    ("worker-radar22. (radar 23)", [23]),
+    ("agent/radar22, @radar23, team.radar24", []),
+    ("- radar #22. See worker-radar22", [22]),
 ])
 def test_radar_lists_and_context(text, expected):
     from darwin_hoard.legacy import radar_refs

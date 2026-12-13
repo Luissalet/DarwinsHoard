@@ -37,7 +37,7 @@ MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
 STARS_RE = re.compile(r"⭐\s*([~<>]?\s*[\d.,]+\s*[kKmM]?|—|-)")
 SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
 TASK_RE = re.compile(r"(?:tareas?|Ágora|agora|task)\s*\*{0,2}#(\d{2,5})\*{0,2}|\(#(\d{4,5})\)", re.I)
-RADAR_REF_RE = re.compile(r"\bradar[ \t]*#?[ \t]*(\d{1,3})\b", re.I)
+RADAR_REF_RE = re.compile(r"(?<![\w./@][-/\.])(?<![@/])\bradar[ \t]*#?[ \t]*(\d{1,3})\b", re.I)
 _RADAR_RANGE_OR_DATE = re.compile(r"[./]\d|[ \t]*(?:[-–—…]|\.{2,3}|a\b|to\b|hasta\b)[ \t]*#?[ \t]*\d", re.I)
 _RADAR_NEXT = re.compile(r"(?:[ \t]*\([^()\n]{1,140}\))?[ \t]*(?:,|y\b|and\b)[ \t]*#[ \t]*(\d{1,3})\b", re.I)
 
@@ -252,16 +252,21 @@ class LegacyImporter:
             row = self.store.one("SELECT id, key, source_id, target, agora_task FROM proposals WHERE id=?", (pid,))
             if not row:
                 continue
-            if not row["agora_task"]:
-                with self.store.tx() as c:
-                    c.execute("UPDATE proposals SET agora_space=?, agora_task=? WHERE id=? AND agora_task IS NULL", (space, task["id"], pid))
+            with self.store.tx() as c:
+                if self.store.task_import_blocked(c, pid, space, task["id"]):
+                    if report is not None:
+                        report.skipped.append(f"{space} #{task['id']} → {pid}: decisión previa o atribución retirada")
+                    continue
+                if not row["agora_task"]:
+                    c.execute("UPDATE proposals SET agora_space=?, agora_task=? WHERE id=? AND agora_task IS NULL",
+                              (space, task["id"], pid))
             if task.get("status") != "done" or not task.get("commits"):
                 continue
             try:
                 repo, commits, proof = closed_group(task, row["target"], repo_map or self.repo_map)
                 tip = task["commits"][-1]
                 self.store.upsert_delivery(
-                    key=f"{row['key']}@{tip}", linked_task_tip=tip, source_id=row["source_id"],
+                    key=f"{row['key']}@{tip}", linked_task_tip=tip, from_task_import=True, source_id=row["source_id"],
                     target=row["target"], proposal_id=pid, repo=repo, commit_sha=", ".join(commits),
                     implementation="integrada", verification="documentada", agora_space=space, agora_task=task["id"],
                     declared={"agora_status": "done", "title": str(task.get("title", ""))[:300],

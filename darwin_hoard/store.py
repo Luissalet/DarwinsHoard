@@ -542,6 +542,16 @@ class Store:
         return int(c.execute("INSERT INTO ideas(key, source_id, title, benefit, created, updated) VALUES (?,?,?,?,?,?)",
                              (key, source_id, title, benefit, now, now)).lastrowid)
 
+    @staticmethod
+    def task_import_blocked(c, pid, space, task):
+        """Replaying the history must not undo a decision or a withdrawn association."""
+        return c.execute(
+            "SELECT 1 FROM proposals p WHERE p.id=? AND (p.state IN ('cubierta','descartada','aplazada') "
+            "OR EXISTS (SELECT 1 FROM deliveries d WHERE d.proposal_id=p.id AND d.agora_space=? "
+            "AND d.agora_task=? AND d.implementation='sustituida' AND "
+            "(SELECT action FROM attribution_changes WHERE delivery_id=d.id ORDER BY id DESC LIMIT 1)='retirar'))",
+            (pid, space, task)).fetchone() is not None
+
     def upsert_proposal(self, *, key: str, source_id: Optional[int], target: str = "", state: Optional[str] = "pendiente", reason: str = "",
                         origin: str = "", idea_id: Optional[int] = None, capability_key: str = "", agora_space: str = "",
                         agora_task: Optional[int] = None, agora_thread: Optional[int] = None, declared: Optional[dict] = None,
@@ -561,6 +571,12 @@ class Store:
                     (key, source_id, idea_id, target or None, capability_key or None, state or "pendiente", reason, origin, agora_space or None, agora_task,
                      agora_thread, _j(declared or {}), now, now)).lastrowid)
             pid = int(row["id"])
+            if origin == "agora" and by == "import" and agora_task:
+                if self.task_import_blocked(c, pid, agora_space, agora_task):
+                    return pid
+                # A task's workflow status is not a new decision by the reviewer.
+                if self.origin_role(row["origin"]) in ("agent", "owner"):
+                    state = None
             fields = {"idea_id": idea_id, "target": target, "capability_key": capability_key, "reason": reason,
                       "agora_space": agora_space, "agora_task": agora_task, "agora_thread": agora_thread}
             updates = {k: v for k, v in fields.items() if v not in (None, "") and row[k] in (None, "")}
@@ -580,7 +596,7 @@ class Store:
                         commit_sha: str = "", relation: str = "desconocida", implementation: str = "sin_implementar",
                         verification: str = "desconocida", capability_key: str = "", evidence: Optional[dict] = None,
                         agora_space: str = "", agora_task: Optional[int] = None, declared: Optional[dict] = None, by: str = "import",
-                        linked_task_tip: str = "") -> int:
+                        linked_task_tip: str = "", from_task_import: bool = False) -> int:
         for field, value in (("relation", relation), ("implementation", implementation), ("verification", verification)):
             if value not in _STATE_FIELDS[("deliveries", field)]:
                 raise ValueError(f"Unknown {field}: {value}")
@@ -588,6 +604,8 @@ class Store:
         with self.tx() as c:
             row = c.execute("SELECT * FROM deliveries WHERE key=?", (key,)).fetchone()
             if linked_task_tip:
+                if from_task_import and self.task_import_blocked(c, proposal_id, agora_space, agora_task):
+                    raise DarwinError("conflict", "This task association requires manual review.")
                 prior = (declared or {}).get("continuation_of")
                 linked_task = declared["original_task"] if prior else agora_task
                 linked = c.execute("SELECT 1 FROM proposals WHERE id=? AND source_id IS ? AND target=? "
@@ -633,7 +651,7 @@ class Store:
         return did
 
     def set_state(self, entity: str, entity_id: int, field: str, value: str, *, by: str = "", note: str = "",
-                  proposal_origin: Optional[str] = None) -> bool:
+                  proposal_origin: Optional[str] = None, unlink_imported_task: Optional[int] = None) -> bool:
         """Change one state field, writing the old value to ``history``. Returns False when nothing changed."""
         allowed = _STATE_FIELDS.get((entity, field))
         if allowed is None:
@@ -658,8 +676,20 @@ class Store:
                     raise DarwinError("conflict", "Confirm the proposal with darwin_check_delivery.",
                                       "Registra una prueba para la propuesta concreta.")
             old = row[field]
+            if unlink_imported_task is not None:
+                if entity != "proposals" or value not in ("cubierta", "descartada", "aplazada") or not note.strip():
+                    raise DarwinError("invalid", "Choose a closing decision and give a reason.",
+                                      "Marca cubierta, descartada o aplazada e indica un motivo.")
+                if (row["origin"] != "agora" or row["agora_thread"] or not row["agora_space"]
+                        or type(unlink_imported_task) is not int or row["agora_task"] != unlink_imported_task
+                        or not proposal_origin or _ORIGIN_RANK[self.origin_role(proposal_origin)] < self._proposal_rank(c, row)
+                        or c.execute("SELECT 1 FROM deliveries WHERE proposal_id=? AND agora_space=? AND agora_task=?",
+                                     (entity_id, row["agora_space"], unlink_imported_task)).fetchone()):
+                    raise DarwinError("conflict", "Check the imported task and receipts before unlinking.",
+                                      "Revisa la tarea importada y sus entregas antes de quitar el enlace.")
+                self._write_state(c, entity, entity_id, "agora_task", unlink_imported_task, None, by, note)
             if old == value:
-                return False
+                return unlink_imported_task is not None
             if entity == "proposals" and proposal_origin is not None:
                 if _ORIGIN_RANK[self.origin_role(proposal_origin)] < self._proposal_rank(c, row):
                     return False

@@ -97,6 +97,71 @@ def test_agora_dates_and_ambiguous_numbers_do_not_link_a_source(env, monkeypatch
     assert len(report.skipped) == 1 and "#21" in report.skipped[0]
 
 
+def test_agora_replay_preserves_decisions_and_withdrawals(env, monkeypatch):
+    from darwin_hoard import functional_checks, query
+    store, _, _ = env
+    imp = LegacyImporter(store)
+    sid = store.upsert_source(repo="org/replay", legacy_radar_no=22)
+    key = store.source(sid)["key"] + "->faustus"
+    pid = store.upsert_proposal(key=key, source_id=sid, target="faustus", origin="agora", state="aceptada",
+                                agora_task=71, agora_space="faustus", reason="Initial scope")
+    task = dict(id=71, title=f"Example (Darwin {pid})", body="Radar #22.", status="done",
+                repo="faustus", commits=["abc1234"])
+    assert imp._link_proposals([pid], "faustus", task) == 1
+    d = query.genealogy(store, source_id=sid)["deliveries"][0]
+    functional_checks.attribute(store, delivery_id=d["id"], proposal_id=pid, action="retirar",
+                                revision=d["check_revision"], by="user", note="Wrong source")
+    monkeypatch.setattr("darwin_hoard.legacy.urllib.request.urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps({"tasks": [task]}).encode()))
+    task["commits"] = ["def4567"]
+    for state, tid in (("aceptada", 71), ("descartada", 72), ("cubierta", 73), ("aplazada", 74)):
+        store.set_state("proposals", pid, "state", state, by="user", proposal_origin="agent")
+        task["id"] = tid
+        for _ in range(2):
+            report = imp.import_agora("http://local", spaces=["faustus"])
+            assert report.skipped and report.deliveries == 0
+            assert store.one("SELECT state,reason,agora_task FROM proposals WHERE id=?", (pid,)) == {
+                "state": state, "reason": "Initial scope", "agora_task": None}
+            assert store.q("SELECT implementation FROM deliveries") == [{"implementation": "sustituida"}]
+    assert len(store.q("SELECT id FROM proposals")) == 1
+
+
+def test_remove_only_an_unconfirmed_import_with_reason(env):
+    from darwin_hoard.store import DarwinError
+    store, _, _ = env
+    sid = store.upsert_source(repo="org/source")
+    pid = store.upsert_proposal(key="import", source_id=sid, target="faustus", origin="agora",
+                                agora_task=71, agora_space="faustus", state="aceptada")
+    def close(task=71, note="wrong citation", state="cubierta"):
+        return store.set_state("proposals", pid, "state", state, by="agent", proposal_origin="agent",
+                               note=note, unlink_imported_task=task)
+    for kwargs in ({"task": 72}, {"note": " "}, {"state": "aceptada"}):
+        with pytest.raises(DarwinError):
+            close(**kwargs)
+    assert store.one("SELECT state, agora_task FROM proposals WHERE id=?", (pid,)) == {
+        "state": "aceptada", "agora_task": 71}
+    assert close()
+    assert store.one("SELECT state, agora_task FROM proposals WHERE id=?", (pid,)) == {
+        "state": "cubierta", "agora_task": None}
+    assert {h["field"] for h in store.history_of("proposals", pid)} == {"agora_task", "state"}
+    pid = store.upsert_proposal(key="other", source_id=sid, target="darwin", origin="agora",
+                                agora_task=71, agora_space="faustus")
+    store.upsert_delivery(key="other@123", proposal_id=pid, source_id=sid, target="darwin",
+                          agora_task=71, agora_space="faustus")
+    with pytest.raises(DarwinError):
+        close()
+
+
+def test_agora_does_not_promote_an_agent_decision(env):
+    store, _, _ = env
+    sid = store.upsert_source(repo="org/scope")
+    args = dict(key="scope", source_id=sid, target="faustus")
+    pid = store.upsert_proposal(**args, origin="agent", state="investigando")
+    store.upsert_proposal(**args, origin="agora", state="aceptada", agora_space="faustus", agora_task=71)
+    assert store.one("SELECT state,origin FROM proposals WHERE id=?", (pid,)) == {
+        "state": "investigando", "origin": "agent"}
+
+
 def test_import_all_is_idempotent_and_keeps_provenance(env):
     store, insp, ideas = env
     imp = LegacyImporter(store)
