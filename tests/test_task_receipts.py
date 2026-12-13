@@ -65,6 +65,64 @@ def case(tmp_path, repos):
     store.close()
 
 
+def test_recover_closed_group_requires_exact_mapping_and_matching_change(case, repos, tmp_path):
+    path = tmp_path / "Demo"
+    path.mkdir()
+
+    def git(*args):
+        return run_hidden(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                          cwd=path, capture_output=True, check=True, text=True).stdout.strip()
+
+    def commit(file, value, title):
+        (path / file).write_text(value)
+        git("add", file)
+        git("commit", "-m", title, "--date=2025-03-04T15:00:00+00:00")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-b", "main")
+    base = commit("one", "a", "Base")
+    git("checkout", "-b", "topic")
+    detached = commit("one", "b", "Feature")
+    wrong = commit("two", "b", "Feature")
+    git("checkout", "main")
+    commit("other", "xyz", "Different parent")
+    head = commit("one", "b", "Feature")
+    inv = RepoMap(hub_repos={"One": str(path)}, spaces={})
+    old, older = "1" * 40, "2" * 40
+    path_map = path / ".git/filter-repo/commit-map"
+    path_map.parent.mkdir()
+    ids = [old[:7], older]
+    task = dict(id=3, space_id="shared", status="done", owner="a", reviewer="b", reviewed=True,
+                submission_revision=2, reviewed_submission_revision=2, repo="One", repositories=["One"],
+                commits=ids, reviewed_commits=ids)
+
+    def collect(recover=True, second=None, **changes):
+        versions = iter([{**task, **changes}, {**task, **(second or {})}])
+        return task_handoff.collect(case.store, 1, 3, "integrada", "Feature", "http://localhost", {},
+                                    lambda *a, **k: (200, {"ok": True, "task": next(versions)}, ""),
+                                    repo_map=lambda: inv, recover_rewrites=recover)
+
+    good = f"{old} {base}\n{older} {detached}\n"
+    for text in ("", good + f"{old[:7]}{'3' * 33} {head}\n", good.replace(detached, wrong),
+                 good.replace(detached, "0" * 40), good.replace(detached, base)):
+        path_map.write_text(text)
+        with pytest.raises(DarwinError):
+            collect()
+    path_map.write_text(good)
+    for kwargs in ({"recover": False}, {"reviewed": False}, {"reviewer": "a"},
+                   {"reviewed_submission_revision": 1}, {"second": {"status": "claimed"}},
+                   {"second": {"reviewed_commits": [old]}}, {"repositories": ["One", "Two"]}):
+        with pytest.raises(DarwinError):
+            collect(**kwargs)
+    assert not case.store.q("SELECT id FROM deliveries")
+    d = collect()
+    assert d["commit_sha"] == f"{base}, {head}" and d["verification"] == "documentada"
+    assert d["declared"]["rewrites"] == [
+        {"original": old, "mapped": base, "current": base},
+        {"original": older, "mapped": detached, "current": head}]
+    assert d["declared"]["main_sha"] == head and collect()["id"] == d["id"]
+
+
 def test_attribution_uses_destination_not_global_tip(case, repos):
     one, two = case.collect(), case.collect(2)
     assert (one["repo"], one["commit_sha"], one["key"]) == ("One", f"{repos.base}, {repos.head}", "one@" + repos.other)

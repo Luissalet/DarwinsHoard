@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from subprocess import CalledProcessError, SubprocessError
+from subprocess import SubprocessError
 import re
 import time
 from urllib.parse import urlencode
@@ -15,7 +15,7 @@ from .errors import DarwinError
 from .hoard_link._process import run_hidden
 from .repo_map import norm
 from .store import Store
-from .task_commits import closed_group, task_commits
+from .task_commits import _primary_branch, closed_group, task_commits
 
 
 def _request(hub: str, headers: dict, fetch: Fetch, path: str, payload: dict | None = None) -> dict:
@@ -133,30 +133,6 @@ def refresh_hypothesis_step_task(store: Store, idea_id: int, step_id: int, hub: 
     return {"task": {**receipt, "status": status}, "done": bool(done)}
 
 
-def _primary_branch(git) -> str:
-    """Match the historical verifier's main-first order. Never use the checked-out branch."""
-    refs = git("for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/remotes/origin/main").splitlines()
-    if b"refs/heads/main" in refs:
-        return "main"
-    # A local master can be an unrelated topic. Require a matching upstream and
-    # reject even a dangling remote HEAD pointing at a different default branch.
-    remote = b"refs/remotes/origin/master"
-    try:
-        default = git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-    except CalledProcessError as exc:
-        if exc.returncode != 1:
-            raise
-        default = None
-    if (b"refs/remotes/origin/main" in refs or default not in (None, remote)
-            or git("for-each-ref", "--format=%(upstream)", "refs/heads/master") != remote
-            or git("config", "--get", "branch.master.remote") != b"origin"
-            or git("config", "--get", "branch.master.merge") != b"refs/heads/master"):
-        raise DarwinError("conflict", "Cannot establish the primary branch from local references.",
-                          "No se puede confirmar la rama principal con las referencias locales.")
-    git("rev-parse", "--verify", "refs/remotes/origin/master^{commit}")
-    return "master"
-
-
 def _approved_main(task: dict, repo_map, ancestors=()) -> dict:
     """Only attest a reviewed snapshot in the registered space's primary branch."""
     repo, revision, commits = task.get("repo"), task.get("submission_revision"), task["commits"]
@@ -229,7 +205,7 @@ def _continuation(task, p, parent, revision):
 
 
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
-            hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None,
+            hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None, recover_rewrites: bool = False,
             continuation_of: int | None = None, parent_revision: str | None = None) -> dict:
     """Collect a declared result only from the linked task. Tests remain a separate decision."""
     p = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
@@ -247,6 +223,8 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
             or (task.get("status") != "done" and not (
                 verify_main and repo_map and task.get("status") == "approved"))):
         raise DarwinError("conflict", "The linked task must be closed in its own space.")
+    if recover_rewrites and (follow or task["status"] != "done"):
+        raise DarwinError("conflict", "Recover only a linked closed task.")
     if task["status"] == "approved" or follow:
         commits = task_commits(task)
         ancestors = ()
@@ -258,14 +236,15 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
             proof.update(continuation_of=continuation_of, parent_revision=parent_revision,
                          original_task=p["agora_task"])
         repo = task["repo"]
+    else:
+        repo, commits, proof = closed_group(task, p["target"], repo_map, recover_rewrites=recover_rewrites)
+    if task["status"] == "approved" or follow or recover_rewrites:
         latest = _task(hub, headers, fetch, task_id, p["agora_space"])
         if any(latest.get(k) != task.get(k) for k in (
                 "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
                 "origin_ref", "body", "result",
                 "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
             raise DarwinError("conflict", "The task changed while checking the primary branch. Reload before collecting.")
-    else:
-        repo, commits, proof = closed_group(task, p["target"], repo_map)
     # The importer keys a receipt by the task tip, even if the proposal belongs to another group.
     did = store.upsert_delivery(
         key=f"{p['key']}@{task['commits'][-1]}", linked_task_tip=task["commits"][-1],

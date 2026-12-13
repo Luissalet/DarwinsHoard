@@ -421,6 +421,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
             <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
             <input name="what" maxlength="1500" required placeholder="${label('Qué se incorporó','What was delivered')}">
             <label><input type="checkbox" name="verify_main"> ${label('Si aún falta el cierre, comprobar la revisión aprobada en la rama principal', 'If still awaiting closure, verify the approved revision on the primary branch')}</label>
+            <label><input type="checkbox" name="recover_rewrites"> ${label('Recuperar una tarea cerrada con commits reescritos y comprobar los archivos en la rama principal', 'Recover a closed task with rewritten commits and check the files on the primary branch')}</label>
             <button class="btn small">${label('Recoger commits','Collect commits')}</button>
             <div class="body" role="alert"></div>
           </form></details>` : ''}
@@ -435,6 +436,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         <div class="prov">${d.repo ? esc(d.repo) + ' ' : ''}${d.commit_sha ? esc(d.commit_sha) : `${label('sin commit', 'no commit')}`}${d.agora_task ? ` · Ágora ${esc(d.agora_space)} #${d.agora_task}` : ''}</div>
         ${d.declared?.repository_count > 1 ? `<div class="body">${label('Solo', 'Only')} <strong>${esc(d.repo)}</strong> · ${label('1 de', '1 of')} ${esc(d.declared.repository_count)} ${label('repositorios', 'repositories')}</div>` : ''}
         ${ancestry(d)}
+        ${Array.isArray(d.declared?.rewrites) ? `<details><summary>${label('Historial de Git recuperado', 'Recovered Git history')}</summary>${d.declared.rewrites.map(r => `<p class="prov">${esc(r.original)} → ${esc(r.mapped)} → ${esc(r.current)}</p>`).join('')}</details>` : ''}
         ${d.declared?.continuation_of ? `<div class="prov">${label('Continúa la entrega', 'Continues delivery')} #${esc(d.declared.continuation_of)}</div>` : ''}
         ${continuationForm(d, g)}
         ${d.declared?.main_sha ? `<div class="prov">${d.declared.agora_status === 'done' ? label('Integración comprobada','Integration checked') : label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · ${esc(d.declared.main_branch || 'main')} <code>${esc(d.declared.main_sha)}</code></div>` : ''}
@@ -483,7 +485,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
           ...(form.dataset.parent ? {
             continuation_of: +form.dataset.parent, parent_revision: form.dataset.revision,
             task_id: +form.elements.nextTask.value, verify_main: true,
-          } : {task_id: +form.dataset.task, verify_main: form.elements.verify_main.checked}), implementation: form.elements.scope.value, what: form.elements.what.value,
+          } : {task_id: +form.dataset.task, verify_main: form.elements.verify_main.checked, recover_rewrites: form.elements.recover_rewrites.checked}), implementation: form.elements.scope.value, what: form.elements.what.value,
         });
         toast(`${label('Entrega', 'Delivery')} #${receipt.id} · ${VERIF_LABEL[receipt.verification]}`);
         if (form.isConnected) { openDetail(id); loadHistory(); }

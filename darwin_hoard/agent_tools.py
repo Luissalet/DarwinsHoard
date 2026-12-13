@@ -405,6 +405,9 @@ class PostsArgs(BaseModel):
 
 
 class CollectArgs(BaseModel):
+    recover_rewrites: bool = Field(False, strict=True, description=(
+        "For reviewed closed tasks with missing original commits only. Verify each unique filter-repo mapping "
+        "and the exact changes on the primary branch. Preserve original IDs without transferring tests."))
     continuation_of: Optional[int] = Field(None, strict=True, ge=1, description="Partial receipt ID. Requires parent_revision, verify_main and an explicit proposal reference on the later task.")
     parent_revision: Optional[str] = Field(None, pattern="^[a-f0-9]{64}$", description="The partial receipt's check_revision.")
     verify_main: bool = Field(False, strict=True, description="For an approved task awaiting closure, verify every reviewed commit on local main or, when main is absent, a verified master tracking origin/master.")
