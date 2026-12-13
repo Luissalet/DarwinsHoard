@@ -79,6 +79,27 @@ def test_check_filter_preserves_scope_counts_and_history(store):
     assert views.proposals(store, check="correcta")["total"] == 0
 
 
+@pytest.mark.parametrize("initial", ["parcial", "integrada"])
+def test_changed_scope_requires_new_proof(store, initial):
+    from darwin_hoard import functional_checks
+    pid = store.upsert_proposal(key="p", source_id=1, target="one", state="aceptada")
+    did = store.upsert_delivery(key="d", source_id=1, target="one", proposal_id=pid,
+                                implementation=initial, commit_sha="abc1234")
+    d = query.genealogy(store, source_id=1)["deliveries"][0]
+    functional_checks.record(store, delivery_id=did, proposal_id=pid, revision=d["check_revision"],
+                             scenario="Original scope", observed="OK", environment="aislado",
+                             result="correcta", evidence_ref="", by="agent")
+    if initial == "integrada":
+        store.set_state("deliveries", did, "implementation", "sustituida")
+    store.set_state("deliveries", did, "implementation", "integrada")
+    d = query.genealogy(store, source_id=1)["deliveries"][0]
+    assert d["verification"] == "recomprobar" and d["checks"][0]["previous_reference"]
+    assert views.proposals(store, check="correcta")["total"] == 0
+    row = views.proposals(store, check="repetir", work="verificar")["items"][0]
+    assert row["untested"] == [did]
+    assert query.find(store, queue="verificar")["total"] == 1
+
+
 def test_generic_placeholder_is_history_only(store):
     generic = store.upsert_proposal(key="generic", source_id=1, origin="radar")
     assert views.proposals(store, current=True)["total"] == 1

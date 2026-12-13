@@ -112,6 +112,16 @@ CREATE TABLE IF NOT EXISTS history(
   id INTEGER PRIMARY KEY, entity TEXT NOT NULL, entity_id INTEGER NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT,
   at REAL NOT NULL, by TEXT, note TEXT);
 CREATE INDEX IF NOT EXISTS history_entity ON history(entity, entity_id);
+CREATE TRIGGER IF NOT EXISTS delivery_scope_changed
+AFTER UPDATE OF implementation ON deliveries
+WHEN NEW.implementation IS NOT OLD.implementation AND NEW.implementation IN ('integrada','parcial')
+ AND NEW.verification='probada'
+BEGIN
+  INSERT INTO history(entity,entity_id,field,old,new,at,by,note)
+    VALUES ('deliveries',NEW.id,'verification',NEW.verification,'recomprobar',
+            (julianday('now')-2440587.5)*86400.0,'receipt','Changed delivery scope');
+  UPDATE deliveries SET verification='recomprobar' WHERE id=NEW.id;
+END;
 CREATE TRIGGER IF NOT EXISTS delivery_check_changed
 AFTER UPDATE OF repo, commit_sha, agora_task, agora_space, target ON deliveries
 WHEN (NEW.repo IS NOT OLD.repo OR NEW.commit_sha IS NOT OLD.commit_sha

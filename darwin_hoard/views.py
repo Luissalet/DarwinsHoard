@@ -121,6 +121,10 @@ def proposals(store: Store, *, check: str = "", work: str = "", current: bool = 
                      f"WHERE {sql_where} ORDER BY p.updated DESC, p.id DESC", args):
         sibling_count = siblings[p["source_id"], p["target"]]
         receipts = [d for d in by_source[p["source_id"]] if _matches_receipt(p, d, sibling_count)]
+        # Old databases can predate invalidation on a change of scope.
+        for receipt in receipts:
+            if receipt["verification"] == "probada" and _check_result(receipt) == "repetir":
+                receipt["verification"] = "recomprobar"
         step = _proposal_work(p, receipts)
         checks = _checks(receipts)
         statuses = {c["status"] for c in checks}
