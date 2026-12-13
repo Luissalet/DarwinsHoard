@@ -640,7 +640,8 @@ class Store:
                 if from_task_import and self.task_import_blocked(c, proposal_id, agora_space, agora_task):
                     raise DarwinError("conflict", "This task association requires manual review.")
                 prior = (declared or {}).get("continuation_of")
-                linked_task = declared["original_task"] if prior else agora_task
+                parallel = (declared or {}).get("parallel_to")
+                linked_task = declared["original_task"] if prior else (parallel or agora_task)
                 linked = c.execute("SELECT 1 FROM proposals WHERE id=? AND source_id IS ? AND target=? "
                                    "AND agora_space=? AND agora_task=? AND key || '@' || ?=?",
                                    (proposal_id, source_id, target, agora_space, linked_task, linked_task_tip, key)).fetchone()
@@ -661,7 +662,8 @@ class Store:
                                           "La entrega parcial cambió o ya tiene continuación. Actualiza la ficha.")
                 if row:
                     old = json.loads(row["declared"] or "{}")
-                    if (old.get("continuation_of") != prior or row["proposal_id"] != proposal_id or row["agora_task"] != agora_task
+                    if (old.get("continuation_of") != prior or old.get("parallel_to") != parallel
+                            or row["proposal_id"] != proposal_id or row["agora_task"] != agora_task
                             or row["target"] != target or row["agora_space"] != agora_space
                             or (old.get("commits") and old["commits"] != declared["commits"])
                             or ("what" in declared and (row["implementation"] != implementation

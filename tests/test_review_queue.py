@@ -398,3 +398,52 @@ def test_collect_reviewed_main_requires_current_approval_and_exact_commits(store
     assert receipt["declared"]["main_branch"] == "master"
     assert receipt["declared"]["main_sha"] == topic
     assert receipt["verification"] == "documentada"
+
+
+def test_parallel_delivery_retains_origin_and_verifies_receipt(store, tmp_path):
+    from darwin_hoard import task_handoff
+    from darwin_hoard.errors import DarwinError
+    from darwin_hoard.hoard_link._process import run_hidden
+    from darwin_hoard.repo_map import RepoMap
+
+    repo = tmp_path / "One's Hoard"
+    repo.mkdir()
+
+    def git(*args):
+        return run_hidden(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                          cwd=repo, capture_output=True, check=True, text=True).stdout.strip()
+
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "Start")
+    base = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "More")
+    tip = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "Finish")
+    final = git("rev-parse", "HEAD")
+    inventory = RepoMap(hub_repos={repo.name: str(repo)}, spaces={"one": str(repo)})
+    p = store.upsert_proposal(key="one", source_id=1, target="one", agora_space="one", agora_task=3)
+    uri = f"hoard://darwin/proposal/{p}"
+    parent = dict(id=3, space_id="one", status="claimed", origin_ref=uri)
+    task = dict(id=4, space_id="one", status="done", repo=repo.name, repositories=[repo.name], commits_by_repo={},
+                reviewer="other", owner="author", reviewed=True, submission_revision=2, reviewed_submission_revision=2,
+                commits=[tip[:9]], reviewed_commits=[tip[:9]], result=uri)
+
+    def collect(**changes):
+        def fetch(url, *args, **kwargs):
+            item = parent if "/tasks/3?" in url else {**task, **changes}
+            return 200, {"ok": True, "task": item}, ""
+        return task_handoff.collect(store, p, 4, "integrada", "Added", "http://localhost", {}, fetch,
+                                    verify_main=True, repo_map=lambda: inventory, parallel_to=3)
+
+    for changes in (dict(result=""), dict(result="#3 #7"), dict(result=uri+"0"), dict(status="claimed"),
+                    dict(title="Other hoard://darwin/proposal/99"),
+                    dict(reviewed=False), dict(reviewed_submission_revision=1), dict(space_id="two"),
+                    dict(commits=["0"*40], reviewed_commits=["0"*40]), dict(owner="other")):
+        with pytest.raises(DarwinError):
+            collect(**changes)
+    assert not store.q("SELECT id FROM deliveries")
+    child = collect(result="Completes #3")
+    assert collect()["id"] == child["id"]
+    assert child["commit_sha"] == tip and child["verification"] == "documentada"
+    assert child["agora_task"] == 4 and child["declared"]["parallel_to"] == 3
+    assert store.one("SELECT agora_task FROM proposals WHERE id=?", (p,))["agora_task"] == 3

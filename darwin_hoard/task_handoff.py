@@ -179,10 +179,11 @@ def _approved_main(task: dict, repo_map, ancestors=()) -> dict:
     return {"main_sha": main, "main_branch": branch, "submission_revision": revision}
 
 
-def _continuation(task, p, parent, revision, corrected_from=()):
-    """Only explicit declarations can associate a different task with this proposal."""
+def _proposal_refs(task, *, include_title=False):
+    """Read explicit declarations, rejecting broken links rather than guessing."""
     refs = set()
-    for field in ("origin_ref", "body", "result"):
+    fields = ("origin_ref", "body", "result")
+    for field in fields + (("title",) if include_title else ()):
         text = (task.get(field) or "").strip()
         # Reject the entire declaration if any reference has a malformed ID.
         for marker in re.finditer(r"hoard://darwin/proposal/", text):
@@ -194,6 +195,11 @@ def _continuation(task, p, parent, revision, corrected_from=()):
         header = re.match(r"^Darwin #?([1-9]\d*)\.(?:\s|$)", text)
         if header:
             refs.add(header[1])
+    return refs
+
+
+def _continuation(task, p, parent, revision, corrected_from=()):
+    refs = _proposal_refs(task)
     origin = task.get("origin_ref")
     if (refs != {str(p["id"])} or (origin and origin != f"hoard://darwin/proposal/{p['id']}")
             or not parent or not revision or parent["implementation"] != "parcial"
@@ -336,14 +342,51 @@ def collect_replacing(store: Store, p: dict, task_id: int, implementation: str, 
     return store.one("SELECT * FROM deliveries WHERE id=?", (did,))
 
 
+def _parallel(task, p, repo_map, hub, headers, fetch):
+    """Keep the original assignment while recording another team's reviewed work."""
+    original = p["agora_task"]
+    revision = task.get("submission_revision")
+    if (task["status"] != "done" or task["id"] <= original or not task.get("owner") or not task.get("reviewer")
+            or task["owner"] == task["reviewer"] or task.get("reviewed") is not True
+            or type(revision) is not int or revision < 1 or revision != task.get("reviewed_submission_revision")
+            or task.get("reviewed_commits") != task.get("commits")
+            or task.get("repositories") != [task.get("repo")] or task.get("commits_by_repo")):
+        raise DarwinError("conflict", "Use a later closed and reviewed task for one repository.",
+                          "Indica una tarea posterior, cerrada y revisada, de un único repositorio.")
+    uri = f"hoard://darwin/proposal/{p['id']}"
+    refs = _proposal_refs(task, include_title=True)
+    if task.get("origin_ref") and task["origin_ref"] != uri:
+        raise DarwinError("conflict", "The task has a different origin.")
+    if not refs:
+        # A team may explicitly cite the original Ágora task instead of its Darwin URI.
+        text = " ".join(task.get(k) or "" for k in ("body", "title", "result"))
+        ids = set(re.findall(r"(?<![\w/])#([1-9]\d*)\b", text))
+        if ids == {str(original)}:
+            parent = _task(hub, headers, fetch, original, p["agora_space"])
+            if (parent.get("origin_ref") == uri and parent.get("id") == original
+                    and parent.get("space_id") == p["agora_space"]):
+                refs.add(str(p["id"]))
+    if refs != {str(p["id"])}:
+        raise DarwinError("conflict", "Check the proposal reference in the parallel task.",
+                          "La tarea paralela debe citar esta propuesta o su tarea de origen.")
+    repo, commits, proof = closed_group(task, p["target"], repo_map)
+    main = _on_primary(repo_map, repo, commits)
+    full = main.pop("commits")
+    return repo, full, {**proof, **main, "parallel_to": original, "review_revision": revision}
+
+
 def collect(store: Store, proposal_id: int, task_id: int, implementation: str, what: str,
             hub: str, headers: dict, fetch: Fetch, *, verify_main: bool = False, repo_map=None, recover_rewrites: bool = False,
-            continuation_of: int | None = None, parent_revision: str | None = None, replace_invalid_task: bool = False,
+            parallel_to: int | None = None, continuation_of: int | None = None, parent_revision: str | None = None, replace_invalid_task: bool = False,
             task_space: str = "", evidence_repo: str = "", evidence_commits: list[str] | None = None) -> dict:
     """Collect a declared result only from the linked task. Tests remain a separate decision."""
     p = store.one("SELECT * FROM proposals WHERE id=?", (proposal_id,))
     if not p:
         raise DarwinError("not_found", "No such proposal.")
+    parallel = parallel_to is not None
+    if parallel and (parallel_to != p["agora_task"] or continuation_of is not None or parent_revision is not None
+                     or replace_invalid_task or recover_rewrites or not verify_main or not repo_map):
+        raise DarwinError("conflict", "Confirm the original task and check the primary branch.")
     if replace_invalid_task:
         if continuation_of is not None or recover_rewrites:
             raise DarwinError("invalid", "Replace an invalid receipt on its own, without continuation or recovery.")
@@ -353,7 +396,7 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         raise DarwinError("invalid", "task_space and evidence_* are only for replace_invalid_task.")
     follow = continuation_of is not None
     if (not p["target"] or not p["agora_space"] or not p["agora_task"]
-            or follow != (parent_revision is not None) or follow != (p["agora_task"] != task_id)
+            or follow != (parent_revision is not None) or (follow or parallel) != (p["agora_task"] != task_id)
             or (follow and not (verify_main and repo_map))):
         raise DarwinError("conflict", "This task is not linked to the proposal and app.")
     if not what.strip() or implementation not in ("integrada", "parcial"):
@@ -365,7 +408,9 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         raise DarwinError("conflict", "The linked task must be closed in its own space.")
     if recover_rewrites and (follow or task["status"] != "done"):
         raise DarwinError("conflict", "Recover only a linked closed task.")
-    if task["status"] == "approved" or follow:
+    if parallel:
+        repo, commits, proof = _parallel(task, p, repo_map, hub, headers, fetch)
+    elif task["status"] == "approved" or follow:
         commits = task_commits(task)
         ancestors = ()
         if follow:
@@ -380,11 +425,11 @@ def collect(store: Store, proposal_id: int, task_id: int, implementation: str, w
         repo = task["repo"]
     else:
         repo, commits, proof = closed_group(task, p["target"], repo_map, recover_rewrites=recover_rewrites)
-    if task["status"] == "approved" or follow or recover_rewrites:
+    if task["status"] == "approved" or follow or parallel or recover_rewrites:
         latest = _task(hub, headers, fetch, task_id, p["agora_space"])
         if any(type(latest.get(k)) is not type(task.get(k)) or latest.get(k) != task.get(k) for k in (
                 "id", "space_id", "repo", "repositories", "commits_by_repo", "owner", "status", "reviewer",
-                "origin_ref", "body", "result",
+                "origin_ref", "body", "result", "title",
                 "reviewed", "commits", "reviewed_commits", "submission_revision", "reviewed_submission_revision")):
             raise DarwinError("conflict", "The task changed while checking the primary branch. Reload before collecting.")
     # The importer keys a receipt by the task tip, even if the proposal belongs to another group.

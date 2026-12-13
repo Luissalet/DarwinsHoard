@@ -4,6 +4,8 @@
 
 Pass complete Gittrend card URLs (`gittrend.io/repo/owner/project`) directly to `darwin_add`. They share the GitHub source key. Preserve the capture text, including spaces introduced by OCR.
 
+For a reviewed parallel delivery, call `darwin_collect_delivery` with `parallel_to` set to the original task, `verify_main=true` and the later closed `task_id` in the same space. Cite the proposal URI in the task or refer only to its original task number. Check the returned delivery separately.
+
 The attribution fields in the WhatsApp panel configure the owner’s display name and account separately. The browser records owner actions; agent calls record an agent action. Chat filtering uses the bridge’s `from_me` flag. Stored account values, origins and previous authors remain in history. Existing unqualified owner origins classify as owner, and a legacy `from_<account>` reply filter is accepted alongside `from_me`. An additional historical identifier can be configured in `legacy_owner_ids`.
 
 ## When to call what

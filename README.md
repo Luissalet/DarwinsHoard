@@ -4,6 +4,8 @@ A local app that keeps every discovery that could improve Faustus or one of the 
 
 Paste a Gittrend link (`gittrend.io/repo/owner/project`) or read one from a screenshot to reuse the GitHub discovery and keep the original message. OCR completes a shortened name only when a single repository matches.
 
+In **History → Collect delivery**, enter a parallel task number when another team completes a change. Darwin checks the closed review and primary branch, keeps the original task and tracks functional tests on each delivery separately.
+
 [Leer en español](README.es.md)
 
 ## What it is

@@ -4,6 +4,8 @@ Aplicación local que guarda cada hallazgo que pueda mejorar Faustus o uno de lo
 
 Al pegar un enlace de Gittrend (`gittrend.io/repo/autor/proyecto`) o leerlo en una captura, Darwin lo reúne con la ficha de GitHub y conserva el mensaje original. Si el nombre aparece cortado, el OCR solo lo completa cuando existe una única coincidencia.
 
+En **Historial → Recoger entrega**, indica el número de la tarea paralela si otro equipo completó una mejora. Darwin comprueba que esté cerrada, revisada y en la rama principal. Conserva la tarea original y permite registrar la prueba de cada entrega por separado.
+
 [Read in English](README.md)
 
 ## Qué es

@@ -420,6 +420,9 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
           <form class="inline-form" data-collect="${p.id}" data-task="${p.agora_task}">
             <select name="scope" aria-label="${label('Alcance','Scope')}"><option value="parcial">${label('Parcial','Partial')}</option><option value="integrada">${label('Completa','Complete')}</option></select>
             <input name="what" maxlength="1500" required placeholder="${label('Qué se incorporó','What was delivered')}">
+            <label>${label('Otra tarea revisada del mismo espacio (opcional)', 'Another reviewed task in this space (optional)')}
+              <input type="number" name="parallelTask" min="${p.agora_task + 1}" placeholder="${label('N.º de tarea', 'Task ID')}">
+            </label>
             <label><input type="checkbox" name="verify_main"> ${label('Si aún falta el cierre, comprobar la revisión aprobada en la rama principal', 'If still awaiting closure, verify the approved revision on the primary branch')}</label>
             <label><input type="checkbox" name="recover_rewrites"> ${label('Recuperar una tarea cerrada con commits reescritos y comprobar los archivos en la rama principal', 'Recover a closed task with rewritten commits and check the files on the primary branch')}</label>
             <button class="btn small">${label('Recoger commits','Collect commits')}</button>
@@ -437,6 +440,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         ${d.declared?.repository_count > 1 ? `<div class="body">${label('Solo', 'Only')} <strong>${esc(d.repo)}</strong> · ${label('1 de', '1 of')} ${esc(d.declared.repository_count)} ${label('repositorios', 'repositories')}</div>` : ''}
         ${ancestry(d)}
         ${Array.isArray(d.declared?.rewrites) ? `<details><summary>${label('Historial de Git recuperado', 'Recovered Git history')}</summary>${d.declared.rewrites.map(r => `<p class="prov">${esc(r.original)} → ${esc(r.mapped)} → ${esc(r.current)}</p>`).join('')}</details>` : ''}
+        ${d.declared?.parallel_to ? `<div class="prov">${label('Tarea de origen', 'Original task')} #${esc(d.declared.parallel_to)} · ${label('Entrega paralela', 'Parallel delivery')} #${esc(d.agora_task)}</div>` : ''}
         ${d.declared?.continuation_of ? `<div class="prov">${label('Continúa la entrega', 'Continues delivery')} #${esc(d.declared.continuation_of)}</div>` : ''}
         ${continuationForm(d, g)}
         ${d.declared?.main_sha ? `<div class="prov">${d.declared.agora_status === 'done' ? label('Integración comprobada','Integration checked') : label('Pendiente de cierre al recoger', 'Awaiting closure when recorded')} · r${esc(d.declared.submission_revision)} · ${esc(d.declared.main_branch || 'main')} <code>${esc(d.declared.main_sha)}</code></div>` : ''}
@@ -474,6 +478,15 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
       } catch (e) { fail(e); } finally { button.disabled = false; }
     });
     bindTests(el, id);
+    el.querySelectorAll('[name=parallelTask]').forEach(input => input.addEventListener('input', () => {
+      const fields = input.form.elements;
+      const parallel = !!input.value;
+      fields.verify_main.disabled = fields.recover_rewrites.disabled = parallel;
+      if (parallel) {
+        fields.verify_main.checked = true;
+        fields.recover_rewrites.checked = false;
+      }
+    }));
     el.querySelectorAll('[data-collect]').forEach(form => form.addEventListener('submit', async e => {
       e.preventDefault();
       const btn = form.querySelector('button');
@@ -485,6 +498,9 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
           ...(form.dataset.parent ? {
             continuation_of: +form.dataset.parent, parent_revision: form.dataset.revision,
             task_id: +form.elements.nextTask.value, verify_main: true,
+          } : form.elements.parallelTask.value ? {
+            parallel_to: +form.dataset.task, task_id: +form.elements.parallelTask.value, verify_main: true,
+            recover_rewrites: form.elements.recover_rewrites.checked,
           } : {task_id: +form.dataset.task, verify_main: form.elements.verify_main.checked, recover_rewrites: form.elements.recover_rewrites.checked}), implementation: form.elements.scope.value, what: form.elements.what.value,
         });
         toast(`${label('Entrega', 'Delivery')} #${receipt.id} · ${VERIF_LABEL[receipt.verification]}`);

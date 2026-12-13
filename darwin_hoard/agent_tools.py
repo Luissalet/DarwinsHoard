@@ -406,6 +406,9 @@ class PostsArgs(BaseModel):
 
 
 class CollectArgs(BaseModel):
+    parallel_to: Optional[int] = Field(None, strict=True, ge=1, description=(
+        "Original task ID. Use verify_main and task_id of a later reviewed closed task citing the proposal "
+        "or its original task. Keep the original assignment."))
     recover_rewrites: bool = Field(False, strict=True, description=(
         "For reviewed closed tasks with missing original commits only. Verify each unique filter-repo mapping "
         "and the exact changes on the primary branch. Preserve original IDs without transferring tests."))
