@@ -8,7 +8,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import backing, brief, coverage, harnesses, memory, mopple_shadow, query, reconcile, replies, skill_impacts, suit_seeds, suits, tree, views, watches
+from . import backing, brief, coverage, harnesses, memory, mopple_shadow, query, reconcile, replies, returns, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
 from . import hypotheses
 from .errors import DarwinError
@@ -38,18 +38,33 @@ def _d(first: str, detail: str = "", synonyms: str = "") -> str:
     return "\n".join(p for p in (first, detail, ("Sinónimos: " + synonyms) if synonyms else "") if p)
 
 
+class ReviewProposal(BaseModel):
+    target: str = Field(min_length=1, max_length=60, description="App id.")
+    reason: str = Field("", max_length=1000, description="What it would add to that app; the review note when empty.")
+
+
 class ReviewArgs(BaseModel):
     source_id: int = Field(ge=1)
     verdict: Literal["revisada", "sin_accion", "faltan_datos", "reabrir"]
     note: str = Field(min_length=1, max_length=1500)
     captures: int = Field(ge=0, description="source.captures from darwin_source.")
     revision: int = Field(ge=0, description="follow_up.record.revision, or 0 on the first review.")
+    propose: list[ReviewProposal] = Field(default_factory=list, max_length=12, description="Apps this conclusion asks work of: each gets a pending proposal with its reason.")
+
+
+class ReviewRoutesArgs(BaseModel):
+    source_ids: list[int] = Field(default_factory=list, max_length=500, description="Only these discoveries; empty = all of them.")
+    target: str = Field("", max_length=60, description="Only conclusions for this app.")
+    apply: bool = Field(False, description="Create the missing proposals (pendiente) with the conclusion as their reason.")
+    limit: int = Field(100, ge=1, le=500)
+    offset: int = Field(0, ge=0)
 
 
 class FindArgs(BaseModel):
-    queue: Literal["", "sin_revision", "revisar", "faltan_datos", "revisada", "con_decision",
+    queue: Literal["", "vuelve", "sin_revision", "revisar", "faltan_datos", "revisada", "con_decision",
                    "decidir", "implementar", "verificar", "aplazada", "resuelta"] = Field(
-        "", description="Exploration stage or outstanding action, scoped to target. Use instead of raw state for work queues.")
+        "", description="Exploration stage or outstanding action, scoped to target. Use instead of raw state for work queues. "
+                        "vuelve = settled and then sent again; follow_up.returned says what is new since the decision.")
     query: str = Field("", max_length=300, description="Text, owner/repo, web URL, family address or radar number (#123).")
     state: str = Field("", max_length=30, description="Aggregate or proposal/implementation state to filter on.")
     target: str = Field("", max_length=60, description="App id (faustus, links, silver, hoardhub…).")
@@ -561,12 +576,37 @@ def _source_references(s: Services, a: SourceReferencesArgs) -> dict:
 
 
 def _review_source(s: Services, a: ReviewArgs) -> dict[str, Any]:
+    src = s.store.source(a.source_id)
     try:
-        return s.store.record_review(**a.model_dump(), by=_actor(s))
+        out = s.store.record_review(**a.model_dump(exclude={"propose"}), by=_actor(s))
     except KeyError as exc:
         raise DarwinError("not_found", "No such discovery.") from exc
     except ValueError as exc:
         raise DarwinError("review_conflict", str(exc)) from exc
+    if a.propose:
+        out["proposals"] = [_route(s, src, p.target, p.reason.strip() or a.note.strip()) for p in a.propose]
+    return out
+
+
+def _route(s: Services, src: dict[str, Any], target: str, reason: str) -> dict[str, Any]:
+    """The proposal of ``src`` for ``target``, created pending when there is none. An existing one keeps its state."""
+    actor = _actor(s)
+    pid = s.store.upsert_proposal(key=f"{src['key']}->{target}", source_id=src["id"], target=target, state=None, reason=reason,
+                                  origin=f"owner:{actor}" if _caller.get() == "ui" else "agent", by=actor)
+    return s.store.one("SELECT id, source_id, target, state, reason FROM proposals WHERE id=?", (pid,))
+
+
+def _review_routes(s: Services, a: ReviewRoutesArgs) -> dict[str, Any]:
+    found = [r for r in returns.routes(s.store) if (not a.source_ids or r["source_id"] in a.source_ids)
+             and (not a.target or a.target in r["targets"])]
+    page = found[a.offset:a.offset + a.limit]
+    if not a.apply:
+        return {"total": len(found), "items": page}
+    created = []
+    for r in page:
+        src = s.store.source(r["source_id"])
+        created += [_route(s, src, t, r["reason"]) for t in r["targets"] if not a.target or t == a.target]
+    return {"total": len(found), "created": created}
 
 
 def _source_pin(s: Services, a: SourcePinArgs) -> dict[str, Any]:
@@ -829,6 +869,10 @@ TOOLS: list[Tool] = [
     Tool("darwin_review_source", _d("Record or reopen an exploration with its conclusion. Keeps all proposals and deliveries.",
                                     "sin_accion retires a generic pending radar entry only. New captures return the source to revisar."),
          ReviewArgs, ann(), _review_source),
+    Tool("darwin_review_routes", _d("Reviews whose conclusion names an app («Vulcan · Adaptar. …») that has no proposal for them: work nobody sees in a queue. "
+                                    "apply=true turns them into pending proposals.", "Pass propose in darwin_review_source to do it when the review is written.",
+                                    "conclusiones sin propuesta, revisiones con destino, pendientes ocultos"),
+         ReviewRoutesArgs, ann(idempotent=True), _review_routes),
     Tool("darwin_pin_source", _d("Read a discovery's pin, or set it for the pinned history filter."),
          SourcePinArgs, ann(idempotent=True), _source_pin),
     Tool("darwin_discovery_brief", _d("Read a discovery brief in Markdown with its source, proposals and deliveries."),

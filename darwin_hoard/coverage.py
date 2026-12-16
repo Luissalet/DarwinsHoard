@@ -6,8 +6,9 @@ does, while its description is prose that mentions everything around it (a Blend
 editor, a floorplan tool that reads a repository is not a repository manager). A word that names nodes in many apps says
 nothing about any of them, so it is left out of the count. The verdict is one of:
 
-* ``covered``: one app's capabilities or tools carry at least half of the words (three or more) and at least one of the
-  matching nodes is live, tested or marked implemented with evidence;
+* ``covered``: one app's capabilities or tools carry at least half of the words (three or more), two of them in the same
+  node (an app with hundreds of tools has every word somewhere), and at least one of the matching nodes is live, tested or
+  marked implemented with evidence;
 * ``partial``: some app matches two or more words, but not enough, or only by its declared manifest;
 * ``gap``: no app matches two words.
 
@@ -20,7 +21,7 @@ from collections import Counter
 from typing import Any, Optional
 
 from .backing import all_backing, is_backed
-from .tree import ALIASES, STOPWORDS, folded
+from .tree import STOPWORDS, aliases_of, folded
 
 #: Words that say nothing about what a project does.
 GENERIC = {"https", "http", "github", "com", "www", "repo", "repos", "repository", "project", "projects", "open", "source", "free",
@@ -31,6 +32,9 @@ GENERIC = {"https", "http", "github", "com", "www", "repo", "repos", "repository
            "mira", "aqui", "html", "readme", "main", "master", "tree", "blob", "issues", "pull", "status", "stars", "star", "fork"}
 MAX_TERMS = 12
 
+#: Short words that do say what something is about.
+SHORT = {"voz", "pdf", "ocr", "gif", "tts", "stt", "cad", "stl", "gpu", "svg", "csv", "3d", "mcp", "nfc", "qr"}
+
 #: A word that names nodes in this many apps (or in this share of them) is furniture, not a subject: «code», «text»,
 #: «read». It is reported with the verdict but it never counts towards covered or partial.
 COMMON_APPS = 6
@@ -39,10 +43,11 @@ COMMON_SHARE = 0.15
 
 def terms_of(text: str, max_terms: int = MAX_TERMS) -> list[str]:
     """The most frequent distinctive words of a text, each with its alias translations, most frequent first."""
-    words = [w for w in re.findall(r"[a-z][a-z0-9]+", folded(text)) if len(w) >= 4 and w not in STOPWORDS and w not in GENERIC]
+    words = [w for w in re.findall(r"[a-z0-9]+", folded(text))
+             if (w in SHORT or (len(w) >= 4 and w[0].isalpha())) and w not in STOPWORDS and w not in GENERIC]
     out: list[str] = []
     for w, _ in Counter(words).most_common(max_terms):
-        for t in [w, *ALIASES.get(w, "").split()]:
+        for t in [w, *aliases_of(w)]:
             if t and t not in out and t not in GENERIC:
                 out.append(t)
     return out[: max_terms * 2]
@@ -109,30 +114,37 @@ def classify(store, *, source_id: Optional[int] = None, text: str = "", exclude_
                                "common": sorted(hit & common)})
     # words and their aliases count once: «voz» and «voice» are the same idea
     groups = _groups(terms)
-    # a group only counts when at least one of its words is not furniture
-    counted = [g for g in groups if g - common]
+    # a group only counts through words that are not furniture: «tablas» is not answered by an app full of «data»
+    counted = [g - common for g in groups if g - common]
     ranked = []
     for e in per_app.values():
         covered_groups = sum(1 for g in counted if g & e["terms"])
         if not covered_groups:      # it only shares furniture words with the text: not a candidate
             continue
+        tight = max(sum(1 for g in counted if g & set(n["matched"])) for n in e["nodes"])
         strong = any(n["backed"] or n["evidence"] in ("viva", "probada") for n in e["nodes"])
         e["nodes"].sort(key=lambda n: (-len(n["matched"]), not n["backed"], n["level"] != "capability", n["name"]))
         ranked.append({"app_id": e["app_id"], "matched_groups": covered_groups, "of": len(counted), "terms": sorted(e["terms"]),
-                       "strong_evidence": strong, "nodes": e["nodes"][:8]})
+                       "strong_evidence": strong, "in_one_node": tight, "nodes": e["nodes"][:8]})
     ranked.sort(key=lambda a: (-a["matched_groups"], not a["strong_evidence"], a["app_id"]))
     out["apps"] = ranked[:6]
     out["common_terms"] = sorted(t for t in terms if t in common)
+    # a gap is only as good as the words it was asked with: say which ones no node of the tree is called after
+    strange = [g for g in groups if not g & reach.keys()]
+    out["unmatched_terms"] = [t for t in terms if any(t in g for g in strange)]
     best = ranked[0] if ranked else None
-    if best and best["matched_groups"] >= max(3, -(-len(counted) // 2)) and best["strong_evidence"]:
+    if best and best["matched_groups"] >= max(3, -(-len(counted) // 2)) and best["strong_evidence"] and best["in_one_node"] >= 2:
         out["verdict"] = "covered"
         out["reason"] = f"{best['app_id']} matches {best['matched_groups']} of {len(counted)} ideas with live or tested nodes."
     elif best and best["matched_groups"] >= 2:
         out["verdict"] = "partial"
         out["reason"] = (f"{best['app_id']} matches {best['matched_groups']} of {len(counted)} ideas"
-                         + ("" if best["strong_evidence"] else ", only by what its manifest declares") + ".")
+                         + ("" if best["strong_evidence"] else ", only by what its manifest declares")
+                         + ("" if best["in_one_node"] >= 2 else ", each in a different tool") + ".")
     else:
         out["reason"] = "No app matches two of its ideas."
+        if 2 * len(strange) > len(groups):
+            out["reason"] += f" {len(strange)} of its {len(groups)} words name nothing in the tree: try others before calling it a gap."
     return out
 
 
@@ -140,7 +152,7 @@ def _groups(terms: list[str]) -> list[set[str]]:
     """Each original word with its alias translations, as one group."""
     groups: list[set[str]] = []
     for t in terms:
-        aliases = set(ALIASES.get(t, "").split())
+        aliases = set(aliases_of(t))
         for g in groups:
             if t in g or g & aliases:
                 g.add(t)

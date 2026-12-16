@@ -44,7 +44,23 @@ ALIASES = {
     "agente": "agent", "programar": "coding code", "programacion": "coding code", "memoria": "memory", "escribir": "writing",
     "escritura": "writing", "presentaciones": "slides presentation", "diapositivas": "slides", "datos": "data", "tablas": "table data",
     "graficos": "chart", "voces": "voice tts", "imagenes": "image", "modelo": "model", "local": "local", "web": "web",
+    "persona": "people person contact", "familia": "family", "relacion": "relation relationship", "factura": "invoice bill receipt",
+    "recibo": "receipt bill invoice", "proveedor": "merchant supplier", "gasto": "expense spending", "pago": "payment",
+    "reanudar": "resume", "flujo": "flow workflow", "tarea": "task", "pagina": "page", "unir": "merge join", "receta": "recipe",
+    "casa": "home house", "habitacion": "room", "plano": "floorplan plan", "oferta": "offer job", "noticia": "news", "viaje": "trip travel",
+    "pedido": "order shipment", "silueta": "silhouette", "color": "color colour", "pintar": "paint color", "capitulo": "chapter",
+    "personaje": "character", "escena": "scene", "subtitulo": "subtitle captions", "cronologia": "timeline", "aviso": "alert notification",
+    "copia": "backup copy", "carpeta": "folder", "plantilla": "template", "entrevista": "interview", "examen": "exam quiz",
+    "combate": "battle", "figura": "figure model", "textura": "texture", "malla": "mesh", "impresion": "print", "pieza": "part piece",
 }
+
+
+def aliases_of(word: str) -> list[str]:
+    """The English tokens of a folded Spanish word, also when it comes in plural."""
+    for form in (word, word[:-2] if word.endswith("es") else "", word[:-1] if word.endswith("s") else ""):
+        if form and form in ALIASES:
+            return ALIASES[form].split()
+    return []
 
 
 STOPWORDS = {"donde", "hacemos", "hace", "hacen", "que", "quien", "quienes", "cual", "tenemos", "tiene", "ya", "como", "para", "por",

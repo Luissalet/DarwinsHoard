@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
-from . import replies
+from . import replies, returns
 from .canon import canonical_url, family_key, repo_key, source_key
 from .store import OPEN_GAP_SQL, Store
 
@@ -103,8 +103,10 @@ def proof_of(deliveries: list[dict[str, Any]]) -> str:
     return "documentos"
 
 
-def follow_up(row: dict, proposals: list[dict], deliveries: list[dict], target: str = "") -> dict:
-    """Separate evidence of exploration from work outstanding on specific proposals."""
+def follow_up(row: dict, proposals: list[dict], deliveries: list[dict], target: str = "",
+              returned: Optional[dict] = None) -> dict:
+    """Separate evidence of exploration from work outstanding on specific proposals. ``returned`` is what
+    :func:`returns.since_decision` found for this source: settled, and sent again afterwards."""
     record = (row.get("meta") or {}).get("review") or {}
     verdict = record.get("verdict")
     has_target = any(p.get("target") for p in proposals)
@@ -147,9 +149,11 @@ def follow_up(row: dict, proposals: list[dict], deliveries: list[dict], target: 
             actions.add("implementar")
     if any(d["implementation"] == "integrada" and d["verification"] != "probada" for d in deliveries):
         actions.add("verificar")
+    if returned and not remaining and stage in ("revisada", "con_decision"):
+        stage = "vuelve"
     if not actions and stage in ("revisada", "con_decision"):
         actions.add("resuelta")
-    return {"stage": stage, "record": record, "actions": sorted(actions),
+    return {"stage": stage, "record": record, "actions": sorted(actions), "returned": returned,
             "open_ids": [p["id"] for p in remaining],
             "pending_targets": sorted({p["target"] for p in remaining if p.get("target")}),
             "superseded_ids": superseded}
@@ -211,13 +215,14 @@ def find(store: Store, *, queue: str = "", query: str = "", state: str = "", tar
     props = _by_source(store, "SELECT source_id, id, target, capability_key, state, reason, origin, agora_space, agora_task FROM proposals", ids)
     dels = _by_source(store, "SELECT source_id, id, proposal_id, target, capability_key, implementation, verification, commit_sha, relation, "
                              "evidence FROM deliveries", ids)
+    again = returns.since_decision(store, ids)
     items = []
     for r in rows:
         p, d = props.get(r["id"], []), dels.get(r["id"], [])
         agg = _aggregate(p, d)
         if state and state != agg and state not in {x["state"] for x in p} and state not in {x["implementation"] for x in d}:
             continue
-        follow = follow_up(r, p, d, target)
+        follow = follow_up(r, p, d, target, again.get(r["id"]))
         if queue and queue != follow["stage"] and queue not in follow["actions"]:
             continue
         items.append({**_summary(r, p, d, agg), "follow_up": follow})
@@ -304,7 +309,9 @@ def genealogy(store: Store, *, source_id: Optional[int] = None, key: str = "", r
     for cap in caps:
         cap["reply"] = replies.describe(cap, store)
     reviews = [h for h in store.history_of("sources", sid) if h["field"] == "review"]
-    return {"follow_up": follow_up(src, props, dels), "reviews": reviews,
+    routes = returns.routes(store, sid)
+    return {"follow_up": follow_up(src, props, dels, returned=returns.since_decision(store, [sid]).get(sid)), "reviews": reviews,
+            "review_route": routes[0] if routes else None,
             "proof": proof_of(dels), "source": src, "aliases": aliases, "state": agg, "captures": caps, "ideas": ideas, "proposals": props,
             "deliveries": dels, "fitness": fitness, "comments": comments, "own_comments": len(own)}
 
@@ -341,6 +348,9 @@ def overview(store: Store) -> dict[str, Any]:
     for sid in ids:
         a = _aggregate(props.get(sid, []), dels.get(sid, []))
         agg[a] = agg.get(a, 0) + 1
+    again = returns.since_decision(store, ids)
+    counts["returned"] = len(again)
+    counts["reviews_without_proposal"] = len(returns.routes(store))
     return {"counts": counts, "sources_by_state": agg, "proposals_untargeted": untargeted,
             "radar_missing": store.get_meta("radar_missing", []), "proposals_by_state": by_state, "deliveries_by_implementation": by_impl,
             "deliveries_by_verification": by_verif, "deliveries_by_ancestry": by_ancestry,

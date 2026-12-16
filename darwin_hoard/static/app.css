@@ -54,6 +54,10 @@ main { padding: 16px 18px; }
 .review-box { margin: 12px 0; border-left: 3px solid var(--hoard-accent); padding: 6px 12px; background: var(--hoard-deep); }
 .review-box .review-line { font-size: 14px; margin-bottom: 4px; }
 .review-box details { margin-top: 6px; }
+.returned-box { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--hoard-accent); border-radius: 8px; overflow-wrap: anywhere; }
+.returned-box p { margin: 4px 0; }
+.returned-box ul { margin: 4px 0 8px; padding-left: 18px; }
+.returned-box .inline-form { flex-wrap: wrap; align-items: center; }
 .review-box input { flex: 1 1 180px; min-width: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .filters #f-q, .filters #cap-q { flex: 1 1 260px; }

@@ -249,6 +249,7 @@ $('btn-tree-refresh').addEventListener('click', async () => {
 // ------------------------------------------------------------------ history
 
 const reviewLabels = {
+  vuelve: label('Vuelve a aparecer', 'Seen again'),
   sin_revision: label('Sin revisión acreditada', 'No review evidence'), revisar: label('Volver a revisar', 'Review again'),
   faltan_datos: label('Faltan datos', 'Missing evidence'), con_decision: label('Con decisión previa', 'Prior decision'),
   revisada: label('Revisada', 'Reviewed'), decidir: label('Por decidir', 'Decide'),
@@ -261,6 +262,29 @@ function reviewLine(f) {
   const badges = [f.stage, ...f.actions].map(k => esc(reviewLabels[k] || k));
   return `<div class="review-line">${badges.join(' · ')}</div>`;
 }
+function returnedBox(g) {
+  const r = g.follow_up.returned;
+  if (!r) return '';
+  const closed = g.proposals.filter(p => p.target && ['cubierta', 'descartada', 'aplazada'].includes(p.state));
+  return `<div class="returned-box"><b>${label('Vuelve a aparecer', 'Seen again')}</b>
+    <p>${label('Decidido el', 'Decided on')} ${when(r.decided_at)}. ${r.count === 1 ? label('Desde entonces ha llegado una vez más.', 'It has arrived once more since.') : `${label('Desde entonces ha llegado', 'It has arrived')} ${r.count} ${label('veces más.', 'more times since.')}`}</p>
+    <ul>${r.captures.map(c => `<li>${when(c.at)} · ${esc(CHANNEL_LABEL[c.channel] || c.channel)}${c.said ? `: ${esc(c.said)}` : ''}</li>`).join('')}</ul>
+    <div class="inline-form">${closed.map(p => `<button class="btn small" type="button" data-reopen="${p.id}">${label('Reabrir para', 'Reopen for')} ${esc(appName(p.target))}</button>`).join('')}
+      <button class="btn small ghost" type="button" id="keep-decision">${label('Mantener la decisión', 'Keep the decision')}</button></div></div>`;
+}
+function routeBox(route) {
+  if (!route) return '';
+  return `<div class="returned-box"><b>${label('Esta conclusión pide trabajo', 'This conclusion asks for work')}</b>
+    <p>${esc(route.reason)}</p><div class="inline-form">${route.targets.map(appChip).join('')}
+      <button class="btn small" type="button" id="route-review">${route.targets.length > 1 ? label('Crear las propuestas', 'Create the proposals') : label('Crear la propuesta', 'Create the proposal')}</button></div></div>`;
+}
+function bindReturned(el, id, g) {
+  const then = async (work, done) => { try { await work(); toast(done); if (state.selected === id) await openDetail(id, { preserveDrafts: true }); loadHistory(); } catch (e) { fail(e); } };
+  const news = () => (g.follow_up.returned?.captures || []).map(c => `${when(c.at)} ${CHANNEL_LABEL[c.channel] || c.channel}${c.said ? `: ${c.said}` : ''}`).join(' · ').slice(0, 900);
+  el.querySelectorAll('[data-reopen]').forEach(b => b.addEventListener('click', () => then(() => call('darwin_set_state', { entity: 'proposals', id: +b.dataset.reopen, field: 'state', value: 'pendiente', note: `${label('Vuelve a aparecer', 'Seen again')}: ${news()}` }), label('Propuesta reabierta.', 'Proposal reopened.'))));
+  $('keep-decision')?.addEventListener('click', () => then(() => call('darwin_review_source', { source_id: id, captures: g.source.captures, revision: g.follow_up.record.revision || 0, verdict: 'revisada', note: `${label('Se mantiene la decisión tras volver a aparecer', 'Decision kept after being seen again')}: ${news()}` }), label('Decisión mantenida.', 'Decision kept.')));
+  $('route-review')?.addEventListener('click', () => then(() => call('darwin_review_routes', { source_ids: [id], apply: true }), label('Propuestas creadas.', 'Proposals created.')));
+}
 function reviewPanel(g) {
   const f = g.follow_up;
   if (!f) return '';
@@ -271,6 +295,8 @@ function reviewPanel(g) {
     ${f.pending_targets.length ? `<div>${label('Trabajo abierto en', 'Open work in')} ${f.pending_targets.map(appChip).join('')}</div>` : ''}
     ${f.record.at ? `<p>${esc(reviewLabels[f.record.verdict])} · ${whenFull(f.record.at)}<br>${esc(f.record.note)}</p>` : ''}
     ${f.record.at && f.record.captures !== g.source.captures ? `<p>${label('Han cambiado las apariciones desde la última revisión.', 'Captures have changed since the last review.')}</p>` : ''}
+    ${returnedBox(g)}
+    ${routeBox(g.review_route)}
     <div class="meta">${label('La revisión conserva las decisiones por app y las entregas. Sin actuación retira solo el pendiente genérico del radar.', 'Reviews keep app decisions and deliveries. No action retires only a generic pending radar item.')}</div>
     <form class="inline-form" id="review-form">
       <select aria-label="${label('Resultado', 'Outcome')}" id="review-verdict">${options.join('')}</select>
@@ -461,6 +487,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
         <darwin-related uri="hoard://darwin/source/${id}" item-title="${esc(title)}" lang="${label('es', 'en')}" limit="6"
           private-label="${label('Elemento privado: no se consulta la memoria.', 'Private item: the memory is not asked.')}"></darwin-related></div>`;
     }
+    bindReturned(el, id, g);
     $('review-form')?.addEventListener('submit', async event => {
       event.preventDefault();
       const form = event.currentTarget;
