@@ -149,8 +149,11 @@ def follow_up(row: dict, proposals: list[dict], deliveries: list[dict], target: 
             actions.add("implementar")
     if any(d["implementation"] == "integrada" and d["verification"] != "probada" for d in deliveries):
         actions.add("verificar")
-    if returned and not remaining and stage in ("revisada", "con_decision"):
-        stage = "vuelve"
+    if returned and not remaining:
+        if stage in ("revisada", "con_decision"):
+            stage = "vuelve"
+        else:                        # already back for review: it still belongs in the queue of what was sent again
+            actions.add("vuelve")
     if not actions and stage in ("revisada", "con_decision"):
         actions.add("resuelta")
     return {"stage": stage, "record": record, "actions": sorted(actions), "returned": returned,

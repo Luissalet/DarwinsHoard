@@ -60,6 +60,16 @@ def test_reopening_or_keeping_the_decision_takes_it_out_of_the_queue(store):
     assert query.find(store, queue="decidir")["total"] == 1
 
 
+def test_a_reviewed_discovery_sent_again_is_in_both_queues(store):
+    past = time.time() - 5000
+    sid = store.upsert_source(repo="o/reviewed", seen_at=past)
+    store.upsert_proposal(key="p", source_id=sid, target="vulcan", state="cubierta", origin="agent", by="agent")
+    store.record_review(sid, "revisada", "Ya lo hace", store.source(sid)["captures"], 0, "agent")
+    _seen(store, sid, "wa:9", time.time() + 60)
+    for queue in ("revisar", "vuelve"):
+        assert [i["id"] for i in query.find(store, queue=queue)["items"]] == [sid]
+
+
 def test_a_conclusion_that_names_an_app_becomes_its_proposal_once(store):
     sid = store.upsert_source(repo="o/rooms")
     src = store.source(sid)
