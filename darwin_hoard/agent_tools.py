@@ -8,7 +8,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from . import backing, brief, coverage, harnesses, memory, mopple_shadow, query, reconcile, replies, returns, skill_impacts, suit_seeds, suits, tree, views, watches
+from . import APP_ID, __version__, backing, brief, coverage, harnesses, memory, mopple_shadow, query, reconcile, replies, returns, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
 from . import hypotheses
 from .errors import DarwinError
@@ -854,6 +854,8 @@ TOOLS: list[Tool] = [
          SkillImpactArgs, ann(read_only=True), lambda s, a: s.skill_impacts(**a.model_dump()), capped=False),
     Tool("darwin_skill_impact_link", _d("Document which published skill a delivery improves and how, or remove that association with on=false. Preserves commit evidence; does not edit the skill or claim it was tested."),
          SkillImpactLinkArgs, ann(idempotent=True), lambda s, a: skill_impacts.link(s.store, s.config, **a.model_dump())),
+    Tool("darwin_link_health", _d("Check that Darwin answers tool calls. Reads nothing from the history.", "", "comprobar la conexión, sonda"),
+         Empty, ann(read_only=True), lambda s, a: {"ok": True, "app": APP_ID, "version": __version__}),
     Tool("darwin_overview", _d("Overview: how many discoveries, proposals per state, deliveries, captures per channel, apps with most proposals, last imports, "
                                "and how many days the WhatsApp chat has gone without being read (whatsapp.days_without_sync)."),
          Empty, ann(read_only=True), lambda s, a: {**query.overview(s.store), "whatsapp": s.sync_status()}),
@@ -1081,8 +1083,9 @@ TOOLS: list[Tool] = [
                                "No cookie values are ever returned.", "cuentas, sesiones, conectar instagram, conectar x"),
          Empty, ann(read_only=True), lambda s, a: s.accounts(), timeout_s=30),
     Tool("darwin_account_login", _d("Open Links' sign-in window for a site on the account holder's computer; the account holder signs in and the session is kept.",
-                                    "Never ask for or type a password.", "conectar cuenta, iniciar sesión"),
-         LoginArgs, ann(), lambda s, a: s.account_login(a.site, finish=a.finish, cancel=a.cancel), timeout_s=60),
+                                    "OPENS A WINDOW on the desktop (annotation opensWindow): only when the person asked to sign in. Never ask for or type a password.",
+                                    "conectar cuenta, iniciar sesión"),
+         LoginArgs, {**ann(), "opensWindow": True}, lambda s, a: s.account_login(a.site, finish=a.finish, cancel=a.cancel), timeout_s=60),
     Tool("darwin_read_posts", _d("Read the social posts behind discoveries (X, Instagram, Threads…) with the signed-in sessions and link the repositories and links inside.",
                                  "Each post is read once; a login wall stops the run and names the site. A reel or video post is also digested by Links "
                                  "(a few per run): the digest becomes the source's summary and the repositories it names are linked.",

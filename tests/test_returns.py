@@ -81,6 +81,12 @@ def test_a_conclusion_that_names_an_app_becomes_its_proposal_once(store):
     assert store.one("SELECT COUNT(*) AS n FROM proposals")["n"] == 2
 
 
+def test_the_tool_that_opens_a_window_says_so_and_health_reads_nothing():
+    tools = {t["name"]: t for t in agent_tools.tool_catalog()}
+    assert [n for n, t in tools.items() if t["annotations"].get("opensWindow")] == ["darwin_account_login"]
+    assert agent_tools.call_tool(None, "darwin_link_health", {})["ok"] is True
+
+
 def test_a_review_can_create_its_proposals_when_it_is_written(store):
     sid = store.upsert_source(repo="o/x")
 

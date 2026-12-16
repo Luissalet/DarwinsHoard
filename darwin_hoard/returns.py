@@ -24,7 +24,7 @@ ASKS_WORK = ("prioridad", "adaptar", "contrastar", "priority", "adapt", "contras
 KEEPS = ("conservar", "sin evidencia", "corregir", "keep", "no evidence", "correct")
 #: Names people write that are not the app's own name.
 ALSO_CALLED = {"agora": "hoardhub", "hub": "hoardhub", "hoard hub": "hoardhub", "writers": "writer", "home": "homehoard",
-               "kinect": "kinect-hoard", "cook": "cookhoard", "gamer": "gamerhoard", "faustus": "faustus"}
+               "kinect": "kinect-hoard", "blood arrows": "blood-arrows", "cook": "cookhoard", "gamer": "gamerhoard", "faustus": "faustus"}
 
 
 def _chunks(ids: Iterable[int]) -> Iterable[list[int]]:
