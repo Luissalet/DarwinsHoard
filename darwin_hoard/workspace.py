@@ -116,13 +116,21 @@ def activate(data_dir: Path, mopple_dir: Path):
     data_dir.mkdir(parents=True, exist_ok=True)
     local = data_dir / "darwin.db"
     central = (mopple_dir / "mopple.db").resolve(strict=True)
+    # Mopple's CLI and scheduler use this same process lock. An importer
+    # already reading the local snapshot must finish before the cutover.
+    with closing(sqlite3.connect(central.with_suffix(".darwin.lock"), timeout=0)) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        return _activate(local, central, SCHEMA)
+
+
+def _activate(local, central, schema):
     marker = local.with_suffix(".mopple.json")
     profile = uuid.uuid4().hex
     config = {"profile": profile, "database": str(central)}
     with closing(sqlite3.connect(":memory:")) as src, closing(sqlite3.connect(
             central.as_uri() + "?mode=rw", uri=True, timeout=10)) as dst:
         src.row_factory = sqlite3.Row
-        src.executescript(SCHEMA)
+        src.executescript(schema)
         expected = _layout(src)
         if local.exists():
             with closing(sqlite3.connect(local.resolve().as_uri() + "?mode=ro", uri=True)) as origin:

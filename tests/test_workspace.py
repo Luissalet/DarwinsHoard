@@ -57,6 +57,11 @@ def test_round_trip(tmp_path, central):
 
 def test_conflict_and_no_silent_fallback(tmp_path, central):
     path = tmp_path / "darwin.db"
+    with closing(sqlite3.connect(central / "mopple.darwin.lock")) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            activate(tmp_path, central)
+        assert not path.with_suffix(".mopple.json").exists()
     assert activate(tmp_path, central) == 0
     with closing(Store(path)) as a, closing(Store(path)) as b:
         a.set_meta("a", "new")
