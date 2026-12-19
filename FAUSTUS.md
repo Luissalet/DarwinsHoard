@@ -1,5 +1,11 @@
 # Darwin's Hoard — for Faustus and agents
 
+`darwin_overview` and `GET /api/overview` report `storage.backend`. With
+`mopple`, `revision` is the loaded workspace revision and `indexed` the last
+indexed revision. Use the existing Darwin tools for writes. Reopen Darwin
+if another writer has changed the workspace. A previous local database is
+an older snapshot.
+
 **Purpose:** before proposing, researching or building something, ask Darwin whether it was already seen, proposed, delivered or covered by another app.
 
 Pass complete Gittrend card URLs (`gittrend.io/repo/owner/project`) directly to `darwin_add`. They share the GitHub source key. Preserve the capture text, including spaces introduced by OCR.

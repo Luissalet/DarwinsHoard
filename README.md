@@ -1,5 +1,23 @@
 # Darwin's Hoard
 
+## Optional Mopple workspace
+
+Darwin normally uses its local database. A local Mopple store can hold the
+entire structured workspace while Darwin runs its relational queries in memory.
+The overview shows the stored and indexed revisions. Search refreshes independently.
+
+With Darwin and refresh jobs stopped, back up both data directories. Open the
+updated Mopple store once to initialize it. From the Darwin checkout run
+`python -m darwin_hoard.workspace DARWIN_DATA --activate MOPPLE_DATA`.
+The original database stays untouched. Keep `darwin.mopple.json` with the profile.
+If the store is unavailable Darwin refuses to open. Only one writer is supported.
+
+For an offline recovery copy, run
+`python -m darwin_hoard.workspace DARWIN_DATA --export NEW_FOLDER/darwin.db`
+in an existing empty destination folder. Use that folder as a separate local profile.
+The previous local file predates subsequent edits. Export does not move the
+Mopple refresh source back to that file.
+
 A local app that keeps every discovery that could improve Faustus or one of the Hoards (a GitHub repository, an article, a paper, a reel, a loose idea) together with its source, the proposals made for each app, what was delivered, and the capability tree of the whole family.
 
 Paste a Gittrend link (`gittrend.io/repo/owner/project`) or read one from a screenshot to reuse the GitHub discovery and keep the original message. OCR completes a shortened name only when a single repository matches.

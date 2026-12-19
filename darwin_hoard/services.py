@@ -852,4 +852,5 @@ class Services:
         counts = self.store.counts()
         return {"sources": counts["sources"], "proposals": counts["proposals"], "capabilities": counts["capabilities"],
                 "tree_refreshed_at": self.store.get_meta("tree_refreshed_at"), "version": __version__,
+                "storage": self.store.storage_status(),
                 "knowledge": {**self.shadow.summary(str(self.settings.get("knowledge.backend") or "local")), **self.mopple_read.summary()}}

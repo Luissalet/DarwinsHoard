@@ -1,5 +1,23 @@
 # Darwin's Hoard
 
+## Almacenamiento opcional en Mopple
+
+Darwin usa una base local por defecto. También puede guardar todas las tablas
+en Mopple y ejecutar las consultas en memoria. El resumen muestra la revisión
+guardada y si el índice está al día. El índice se actualiza por separado.
+
+Detén Darwin y las actualizaciones, guarda una copia de ambas carpetas de datos
+y abre una vez el almacén actualizado de Mopple. Desde Darwin ejecuta
+`python -m darwin_hoard.workspace DATOS_DARWIN --activate DATOS_MOPPLE`.
+El archivo original queda intacto. Conserva `darwin.mopple.json` en el perfil.
+Si el almacén falta, Darwin rechaza la apertura. Usa un solo proceso de escritura.
+
+Para recuperar una copia local con los cambios más recientes, detén Darwin,
+crea una carpeta vacía y ejecuta
+`python -m darwin_hoard.workspace DATOS_DARWIN --export CARPETA_NUEVA/darwin.db`.
+Puedes abrir esa carpeta como perfil local independiente. La exportación
+mantiene la fuente de actualización de Mopple en el almacén central.
+
 Aplicación local que guarda cada hallazgo que pueda mejorar Faustus o uno de los Hoards (un repositorio de GitHub, un artículo, un paper, un reel, una idea suelta) junto con su fuente, las propuestas hechas para cada app, lo entregado y el árbol de capacidades de toda la familia.
 
 Al pegar un enlace de Gittrend (`gittrend.io/repo/autor/proyecto`) o leerlo en una captura, Darwin lo reúne con la ficha de GitHub y conserva el mensaje original. Si el nombre aparece cortado, el OCR solo lo completa cuando existe una única coincidencia.

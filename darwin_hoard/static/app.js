@@ -139,6 +139,14 @@ async function loadOverview() {
   loadAccounts(); postsStatus();
   try {
     const ov = await api('/api/overview');
+    const storage = ov.storage;
+    $('storage-status').hidden = storage?.backend !== 'mopple';
+    if (storage?.backend === 'mopple') {
+      const index = storage.indexed === storage.revision
+        ? label('Índice al día', 'Index up to date')
+        : label('Actualización del índice pendiente', 'Index update pending');
+      $('storage-status').textContent = 'Mopple · ' + label('Revisión ', 'Revision ') + storage.revision + ' · ' + index;
+    }
     const c = ov.counts;
     waGap(ov.whatsapp);
     $('kpis').innerHTML = [

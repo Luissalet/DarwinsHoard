@@ -26,6 +26,7 @@ from typing import Any, Iterable, Iterator, Optional
 
 from .canon import canonical_url, repo_of, source_key
 from .errors import DarwinError
+from . import workspace
 
 PROPOSAL_STATES = ("pendiente", "investigando", "debatida", "aceptada", "aplazada", "descartada", "cubierta")
 IMPLEMENTATION_STATES = ("sin_implementar", "parcial", "integrada", "sustituida")
@@ -188,11 +189,20 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
+        binding = workspace.binding(self.path)
+        self._conn = sqlite3.connect(":memory:" if binding else str(self.path), check_same_thread=False,
+                                     isolation_level=None, uri=bool(binding), timeout=10)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self.workspace = None
+        if binding:
+            try:
+                self.workspace = workspace.Projection(self._conn, binding)
+            except BaseException:
+                self._conn.close()
+                raise
         with self.tx() as connection:
             step_columns = {column["name"] for column in connection.execute("PRAGMA table_info(hypothesis_steps)")}
             if "outcome" not in step_columns:
@@ -219,18 +229,32 @@ class Store:
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                if self.workspace:
+                    self.workspace.check()
                 yield self._conn
+                changed = self.workspace and self.workspace.flush()
+                self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
                 raise
-            self._conn.execute("COMMIT")
+            if changed:
+                self.workspace.revision += 1
+
+    def storage_status(self):
+        with self._lock:
+            return self.workspace.status() if self.workspace else {"backend": "local"}
 
     def q(self, sql: str, args: Iterable[Any] = ()) -> list[dict[str, Any]]:
         with self._lock:
+            if self.workspace:
+                self.workspace.check()
             return [_row(r) for r in self._conn.execute(sql, tuple(args)).fetchall()]
 
     def one(self, sql: str, args: Iterable[Any] = ()) -> Optional[dict[str, Any]]:
         with self._lock:
+            if self.workspace:
+                self.workspace.check()
             return _row(self._conn.execute(sql, tuple(args)).fetchone())
 
     def configure_attribution(self, owner_label: str, legacy_ids: list[str], account: str = "") -> None:

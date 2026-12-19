@@ -354,7 +354,7 @@ def overview(store: Store) -> dict[str, Any]:
     again = returns.since_decision(store, ids)
     counts["returned"] = len(again)
     counts["reviews_without_proposal"] = len(returns.routes(store))
-    return {"counts": counts, "sources_by_state": agg, "proposals_untargeted": untargeted,
+    return {"counts": counts, "sources_by_state": agg, "proposals_untargeted": untargeted, "storage": store.storage_status(),
             "radar_missing": store.get_meta("radar_missing", []), "proposals_by_state": by_state, "deliveries_by_implementation": by_impl,
             "deliveries_by_verification": by_verif, "deliveries_by_ancestry": by_ancestry,
             "deliveries_verified_at": store.get_meta("deliveries_verified_at"), "captures_by_channel": by_channel, "targets": targets,
