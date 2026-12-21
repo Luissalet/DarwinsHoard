@@ -14,3 +14,14 @@ native/*.pdb
 .faustus/
 OBJETIVOS.md
 PENDIENTES.md
+
+# Local notes, run output and databases: never published
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.claude/
+.codex/
+.agora/
+node_modules/
