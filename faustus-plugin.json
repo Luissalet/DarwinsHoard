@@ -32,6 +32,7 @@
     "repository-alias-map"
   ],
   "x-family": {
+    "hosted": {"sleep": false},
     "link_check": {"health_tool": "darwin_link_health"},
     "isolated_instance": {
       "data_env": "DARWIN_DATA_DIR",
