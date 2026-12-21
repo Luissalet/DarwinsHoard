@@ -132,11 +132,27 @@ A node counts as backed only after `darwin_capability_mark` with at least one ev
 
 ## Running
 
-```
-Iniciar Darwin's Hoard.cmd
+Windows:
+
+```powershell
+git clone https://github.com/Luissalet/DarwinsHoard.git
+cd DarwinsHoard
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m darwin_hoard   # http://127.0.0.1:5233
 ```
 
-Start it from the Hoard Hub, or run `python -m darwin_hoard` after installing the dependencies in `requirements.txt`. Requires Python 3.11+. The Windows launcher creates a virtual environment and installs those dependencies on first use. Hoard Link is vendored in `darwin_hoard/hoard_link`.
+Linux and macOS:
+
+```sh
+git clone https://github.com/Luissalet/DarwinsHoard.git
+cd DarwinsHoard
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m darwin_hoard   # http://127.0.0.1:5233
+```
+
+Start it from the Hoard Hub, or run `python -m darwin_hoard` after installing the dependencies in `requirements.txt`. Requires Python 3.11+. On Windows, **Iniciar Darwin's Hoard.cmd** creates the environment and installs them on first use. Hoard Link is vendored in `darwin_hoard/hoard_link`.
 
 The standalone launcher prefers `http://127.0.0.1:5233` and leaves the browser closed by default. Use `--browser` to open it, or `--no-browser` or `HOARD_NO_BROWSER=1` to suppress opening it. `--host` sets the bind address. `--port` and `--data-dir` override `DARWIN_PORT` and `DARWIN_DATA_DIR`. Set `PORT_STRICT=1` to require the requested port. Data defaults to `data/`, with `darwin.db` (SQLite) and `settings.json` for the radar inputs, Faustus URL, chat, refresh intervals and Brain export.
 

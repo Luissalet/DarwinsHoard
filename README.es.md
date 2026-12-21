@@ -132,11 +132,27 @@ Un nodo cuenta como respaldado solo tras `darwin_capability_mark` con al menos u
 
 ## Cómo arrancarlo
 
-```
-Iniciar Darwin's Hoard.cmd
+Windows:
+
+```powershell
+git clone https://github.com/Luissalet/DarwinsHoard.git
+cd DarwinsHoard
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m darwin_hoard   # http://127.0.0.1:5233
 ```
 
-Arráncalo desde el Hoard Hub o ejecuta `python -m darwin_hoard` tras instalar las dependencias de `requirements.txt`. Requiere Python 3.11 o posterior. El iniciador de Windows crea un entorno virtual e instala esas dependencias en el primer uso. Hoard Link va incluido en `darwin_hoard/hoard_link`.
+Linux y macOS:
+
+```sh
+git clone https://github.com/Luissalet/DarwinsHoard.git
+cd DarwinsHoard
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m darwin_hoard   # http://127.0.0.1:5233
+```
+
+Arráncalo desde el Hoard Hub o ejecuta `python -m darwin_hoard` tras instalar las dependencias de `requirements.txt`. Requiere Python 3.11 o posterior. En Windows, **Iniciar Darwin's Hoard.cmd** crea el entorno y las instala la primera vez. Hoard Link va incluido en `darwin_hoard/hoard_link`.
 
 El iniciador independiente usa `http://127.0.0.1:5233` como dirección preferida y deja el navegador cerrado por defecto. Puedes abrirlo con `--browser` o impedir que se abra con `--no-browser` o `HOARD_NO_BROWSER=1`. `--host` indica la dirección de escucha. `--port` y `--data-dir` prevalecen sobre `DARWIN_PORT` y `DARWIN_DATA_DIR`. Usa `PORT_STRICT=1` para exigir el puerto indicado. Por defecto, `data/` contiene `darwin.db` (SQLite) y `settings.json` con los orígenes del radar, la URL de Faustus, el chat, los intervalos de refresco y la exportación al Brain.
 
