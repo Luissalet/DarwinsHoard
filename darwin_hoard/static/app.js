@@ -261,10 +261,11 @@ const reviewLabels = {
   aplazada: label('Aplazada', 'Deferred'), resuelta: label('Sin trabajo abierto', 'No open work'),
   sin_accion: label('Sin actuación', 'No action'), reabrir: label('Reabrir', 'Reopen'),
 };
-function reviewLine(f) {
+function reviewLine(f, short = false, state = '') {
   if (!f) return '';
-  const badges = [f.stage, ...f.actions].map(k => esc(reviewLabels[k] || k));
-  return `<div class="review-line">${badges.join(' · ')}</div>`;
+  const words = (keys) => keys.map((k) => esc(reviewLabels[k] || k)).join(', ');
+  if (short) return f.actions.length && words(f.actions) !== esc(state) ? `<span class="review-line" title="${words([f.stage])}">${words(f.actions)}</span>` : '';
+  return `<div class="review-line">${words([f.stage, ...f.actions])}</div>`;
 }
 function returnedBox(g) {
   const r = g.follow_up.returned;
@@ -381,7 +382,7 @@ async function loadHistory() {
     tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" data-hoard-thing="hoard://darwin/source/${i.id}" data-hoard-title="${esc(i.title || i.repo || i.url)}" tabindex="0" class="${state.selected === i.id ? 'sel' : ''}">
       <td class="num">${i.radar_no ?? ''}</td>
       <td><div class="t-title"><button type="button" class="discovery-link">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</button></div><div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
-      <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${reviewLine(i.follow_up)}${chip(i.state)}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
+      <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${chip(i.state)}${reviewLine(i.follow_up, true, STATE_LABEL[i.state])}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
       <td>${i.targets.map(appChip).join('')}</td>
       <td class="num">${i.captures}</td><td class="meta">${when(i.last_seen)}</td></tr>`).join('') || `<tr><td colspan="6" class="empty">${label('Nada con esos filtros.', 'Nothing with those filters.')}</td></tr>`;
     tb.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', async (event) => {
@@ -968,7 +969,7 @@ function gapOrigin(g) {
   const w = g.watch || {};
   if (!w.file) return '';
   const name = String(w.file).split(/[\\/]/).slice(-2).join('/');
-  return ` · <span title="${esc(w.file)}">${esc(name)}${w.section ? ' · ' + esc(String(w.section).slice(0, 70)) : ''}${w.line ? ' · línea ' + w.line : ''}</span>${w.classified === 'heuristic' ? ' · sin revisar por el modelo' : ''}`;
+  return `<span title="${esc(w.file)}">${[name, String(w.section || '').slice(0, 70), w.line ? `${label('línea', 'line')} ${w.line}` : ''].filter(Boolean).map(esc).join(', ')}</span>${w.classified === 'heuristic' ? `<span>${label('Sin revisar por el modelo', 'Not checked by the model')}</span>` : ''}`;
 }
 
 async function loadGaps({ reportError = true } = {}) {
@@ -1002,8 +1003,8 @@ async function loadGaps({ reportError = true } = {}) {
     document.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { confirm_ids: [+b.dataset.confirm] }); loadGaps(); } catch (e) { fail(e); } }));
     document.querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { dismiss_ids: [+b.dataset.dismiss] }); loadGaps(); } catch (e) { fail(e); } }));
     $('gaps-badge').hidden = !stale.length; $('gaps-badge').textContent = stale.length;
-    $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3 style="text-transform:none;font-size:15px;color:var(--hoard-text)">${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
-      ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta">${g.target ? 'Para ' + esc(appName(g.target)) + ' · ' : ''}${whenFull(g.created)}${g.watch?.condition ? ' · Se podrá cuando: ' + esc(g.watch.condition) : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
+    $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3>${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
+      ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta spaced">${g.target ? `<span>${label('Para', 'For')} ${esc(appName(g.target))}</span>` : ''}<span>${whenFull(g.created)}</span>${g.watch?.condition ? `<span>${label('Se podrá cuando:', 'Possible when:')} ${esc(g.watch.condition)}</span>` : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
     return true;
   } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
@@ -1371,7 +1372,7 @@ async function loadProposals() {
     bars($('p-counts'), PROPOSAL_STATES.filter((k) => r.state_counts[k]).map((k) => [k, r.state_counts[k], STATE_LABEL[k]]), (k) => { $('p-state').value = k; state.pPage = 0; loadProposals(); });
     const tb = $('p-list').querySelector('tbody');
     tb.innerHTML = r.items.map((p) => `<tr data-source="${p.source_id || ''}" tabindex="0" ${p.source_id ? `data-hoard-thing="hoard://darwin/source/${p.source_id}" data-hoard-title="${esc(p.title || p.repo || '')}"` : ''}>
-      <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? 'radar #' + p.radar_no + ' · ' : ''}${esc(p.url || '')}</div></td>
+      <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? `radar #${p.radar_no} ` : ''}${esc((p.url || '').replace(/^https?:\/\/(www\.)?/, ''))}</div></td>
       <td>${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}</td>
       <td><select data-pstate="${p.id}" aria-label="Estado">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select></td>
       <td class="next-work">${workCell(p)}</td>

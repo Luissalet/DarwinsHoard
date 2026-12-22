@@ -20,6 +20,7 @@ code, .mono { font-family: var(--hoard-mono); font-size: 12px; }
 .tabs .lang { width: calc(100% - 16px); margin: var(--hoard-4) 8px 0; }
 .tabs section + section { margin-top: var(--hoard-3); }
 .tabs h2 { padding: 4px 8px; font-size: var(--hoard-f0); line-height: 16px; font-weight: 500; color: var(--hoard-tinta-3); }
+.tab.active .badge { color: var(--hoard-tinta-2); }
 .tab.active { background: var(--hoard-elegido); color: var(--hoard-tinta); }
 .tab.active .h-ic { color: var(--hoard-acento-tinta); }
 .badge { font-size: var(--hoard-f0); color: var(--hoard-tinta-3); }
@@ -97,7 +98,14 @@ table.list, .table-wrap table { width: 100%; border-collapse: separate; border-s
 .st-descartada { color: var(--hoard-tinta-3); text-decoration: line-through; }
 .chip.fit { font-variant-numeric: tabular-nums; }
 .review-line { font-size: var(--hoard-f1); color: var(--hoard-tinta-3); }
-.list td:nth-child(3) .review-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.meta.spaced > span + span { margin-inline-start: var(--hoard-4); }
+@media (min-width: 761px) {
+  :is(#list, #p-list) td { padding-block: 3px; height: 32px; vertical-align: middle; }
+  #list td:nth-child(2), #p-list td:is(:nth-child(1), :nth-child(6)) { max-width: 0; width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #p-list td:is(:nth-child(1), :nth-child(6)) { width: 34%; }
+  :is(#list, #p-list) :is(.t-title, .t-sub) { display: inline; } :is(#list, #p-list) .t-sub { margin-inline-start: var(--hoard-2); }
+  #list td:nth-child(3), #p-list td:is(.next-work, :nth-child(5)) { white-space: nowrap; }
+}
 .op-detenida { color: var(--hoard-tinta-3); }
 
 /* The record of a discovery */
@@ -198,8 +206,9 @@ body.embed .d-app { grid-template: "c" minmax(0, 1fr) / minmax(0, 1fr); } body.e
   .dock > button { display: grid; justify-items: center; align-content: center; gap: 2px; height: 100%; border: 0; background: none; color: var(--hoard-tinta-2); font-size: 11.5px; line-height: 14px; cursor: pointer; } .dock .h-ic { width: 19px; height: 19px; } .dock > :is(.on, [aria-expanded='true']) { color: var(--hoard-tinta); } .dock > :is(.on, [aria-expanded='true']) .h-ic { color: var(--hoard-acento-tinta); }
   .brand-name { margin-inline-end: auto; } .quick-add { display: none; } .d-app .btn.mobile-discovery-add { min-height: 40px; margin: 0; }
   #views > .view { padding: var(--hoard-3) var(--hoard-3) var(--hoard-6); } :is(#view-inbox, #view-changes) > .filters { margin: calc(-1 * var(--hoard-3)) calc(-1 * var(--hoard-3)) var(--hoard-3); }
+  .d-app details > summary { min-height: 40px; line-height: 40px; } .dc-of a, .dc-links a { display: inline-block; padding-block: 11px; margin-block: -11px; }
   .btn.small { min-height: 40px; padding: 0 12px; } .chip.app { min-height: 24px; }
-  .filters > select { flex: 1 1 130px; max-width: none; } .filters :is(#f-q, #cap-q, #p-q) { flex: 1 1 100%; }
+  .filters > select { flex: 1 1 130px; max-width: none; } #view-proposals .filters { gap: 6px; } #view-proposals .filters > select { flex: 1 1 104px; } #p-work { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none !important; } #p-work > * { flex: none; } .filters :is(#f-q, #cap-q, #p-q) { flex: 1 1 100%; }
   table.list, table.list tbody { display: block; } table.list thead { display: none; }
   .list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--hoard-2); padding: 7px var(--hoard-3); border-bottom: 1px solid var(--hoard-linea-suave); } .list td { border: 0; padding: 0; } .list td.empty { grid-column: 1 / -1; padding: var(--hoard-3) 0; } .list tr.sel td:first-child { box-shadow: none; }
   #list td:is(:nth-child(1), :nth-child(4), :nth-child(5)), #list .review-line { display: none; } #list td:nth-child(2) { grid-column: 1 / -1; } #list td:nth-child(6) { align-self: center; }
