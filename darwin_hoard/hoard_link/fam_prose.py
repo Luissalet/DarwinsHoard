@@ -27,6 +27,7 @@ On the command line::
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
 import re
@@ -215,6 +216,7 @@ class _View:
                 self._split(block, n)
             block["last"] = len(self.sentences)
         self.speech = self._speech() if fiction else []
+        self._talks = [a for a, _ in self.speech]
         self.quoted = [] if fiction else [(m.start(), m.end()) for m in re.finditer(r"«[^«»\n]{2,600}»|“[^“”\n]{2,600}”|(?<!\w)\"[^\"\n]{2,600}\"(?!\w)", clean)]
 
     def _split(self, block: dict[str, Any], n: int) -> None:
@@ -266,7 +268,8 @@ class _View:
 
     def spoken(self, a: int, b: int) -> bool:
         middle = (a + b) // 2
-        return any(s <= middle < e for s, e in self.speech)
+        i = bisect.bisect_right(self._talks, middle) - 1
+        return i >= 0 and middle < self.speech[i][1]
 
     def told(self, sentence: dict[str, Any]) -> bool:
         """A sentence of the narrator's: in no line of dialogue."""
@@ -344,6 +347,8 @@ class _Reader:
                         b -= 1
                     if b <= a:
                         continue
+                    if not item.get("raw") and item.get("fix") is None and not self.in_one_block(a, b):
+                        continue                                           # words of two paragraphs are not one turn
                     if item.get("raw"):
                         self.add(rule["id"], a, b, raw=True, fix="")
                         continue
@@ -353,6 +358,11 @@ class _Reader:
                     if text is not None:
                         text = self.replacement(text, m, a, b)
                     self.add(rule["id"], a, b, fix=text, hint=item.get("hint"))
+
+    def in_one_block(self, a: int, b: int) -> bool:
+        blocks = self.view.blocks
+        i = bisect.bisect_right(blocks, a, key=lambda x: x["start"]) - 1
+        return i < 0 or a >= blocks[i]["end"] or b <= blocks[i]["end"]
 
     def placed(self, at: str, a: int, b: int) -> bool:
         view = self.view

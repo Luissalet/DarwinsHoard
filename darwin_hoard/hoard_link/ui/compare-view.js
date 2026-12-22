@@ -12,15 +12,15 @@ import { kit, paint, parse, previewOf, styled } from './gestures.js';
 const { el, icon, lang, reduced, shade, windowed } = kit;
 
 const TEXT = {
-  es: { before: 'Antes', after: 'Después', together: 'Juntos', sides: 'Lado a lado', curtain: 'Cortina', blink: 'Parpadeo', difference: 'Diferencia', of: (a, b) => `${a} de ${b}`, next: 'Siguiente cambio', previous: 'Cambio anterior',
+  es: { before: 'Antes', after: 'Después', together: 'Juntos', sides: 'Lado a lado', curtain: 'Cortina', blink: 'Parpadeo', difference: 'Diferencia', distance: 'Distancia', of: (a, b) => `${a} de ${b}`, next: 'Siguiente cambio', previous: 'Cambio anterior',
     all: 'Ver todo', only: 'Solo los cambios', loading: 'Comparando', down: 'pasa más abajo', up: 'pasa más arriba', above: 'estaba más arriba', below: 'estaba más abajo', was: (n) => `estaba en la fila ${n}`, field: 'Dato', keep: 'Conservar', discard: 'Descartar',
-    keepAll: 'Conservar todo', discardAll: 'Descartar todo', staying: (a, b) => `Se conservan ${a} de ${b}`, lost: 'Esa versión ya no está guardada', gone: 'Ya no existe', failed: 'No se pudo abrir', empty: 'vacío', change: 'Cambio', compare: 'Comparar',
-    close: 'Cerrar', split: 'Aquí se parte', joined: 'Aquí se unía', dont: 'No sé comparar esto por dentro. Estas son las dos.', none: 'No había nada', now: 'Ya no está',
+    keepAll: 'Conservar todo', discardAll: 'Descartar todo', apply: 'Conservar lo elegido', staying: (a, b) => `Se conservan ${a} de ${b}`, lost: 'Esa versión ya no está guardada', gone: 'Ya no existe', failed: 'No se pudo abrir', empty: 'vacío', change: 'Cambio', compare: 'Comparar',
+    close: 'Cerrar', split: 'Aquí se parte', joined: 'Aquí se unía', dont: 'No sé comparar esto por dentro. Estas son las dos.', partial: 'Solo está comparado el principio.', none: 'No había nada', now: 'Ya no está', unkept: 'El fichero de entonces no se guardó',
     same: { paragraph: (n) => (n === 1 ? '1 párrafo igual' : `${n} párrafos iguales`), row: (n) => (n === 1 ? '1 fila igual' : `${n} filas iguales`), line: (n) => (n === 1 ? '1 línea igual' : `${n} líneas iguales`) } },
-  en: { before: 'Before', after: 'After', together: 'Together', sides: 'Side by side', curtain: 'Curtain', blink: 'Blink', difference: 'Difference', of: (a, b) => `${a} of ${b}`, next: 'Next change', previous: 'Previous change',
+  en: { before: 'Before', after: 'After', together: 'Together', sides: 'Side by side', curtain: 'Curtain', blink: 'Blink', difference: 'Difference', distance: 'Distance', of: (a, b) => `${a} of ${b}`, next: 'Next change', previous: 'Previous change',
     all: 'Show all', only: 'Changes only', loading: 'Comparing', down: 'moves further down', up: 'moves further up', above: 'was further up', below: 'was further down', was: (n) => `was in row ${n}`, field: 'Field', keep: 'Keep', discard: 'Discard',
-    keepAll: 'Keep all', discardAll: 'Discard all', staying: (a, b) => `Keeping ${a} of ${b}`, lost: 'That version is no longer kept', gone: 'It no longer exists', failed: 'It could not be opened', empty: 'empty', change: 'Change', compare: 'Compare',
-    close: 'Close', split: 'Split here', joined: 'Joined here', dont: 'I cannot compare the inside of this. These are the two.', none: 'There was nothing', now: 'It is not there any more',
+    keepAll: 'Keep all', discardAll: 'Discard all', apply: 'Keep what I chose', staying: (a, b) => `Keeping ${a} of ${b}`, lost: 'That version is no longer kept', gone: 'It no longer exists', failed: 'It could not be opened', empty: 'empty', change: 'Change', compare: 'Compare',
+    close: 'Close', split: 'Split here', joined: 'Joined here', dont: 'I cannot compare the inside of this. These are the two.', partial: 'Only the beginning is compared.', none: 'There was nothing', now: 'It is not there any more', unkept: 'Its file from back then was not kept',
     same: { paragraph: (n) => (n === 1 ? '1 paragraph the same' : `${n} paragraphs the same`), row: (n) => (n === 1 ? '1 row the same' : `${n} rows the same`), line: (n) => (n === 1 ? '1 line the same' : `${n} lines the same`) } },
 };
 const PART = { text: ['Texto', 'Text'], code: ['Código', 'Code'], table: ['Tabla', 'Table'], image: ['Imagen', 'Picture'], gallery: ['Imágenes', 'Pictures'], audio: ['Audio', 'Audio'], video: ['Vídeo', 'Video'], mesh: ['Pieza', 'Model'], document: ['Documento', 'Document'],
@@ -39,6 +39,7 @@ sheet.replaceSync(`
 .pi .que{flex:1;min-width:0;padding-left:6px;color:var(--hoard-tinta-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pi .cuantos{color:var(--hoard-tinta-3);white-space:nowrap;min-width:46px;text-align:center}
 ins{text-decoration:none;color:inherit;background:var(--hoard-acento-velo);box-shadow:0 1px 0 var(--hoard-acento-bajo);box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:1px}
 del{color:var(--hoard-quitado);text-decoration:line-through;text-decoration-thickness:1px}
+del+ins{margin-left:3px}
 [data-c]{cursor:pointer;scroll-margin:96px}
 .aqui{outline:2px solid var(--hoard-acento);outline-offset:2px;border-radius:2px}
 .tx .aqui,.dos .aqui{outline:none;background:var(--hoard-elegido);box-decoration-break:clone;-webkit-box-decoration-break:clone}.aqui ins{background:color-mix(in srgb,var(--hoard-acento) 34%,transparent)}.aqui del{background:var(--hoard-peligro-velo)}
@@ -95,7 +96,7 @@ export function versionOf(address) {
 async function read(value) {
   if (typeof value !== 'string' || !/^hoard:\/\//i.test(value.trim())) return value;
   const { uri, revision, at } = versionOf(value); if (!parse(uri)) throw new Error(t('failed'));
-  const data = await previewOf(uri, { revision, at });
+  const data = await previewOf(uri, { revision, at, full: true });
   if ((revision && String(data.revision || '') !== revision && !data.asked) || (at && !data.asked)) throw new Error(t('lost'));      // an app that does not keep versions answers with today's
   return data;
 }
@@ -103,15 +104,24 @@ async function read(value) {
 /** kind → async (block) => the block with its file read. A file that cannot be read leaves the block as it came. */
 export const loaders = {
   async image(block) {
-    if (block.pixels || !block.src) return block; const img = new Image(); img.decoding = 'async'; img.src = block.src; await img.decode();
-    const [w, h] = [img.naturalWidth || block.width || 1024, img.naturalHeight || block.height || 1024]; const k = Math.min(1, 1100 / Math.max(w, h)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
+    if (block.pixels || !block.src || block.lost) return block; const img = new Image(); img.decoding = 'async'; img.src = block.src; await img.decode();
+    const [w, h] = [img.naturalWidth || block.width || 1024, img.naturalHeight || block.height || 1024]; const k = Math.min(1, (block.side || 1100) / Math.max(w, h)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
     const pen = canvas.getContext('2d', { willReadFrequently: true }); pen.drawImage(img, 0, 0, canvas.width, canvas.height); const got = pen.getImageData(0, 0, canvas.width, canvas.height); return { ...block, pixels: { width: got.width, height: got.height, data: got.data, full: [w, h] } };
   },
 };
-async function withFiles(view, other) {
-  const kinds = new Set((other.blocks || []).map((b) => b.as));
-  return { ...view, blocks: await Promise.all((view.blocks || []).map((b) => (loaders[b.as] && kinds.has(b.as) ? loaders[b.as](b).catch(() => b) : b))) };
+/** kind → async (x, y) => y with what comes of measuring one against the other (`against`), when both were read. */
+export const pairers = {};
+/** Kinds whose reading and painting live in their own file, loaded the first time one is compared. */
+const APART = { mesh: 'compare-solid.js', gallery: 'compare-slides.js', audio: 'compare-wave.js' };
+async function withFiles(X, Y) {
+  const kinds = new Set((X.blocks || []).map((b) => b.as).filter((as) => (Y.blocks || []).some((b) => b.as === as || (GROUP.has(as) && GROUP.has(b.as)))));
+  if ([...X.blocks || [], ...Y.blocks || []].some((b) => b.as === 'gallery') && kinds.has('image')) kinds.add('gallery'); if (kinds.has('gallery')) kinds.add('image');
+  await Promise.all([...kinds].filter((as) => APART[as] && !painters[as]).map((as) => import(new URL(APART[as], import.meta.url).href).then((m) => m.install?.({ loaders, pairers, painters, sheets }), () => {})));
+  const [P, Q] = await Promise.all([X, Y].map(async (view) => ({ ...view, blocks: await Promise.all((view.blocks || []).map((b) => (loaders[b.as] && kinds.has(b.as) ? loaders[b.as](b).catch(() => b) : b))) })));
+  for (const as of kinds) if (pairers[as]) { const mine = P.blocks.filter((b) => b.as === as); let n = 0; for (let j = 0; j < Q.blocks.length; j += 1) if (Q.blocks[j].as === as && mine[n]) { const x = mine[n]; n += 1; Q.blocks[j] = await pairers[as](x, Q.blocks[j]).catch(() => Q.blocks[j]); } }
+  return [P, Q];
 }
+const GROUP = new Set(['image', 'gallery']);
 
 // ------------------------------------------------------------------------------------------------------------ painters: text and code
 
@@ -265,7 +275,7 @@ painters.image = {
     const { x, y, view } = ctx; const px = ctx.part.plan.pixels; const [wa, ha] = px ? px.sizes[0] : [x.width || 4, x.height || 3]; const [wb, hb] = px ? px.sizes[1] : [y.width || wa, y.height || ha]; const same = !px || !px.shape; const W = same ? wb : Math.max(wa, wb); const H = same ? hb : Math.max(ha, hb);
     const box = el('div.im', { style: `--alto:${Math.round((H / W) * Math.max(300, ctx.host.clientWidth))}px` }); ctx.box.append(box); const twin = view === 'sides';
     const layer = (block, w, h, kind = '') => { const img = el('img', { src: block.src, alt: block.alt || '', draggable: false }); if (!same) img.style.cssText = `inset:auto;left:0;top:0;width:${(w / W) * 100}%;height:${(h / H) * 100}%`; const lz = el('div.lz' + kind, null, img); return { node: el('div.capa', null, lz), lz }; };
-    const under = layer(x, wa, ha); const over = layer(y, wb, hb, view === 'difference' ? '.gris' : ''); const cam = { k: 1, x: 0, y: 0 }; let zone = null; let curtain = 0.5; let timer = 0; let showing = true;
+    const under = layer(x, wa, ha); const over = layer(y, wb, hb, view === 'difference' ? '.gris' : ''); const cam = { k: 1, x: 0, y: 0 }; let zone = null; const main = px && px.regions && px.regions[0]; let curtain = main ? Math.max(0.1, Math.min(0.9, (main.box[0] + main.box[2]) / 2)) : 0.5; let timer = 0; let showing = true;
     const names = [el('span.et', { style: 'left:10px' }, ctx.names[0]), el('span.et', { style: 'right:10px' }, ctx.names[1])]; const hand = el('button.mano', { type: 'button', role: 'slider', 'aria-label': t('curtain'), 'aria-valuemin': '0', 'aria-valuemax': '100' });
     if (view === 'difference') {
       box.append(over.node); if (px) { const canvas = el('canvas'); [canvas.width, canvas.height] = px.size; const pen = canvas.getContext('2d'); const picture = pen.createImageData(...px.size); px.map.forEach((v, i) => { if (v) picture.data.set([236, Math.max(60, 190 - v * 0.5), 60, Math.min(235, 60 + v)], i * 4); }); pen.putImageData(picture, 0, 0); over.lz.append(canvas); }
@@ -309,7 +319,7 @@ painters.image = {
 const pair = {
   views: [],
   paint(ctx) {
-    const stops = []; const side = (block, view, name, said) => { if (!block) return el('div', null, el('div.cl', null, name), el('div.nada', null, said)); const hold = el('div', { style: 'position:absolute;inset:0' }); stops.push(paint(hold, { ...view, blocks: [block] }, { block: 0 })); return el('div', null, el('div.cl', null, name), el('div.ver', null, hold)); };
+    const stops = []; const side = (block, view, name, said) => { if (!block || block.lost) return el('div', null, el('div.cl', null, name), el('div.nada', null, block ? t('unkept') : said)); const hold = el('div', { style: 'position:absolute;inset:0' }); stops.push(paint(hold, { ...view, blocks: [block] }, { block: 0 })); return el('div', null, el('div.cl', null, name), el('div.ver', null, hold)); };
     if (ctx.part.unknown) ctx.box.append(el('div.dice', null, t('dont'))); ctx.box.append(el('div.par', null, side(ctx.x, ctx.X, ctx.names[0], t('none')), side(ctx.y, ctx.Y, ctx.names[1], t('now')))); return { stop: () => stops.forEach((f) => f()) };
   },
 };
@@ -337,7 +347,8 @@ export class CompareView {
     const measure = () => { const small = host.clientWidth < 620; if (small === this.small) return; this.small = small; this.box.classList.toggle('es', small); if (this.result) { const { at } = this; this.draw(); this.at = at; this.point(false); this.feet(); } }; this.small = undefined; this.result = null; measure(); this.size?.disconnect(); this.size = new ResizeObserver(measure); this.size.observe(host);
     try {
       const got = await Promise.all([before, after].map(read)); if (turn !== this.turn) return;
-      const [X, Y] = await Promise.all([withFiles(asView(got[0], got[1]), asView(got[1], got[0])), withFiles(asView(got[1], got[0]), asView(got[0], got[1]))]); if (turn !== this.turn) return;
+      const [X, Y] = await withFiles(asView(got[0], got[1]), asView(got[1], got[0])); if (turn !== this.turn) return;
+      if (sheets.some((x) => !host.shadowRoot.adoptedStyleSheets.includes(x))) host.shadowRoot.adoptedStyleSheets = [...new Set([...host.shadowRoot.adoptedStyleSheets, ...sheets])];
       this.given = got; this.X = X; this.Y = Y; this.result = compare(X, Y); this.off = new Set(); this.at = -1; this.part = Math.max(0, this.result.parts.findIndex((p) => !p.same)); this.draw(); this.tell('hoard-compare', { result: plain(this.result) });
     } catch (error) { if (turn !== this.turn) return; this.result = null; const said = error && error.status === 404 ? t('gone') : (error && error.message) || t('failed'); this.body.replaceChildren(el('div.vacio', { role: 'alert' }, said)); this.tell('hoard-compare', { result: null, error: said }); }
   }
@@ -351,6 +362,7 @@ export class CompareView {
       views.length > 1 ? seg(views.map(([id, name]) => [id, t(name)]), view, (id) => { this.view = id; again(); }) : null, long ? el('button.h-btn.h-btn-0', { type: 'button', onclick: () => { this.all = !this.all; again(); } }, this.all ? t('only') : t('all')) : null].filter(Boolean));
     this.body.replaceChildren(); if (!part) { this.body.append(el('div.vacio', null, both(result.summary, l))); this.feet(); return; }
     const title = result.changes.find((c) => c.how === 'title'); if (title) this.body.append(mark(title, el('div.dice', null, `${both(title.label, l)}: `, ...bits(title.parts))));
+    if (part.partial) this.body.append(el('div.dice', null, t('partial')));
     this.inside = painter.paint({ box: this.body, part, x: part.a < 0 ? null : this.X.blocks[part.a], y: part.b < 0 ? null : this.Y.blocks[part.b], X: this.X, Y: this.Y, view, names: this.names, all: this.all, small: this.small, literary: /^(writer|babel|scheherazade)$/.test((parse(this.Y.uri || this.X.uri || '') || {}).app || ''),
       changes: result.changes.filter((c) => c.part === this.part), host: this.host, go: (id) => this.go(id, { scroll: false }) }) || {};
     for (const id of this.off) this.dim(id); this.feet();
@@ -398,10 +410,13 @@ export class CompareView {
   }
 }
 
-/** The comparison in a window over the page, like the look of Space. */
-export function openWindow(before, after, { title = '', choose = false, onChoose = null, labels = null, from = null, view = '' } = {}) {
-  const box = windowed('h-vistazo', title || t('compare'), {}); const node = document.createElement('hoard-compare'); node.style.height = '100%'; if (choose) node.setAttribute('choose', ''); if (view) node.setAttribute('view', view); if (labels) { node.setAttribute('before-label', labels[0]); node.setAttribute('after-label', labels[1]); }
-  if (onChoose) node.addEventListener('hoard-compare-choose', (e) => onChoose(e.detail)); node.data = { before, after };
-  box.panel.replaceChildren(el('div.cab', null, el('b.corta', null, title || t('compare')), el('span.crece'), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onclick: () => box.close() }, icon('x'))), el('div', { style: 'flex:1;min-height:0' }, node)); box.panel.style.display = 'flex'; box.panel.style.flexDirection = 'column'; box.panel.focus({ preventScroll: true });
-  box.key = (e) => { if (!e.composedPath().includes(node)) node.key(e); }; box.after = () => { if (from && from.isConnected && from.focus) from.focus({ preventScroll: true }); }; return { close: box.close, element: node };
+/** The comparison in a window over the page, like the look of Space. With `apply(merged, {kept, discarded})` a button hands over the mix of what was chosen and the window closes. */
+export function openWindow(before, after, { title = '', choose = false, onChoose = null, apply = null, applyLabel = '', labels = null, from = null, view = '' } = {}) {
+  const box = windowed('h-vistazo', title || t('compare'), {}); const node = document.createElement('hoard-compare'); node.style.height = '100%'; if (choose || apply) node.setAttribute('choose', ''); if (view) node.setAttribute('view', view); if (labels) { node.setAttribute('before-label', labels[0]); node.setAttribute('after-label', labels[1]); }
+  let chosen = null; const take = () => { if (!node.result) return; const every = node.result.changes.map((c) => c.id); const detail = chosen || { kept: every, discarded: [] }; if (!detail.kept.length) return; const { merged } = node; box.close(); apply(merged, detail); };
+  const hand = apply ? el('button.h-btn.h-btn-1', { type: 'button', disabled: true, title: 'Ctrl Enter', onclick: take }, applyLabel || t('apply')) : '';
+  if (apply) node.addEventListener('hoard-compare', () => { hand.disabled = !node.result || node.result.same; });
+  node.addEventListener('hoard-compare-choose', (e) => { chosen = e.detail; if (apply) hand.disabled = !chosen.kept.length; onChoose?.(e.detail); }); node.data = { before, after };
+  box.panel.replaceChildren(el('div.cab', null, el('b.corta', null, title || t('compare')), el('span.crece'), hand, el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onclick: () => box.close() }, icon('x'))), el('div', { style: 'flex:1;min-height:0' }, node)); box.panel.style.display = 'flex'; box.panel.style.flexDirection = 'column'; box.panel.focus({ preventScroll: true });
+  box.key = (e) => { if (apply && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); take(); } else if (!e.composedPath().includes(node)) node.key(e); }; box.after = () => { if (from && from.isConnected && from.focus) from.focus({ preventScroll: true }); }; return { close: box.close, element: node };
 }
