@@ -18,7 +18,7 @@ if (historyFilters && !EMBED) {
   reset.type = 'button';
   reset.className = 'btn small';
   reset.textContent = label('Limpiar filtros', 'Clear filters');
-  (document.getElementById('f-more') || historyFilters).append(reset, button, fallback, status);
+  historyFilters.append(reset, button, fallback, status);
 
   reset.addEventListener('click', () => {
     clearTimeout(qTimer);
@@ -79,7 +79,6 @@ if (historyFilters && !EMBED) {
       document.getElementById(id).checked = PAGE.get(field) === '1';
     }
     state.page = 0;
-    window.showFilters?.();
     show('history');
   }
 }

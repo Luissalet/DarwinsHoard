@@ -204,12 +204,19 @@ function referenceAction(item, target, status) {
 function installFamilyShortcut(focusSearch) {
   const link = document.createElement('a');
   link.href = '/?family=1#history';
-  link.className = 'btn ghost family-search-shortcut';
+  link.className = 'btn family-search-shortcut';
   link.textContent = label('Buscar en la familia', 'Search the family');
-  document.getElementById('ask-go')?.after(link);
+  link.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+  document.getElementById('ask-form')?.before(link);
 
   link.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    focusSearch();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.repeat || !(event.ctrlKey || event.metaKey) ||
+        event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
     event.preventDefault();
     focusSearch();
   });

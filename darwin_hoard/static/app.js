@@ -3,11 +3,9 @@
 // and the gaps. Every action goes through the same tools the agents use (/api/ui/call).
 
 const $ = (id) => document.getElementById(id);
-const chosenLang = (() => { try { return localStorage.getItem('darwin.lang'); } catch { return null; } })();
-const english = (chosenLang || navigator.language).toLowerCase().startsWith('en');
-if (english) globalThis.pageInEnglish?.();
+const english = navigator.language.toLowerCase().startsWith('en');
 const label = (es, en) => english ? en : es;
-const dateLocale = label('es-ES', navigator.language.startsWith('en') ? navigator.language : 'en-GB');
+const dateLocale = label('es-ES', navigator.language);
 document.documentElement.lang = label('es', 'en');
 const plain = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/`/g, '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,7 +41,7 @@ const EVID_LABEL = { commit: 'commit', test: 'test', qa_file: 'QA' };
 const evidenceHtml = (list) => (list || []).map((e) => `<span class="chip" title="${esc(e.note || '')}">${EVID_LABEL[e.kind] || esc(e.kind)}: <code>${esc(e.ref)}</code></span>`).join('');
 const LEVEL_LABEL = { root: label('raíz', 'root'), hub: 'hub', app: 'hoard', module: label('módulo', 'module'),
   capability: label('capacidad', 'capability'), tool: label('herramienta', 'tool') };
-$('f-commented-label').textContent = label('Solo los que comenté', 'Only discoveries I replied to');
+$('f-commented-label').textContent = label('Solo los que comenté 💬', 'Only discoveries I replied to 💬');
 const state = { suit: null, view: 'overview', page: 0, pageSize: 60, selected: null, names: {}, targets: [], treeSel: null };
 
 async function api(path, opts = {}) {
@@ -62,7 +60,7 @@ const fail = (e) => toast(e.hint ? `${e.message} ${e.hint}` : e.message, 'err');
 const when = (t) => t ? new Date(t * 1000).toLocaleDateString(dateLocale, { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
 const whenFull = (t) => t ? new Date(t * 1000).toLocaleString(dateLocale, { dateStyle: 'short', timeStyle: 'short' }) : '—';
 const chip = (st, label) => `<span class="chip st-${esc(st)}">${esc(label || STATE_LABEL[st] || st)}</span>`;
-const PROOF = { en_main: [label('commit en la rama principal', 'commit on the primary branch'), 'st-integrada'], documentos: [label('según documentos', 'per documents'), 'st-pendiente'], fuera_de_main: [label('commit fuera de la rama principal', 'commit off the primary branch'), 'st-aplazada'] };
+const PROOF = { en_main: ['commit en la rama principal', 'st-integrada'], documentos: ['según documentos', 'st-pendiente'], fuera_de_main: ['commit fuera de la rama principal', 'st-aplazada'] };
 const proofChip = (p) => p && PROOF[p] ? `<span class="chip ${PROOF[p][1]}" title="Cómo se sabe que está integrada">${PROOF[p][0]}</span>` : '';
 const appName = (id) => state.names[id] || id;
 const appChip = (id) => `<span class="chip app" data-app="${esc(id)}" title="Ver en el historial">${esc(appName(id))}</span>`;
@@ -71,13 +69,19 @@ function store(key, value) { try { if (value === undefined) return localStorage.
 // ------------------------------------------------------------------ navigation
 
 const VIEW_ALIASES = { resumen: 'overview', historial: 'history', bandeja: 'inbox', arbol: 'tree', 'árbol': 'tree', novedades: 'changes', carencias: 'gaps', trajes: 'suits', suits: 'suits',
-  decidir: 'decide', propuestas: 'proposals', investigaciones: 'research', radar: 'research' };
-const VIEWS = ['decide', 'overview', 'history', 'proposals', 'inbox', 'tree', 'changes', 'gaps', 'research', 'suits', 'panel'];
+  propuestas: 'proposals', investigaciones: 'research', radar: 'research' };
+const VIEWS = ['overview', 'history', 'proposals', 'inbox', 'tree', 'changes', 'gaps', 'research', 'suits', 'panel'];
+if (english) {
+  const tabs = { overview: 'Overview', history: 'Discoveries', proposals: 'Proposals', inbox: 'Inbox',
+    tree: 'Capability tree', changes: 'Changes', gaps: 'Gaps', research: 'Research', suits: 'Suits' };
+  document.querySelectorAll('.tab').forEach((tab) => {
+    if (tabs[tab.dataset.view]) tab.firstChild.textContent = tabs[tab.dataset.view] + ' ';
+  });
+}
 const PAGE = new URLSearchParams(location.search);
 const EMBED = PAGE.get('embed') === 'panel';
 
 function show(view, { load = true } = {}) {
-  view ||= 'decide';
   try { view = VIEW_ALIASES[decodeURIComponent(view || '').toLowerCase()] || view; } catch { view = 'overview'; }
   if (!VIEWS.includes(view)) view = 'overview';
   state.view = view;
@@ -88,11 +92,11 @@ function show(view, { load = true } = {}) {
     if (active) t.setAttribute('aria-current', 'page');
     else t.removeAttribute('aria-current');
   });
-  window.shellView?.(view);
+  document.querySelector('.tab.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
   if (location.hash !== `#${view}`) history.replaceState(null, '', `${location.search}#${view}`);
   if (!load) return;
-  return ({ decide: () => window.loadDecide?.(), overview: loadOverview, history: loadHistory, proposals: loadProposals, inbox: loadInbox, tree: loadTree, changes: loadChanges, gaps: loadGaps,
+  return ({ overview: loadOverview, history: loadHistory, proposals: loadProposals, inbox: loadInbox, tree: loadTree, changes: loadChanges, gaps: loadGaps,
     research: loadResearch, suits: loadSuits, panel: loadPanel })[view]?.();
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.view)));
@@ -148,7 +152,7 @@ async function loadOverview() {
     $('kpis').innerHTML = [
       [c.sources, 'descubrimientos'], [c.captures, 'apariciones'], [c.proposals, 'propuestas'], [c.deliveries, 'entregas'],
       [c.capabilities, 'nodos del árbol'], [c.gaps, 'carencias'], [ov.captures_last_7_days, 'nuevas esta semana (sin el histórico)'],
-    ].map(([n, l]) => `<div class="kpi"><b>${(n ?? 0).toLocaleString(dateLocale)}</b><span>${l}</span></div>`).join('');
+    ].map(([n, l]) => `<div class="kpi"><b>${(n ?? 0).toLocaleString('es-ES')}</b><span>${l}</span></div>`).join('');
     const order = ['integrada', 'mixta', 'parcial', 'aceptada', 'investigando', 'debatida', 'pendiente', 'aplazada', 'cubierta', 'descartada', 'sin_propuesta'];
     bars($('ov-states'), order.filter((k) => ov.sources_by_state[k]).map((k) => [k, ov.sources_by_state[k], STATE_LABEL[k]]),
       (k) => { $('f-state').value = k; state.page = 0; show('history'); });
@@ -261,11 +265,10 @@ const reviewLabels = {
   aplazada: label('Aplazada', 'Deferred'), resuelta: label('Sin trabajo abierto', 'No open work'),
   sin_accion: label('Sin actuación', 'No action'), reabrir: label('Reabrir', 'Reopen'),
 };
-function reviewLine(f, short = false, state = '') {
+function reviewLine(f) {
   if (!f) return '';
-  const words = (keys) => keys.map((k) => esc(reviewLabels[k] || k)).join(', ');
-  if (short) return f.actions.length && words(f.actions) !== esc(state) ? `<span class="review-line" title="${words([f.stage])}">${words(f.actions)}</span>` : '';
-  return `<div class="review-line">${words([f.stage, ...f.actions])}</div>`;
+  const badges = [f.stage, ...f.actions].map(k => esc(reviewLabels[k] || k));
+  return `<div class="review-line">${badges.join(' · ')}</div>`;
 }
 function returnedBox(g) {
   const r = g.follow_up.returned;
@@ -375,16 +378,16 @@ async function loadHistory() {
     const r = await api(`/api/discoveries?${params}`);
     const pages = Math.max(1, Math.ceil(r.total / state.pageSize));
     if (state.page >= pages) { state.page = pages - 1; if (r.total) return loadHistory(); }
-    $('f-count').textContent = `${r.total.toLocaleString(dateLocale)} ${label('descubrimientos', 'discoveries')}`;
-    $('pg-info').textContent = `${state.page + 1} / ${pages}`;
+    $('f-count').textContent = `${r.total.toLocaleString('es-ES')} descubrimientos`;
+    $('pg-info').textContent = `Página ${state.page + 1} de ${pages}`;
     $('pg-prev').disabled = state.page === 0; $('pg-next').disabled = state.page + 1 >= pages;
     const tb = $('list').querySelector('tbody');
-    tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" data-hoard-thing="hoard://darwin/source/${i.id}" data-hoard-title="${esc(i.title || i.repo || i.url)}" tabindex="0" class="${state.selected === i.id ? 'sel' : ''}">
+    tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" class="${state.selected === i.id ? 'sel' : ''}">
       <td class="num">${i.radar_no ?? ''}</td>
-      <td><div class="t-title"><button type="button" class="discovery-link">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</button></div><div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
-      <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${chip(i.state)}${reviewLine(i.follow_up, true, STATE_LABEL[i.state])}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
+      <td><div class="t-title"><button type="button" class="discovery-link">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</button></div>${i.own_comment ? `<div class="t-owner" title="${esc(i.own_comment)}">${esc(i.own_comment)}</div>` : ''}<div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
+      <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">💬 ${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${reviewLine(i.follow_up)}${chip(i.state)}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
       <td>${i.targets.map(appChip).join('')}</td>
-      <td class="num">${i.captures}</td><td class="meta">${when(i.last_seen)}</td></tr>`).join('') || `<tr><td colspan="6" class="empty">${label('Nada con esos filtros.', 'Nothing with those filters.')}</td></tr>`;
+      <td class="num">${i.captures}</td><td class="meta">${when(i.last_seen)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada con esos filtros.</td></tr>';
     tb.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', async (event) => {
       if (await openDetail(+tr.dataset.id) && event.target.closest('.discovery-link')) $('detail').focus();
     }));
@@ -417,24 +420,23 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
     const keepPanel = previousPanel?.hasAttribute('data-private') === isPrivate &&
       previousPanel.firstElementChild.getAttribute('item-title') === title;
     const content = `
-      <div class="detail-heading"><h2 data-proposal-path="title">${meta.pinned ? '📌 ' : ''}${esc(title)}</h2><button class="btn small ghost related-jump" type="button" hidden></button></div>
+      <div class="detail-heading"><h2>${meta.pinned ? '📌 ' : ''}${esc(title)}</h2><button class="btn small ghost related-jump" type="button" hidden></button></div>
       <div>${chip(g.state)} ${proofChip(g.proof)} ${s.kind ? `<span class="chip">${esc(s.kind)}</span>` : ''} ${s.legacy_radar_no ? `<span class="chip">radar #${s.legacy_radar_no}</span>` : ''}</div>
-      ${s.summary ? `<p class="d-summary" id="detail-summary" data-proposal-path="summary" data-look="content">${esc(plain(s.summary))}</p>` : '<p class="d-summary" id="detail-summary" data-proposal-path="summary" hidden></p>'}
-      <hoard-proposal uri="hoard://darwin/source/${id}" lang="${english ? 'en' : 'es'}"></hoard-proposal>
       ${reviewPanel(g)}
-      <dl class="kv">
+      <dl class="kv" style="margin-top:10px">
         ${s.url ? `<dt>${label('Enlace', 'Link')}</dt><dd>${webLink(s.url)}</dd>` : ''}
         ${s.stars ? `<dt>${label('Estrellas', 'Stars')}</dt><dd>${esc(s.stars)}</dd>` : ''}
         <dt>${label('Visto por primera vez', 'First seen')}</dt><dd>${whenFull(s.first_seen)}</dd><dt>${label('Visto por última vez', 'Last seen')}</dt><dd>${whenFull(s.last_seen)}</dd>
         <dt>${label('Clave', 'Key')}</dt><dd class="mono">${esc(s.key)}</dd>${g.aliases.length ? `<dt>Alias</dt><dd class="mono">${g.aliases.map(esc).join(', ')}</dd>` : ''}
       </dl>
+      ${s.summary ? `<p class="t-sub" id="detail-summary" style="-webkit-line-clamp:unset">${esc(plain(s.summary))}</p>` : ''}
       ${g.fitness && g.fitness.score ? `<p class="meta">Puntuación ${g.fitness.score}/100: ${esc(g.fitness.reasons.join(' · '))}</p>` : ''}
       <div class="coverage"><button class="btn small" id="cov-btn" type="button" title="Compara sus palabras con el árbol de capacidades">${label('¿Ya lo cubre alguna app?', 'Does an app already cover it?')}</button><div id="cov-out"></div></div>
       ${meta.triage ? `<p class="meta">Triaje automático: ${meta.triage.app ? `propuesto para ${esc(appName(meta.triage.app))}` : (meta.triage.useful === false ? 'parece ruido' : 'ninguna app encaja')} — ${esc(meta.triage.reason || '')}${meta.triage.already_covered ? ` <span class="chip st-parcial" title="${esc(meta.triage.already_covered.join(', '))}">quizá ya cubierto</span>` : ''}</p>` : ''}
       ${g.comments && g.comments.length ? `<h4>Comentarios en el chat (${g.comments.length})</h4>${g.comments.map(commentCard).join('')}` : ''}
       ${g.ideas?.length ? `<h4>Ideas (${g.ideas.length})</h4>${g.ideas.map((idea) => `<div class="item" id="idea-${idea.id}" tabindex="-1"><b>${esc(idea.title || 'Idea')}</b>${idea.benefit ? `<div class="body">${esc(idea.benefit)}</div>` : ''}</div>`).join('')}` : ''}
-      <h4 data-proposal-path="proposals">${label('Propuestas', 'Proposals')} (${g.proposals.length})</h4>
-      ${g.proposals.map((p) => `<div class="item" id="proposal-${p.id}" tabindex="-1" data-proposal-path="proposals/${p.id}"><div class="head">${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}${chip(p.state)}
+      <h4>${label('Propuestas', 'Proposals')} (${g.proposals.length})</h4>
+      ${g.proposals.map((p) => `<div class="item" id="proposal-${p.id}" tabindex="-1"><div class="head">${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}${chip(p.state)}
           ${g.follow_up?.superseded_ids.includes(p.id) ? `<span class="meta">${label('Solo histórico · fuera de la cola', 'History only · outside queue')}</span>` : ''}
           <span class="meta">${esc(CHANNEL_LABEL[p.origin] || p.origin || '')}${p.agora_task ? ` · Ágora ${esc(p.agora_space)} #${p.agora_task}` : ''}</span></div>
         ${p.reason ? `<div class="body">${esc(p.reason)}</div>` : ''}
@@ -489,7 +491,6 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
       previousPanel.insertAdjacentHTML('beforebegin', content);
       previousPanel.firstElementChild.updateJump?.();
     } else {
-      globalThis.shellDetail?.();
       el.innerHTML = content + `<div class="related-wrap" ${isPrivate ? 'data-private' : ''}>
         <darwin-related uri="hoard://darwin/source/${id}" item-title="${esc(title)}" lang="${label('es', 'en')}" limit="6"
           private-label="${label('Elemento privado: no se consulta la memoria.', 'Private item: the memory is not asked.')}"></darwin-related></div>`;
@@ -610,12 +611,12 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
   }
 }
 
-const COVERAGE = { covered: [label('Ya cubierto', 'Already covered'), 'st-integrada'], partial: [label('Cubierto en parte', 'Partly covered'), 'st-parcial'], gap: [label('Nadie lo hace', 'Nobody does it'), 'st-aplazada'], unknown: [label('Sin datos para comparar', 'Not enough to compare'), 'st-pendiente'] };
+const COVERAGE = { covered: ['Ya cubierto', 'st-integrada'], partial: ['Cubierto en parte', 'st-parcial'], gap: ['Nadie lo hace', 'st-aplazada'], unknown: ['Sin datos para comparar', 'st-pendiente'] };
 function coverageHtml(r) {
   const [label, cls] = COVERAGE[r.verdict] || [r.verdict, ''];
   return `<div class="item"><div class="head"><span class="chip ${cls}">${esc(label)}</span><span class="meta">${esc(r.reason || '')}</span></div>
     ${(r.apps || []).slice(0, 3).map((a) => `<div class="body">${appChip(a.app_id)} <span class="meta">${a.matched_groups}/${a.of} ideas${a.strong_evidence ? ', con nodos vivos o probados' : ', solo declarado'}</span>
-      ${a.nodes.slice(0, 4).map((n) => `<span class="chip" title="${esc(n.key)}">${esc(n.name)}</span>`).join('')}</div>`).join('')}
+      ${a.nodes.slice(0, 4).map((n) => `<span class="chip" title="${esc(n.key)}">${n.level === 'tool' ? '🔧 ' : ''}${esc(n.name)}</span>`).join('')}</div>`).join('')}
     <div class="meta">Palabras comparadas: ${esc((r.terms || []).join(', '))}</div></div>`;
 }
 
@@ -795,7 +796,7 @@ function quoteBlock(r) {
   return `<blockquote class="quote"><span class="meta">En respuesta a${r.quoted_from ? ' ' + esc(r.quoted_from === 'me' ? label('un mensaje propio', 'my message') : r.quoted_from) : ''}:</span> ${esc((r.quoted_text || '(mensaje sin texto)').slice(0, 300))}</blockquote>`;
 }
 function commentCard(c) {
-  return `<div class="item comment${c.from_me ? ' owner' : ''}"><div class="head"><span class="chip owner">${esc(replySender(c))}</span><span class="meta">${whenFull(c.at)}</span></div>
+  return `<div class="item comment${c.from_me ? ' owner' : ''}"><div class="head"><span class="chip owner">💬 ${esc(replySender(c))}</span><span class="meta">${whenFull(c.at)}</span></div>
     <div class="body owner-line">${esc(c.text || '(sin texto)')}</div>${quoteBlock(c)}</div>`;
 }
 
@@ -804,7 +805,7 @@ function commentCard(c) {
 async function loadInbox() {
   try {
     const r = await api(`/api/inbox?channel=${encodeURIComponent($('in-channel').value)}&limit=200`);
-    $('in-count').textContent = `${r.total} ${label('capturas sin fuente', 'captures without a source')}`;
+    $('in-count').textContent = `${r.total} capturas sin fuente`;
     $('inbox-badge').hidden = !r.total; $('inbox-badge').textContent = r.total;
     $('inbox').innerHTML = r.items.map((c) => {
       const ocr = (c.declared && c.declared.ocr) || null;
@@ -924,7 +925,7 @@ $('cap-find').addEventListener('submit', async (ev) => {
     $('cap-results').innerHTML = `<div class="meta" style="padding:4px 12px">${r.apps.length} apps para «${esc(q)}» (busca también: ${esc((r.terms || []).join(', '))})</div>` +
       r.apps.map((a) => `<div class="cap-hit"><div class="head"><b class="op-${esc(a.node?.operation || 'desconocida')}">${esc(a.node?.name || a.app_id)}</b> <span class="path">${esc(a.path.join(' › '))}</span>
         <button class="btn small" data-node="${esc(a.node?.key || '')}" style="float:right">Ver</button></div>
-        <div>${a.matches.map((m) => `<span class="chip" title="${esc(m.detail)}">${esc(m.name)}</span>`).join('')}</div></div>`).join('');
+        <div>${a.matches.map((m) => `<span class="chip" title="${esc(m.detail)}">${m.level === 'tool' ? '🔧 ' : ''}${esc(m.name)}</span>`).join('')}</div></div>`).join('');
     $('cap-results').querySelectorAll('[data-node]').forEach((b) => b.addEventListener('click', () => selectNode({ key: b.dataset.node })));
   } catch (e) { fail(e); }
 });
@@ -938,20 +939,15 @@ function sinceValue() {
 }
 async function loadChanges() {
   const since = sinceValue();
-  $('changes-since').textContent = `${label('Desde', 'Since')} ${whenFull(since)}`;
+  $('changes-since').textContent = `Desde ${whenFull(since)}`;
   try {
     const r = await api(`/api/changes?since=${since}`);
-    const block = (title, rows, fn) => rows.length ? `<section class="card"><h3>${title} <span class="meta">${rows.length}</span></h3>${rows.map(fn).join('')}</section>` : '';
-    const what = { deliveries: label('entrega', 'delivery'), gaps: label('carencia', 'gap'), suits: label('traje', 'suit'), capabilities: label('capacidad', 'capability'), capability_backing: label('capacidad', 'capability') };
-    const word = (value) => STATE_LABEL[value] || value;
-    const link = (id, title) => id ? `<a href="/?open=${id}#history" data-open="${id}" data-hoard-thing="hoard://darwin/source/${id}" data-hoard-title="${esc(title)}">${esc(title)}</a>` : `<b>${esc(title)}</b>`;
-    $('changes').innerHTML = [
-      block(label('Descubrimientos nuevos', 'New discoveries'), r.new_sources, (s) => `<div class="item">${link(s.id, s.title)} <span class="meta">${s.legacy_radar_no ? `#${s.legacy_radar_no} ` : ''}${whenFull(s.created)}</span></div>`),
-      block(label('Cambios de estado', 'State changes'), r.state_changes, (h) => `<div class="item" id="history-${h.id}" tabindex="-1">${h.title ? link(h.source_id, h.title) : `<b>${esc(what[h.entity] || h.entity)} ${h.entity_id}</b>`}${what[h.entity] && h.title ? ` <span class="meta">${what[h.entity]}</span>` : ''}${h.target ? ` ${label('para', 'for')} ${esc(appName(h.target))}` : ''}: ${h.old ? `${esc(word(h.old))} → ` : ''}${h.entity === 'suits' && !h.old ? label('nuevo', 'new') : esc(word(h.new))} <span class="meta">${whenFull(h.at)}${h.note ? `. ${esc(h.note)}` : ''}</span></div>`),
-      block(label('Entregas nuevas', 'New deliveries'), r.new_deliveries, (d) => `<div class="item">${appChip(d.target)}${chip(d.implementation)} <span class="mono">${esc(d.commit_sha || '')}</span></div>`),
-      block(label('Apariciones nuevas', 'New sightings'), r.new_captures.slice(0, 80), (c) => `<div class="item"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span> ${esc(c.text)}</div>`),
-    ].join('') || `<div class="h-vacio"><b>${label('Sin novedades en ese tiempo', 'Nothing new in that time')}</b></div>`;
-    $('changes').querySelectorAll('[data-open]').forEach((d) => d.addEventListener('click', (event) => { if (event.ctrlKey || event.metaKey || event.shiftKey) return; event.preventDefault(); show('history'); openDetail(+d.dataset.open); }));
+    const block = (title, rows, fn) => `<div class="card"><h3>${title} (${rows.length})</h3>${rows.map(fn).join('') || '<div class="empty">Nada.</div>'}</div>`;
+    $('changes').innerHTML = block('Descubrimientos nuevos', r.new_sources, (s) => `<div class="item" data-open="${s.id}" style="cursor:pointer"><b>${esc(s.title)}</b> <span class="meta">${s.legacy_radar_no ? '#' + s.legacy_radar_no + ' · ' : ''}${whenFull(s.created)}</span></div>`)
+      + block('Cambios de estado', r.state_changes, (h) => `<div class="item" id="history-${h.id}" tabindex="-1"><span class="meta">${whenFull(h.at)}</span> ${esc(h.entity)} ${h.entity_id}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)} ${h.note ? `<span class="meta">(${esc(h.note)})</span>` : ''}</div>`)
+      + block('Entregas nuevas', r.new_deliveries, (d) => `<div class="item">${appChip(d.target)}${chip(d.implementation)} <span class="mono">${esc(d.commit_sha || '')}</span></div>`)
+      + block('Apariciones nuevas', r.new_captures.slice(0, 80), (c) => `<div class="item"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span> ${esc(c.text)}</div>`);
+    $('changes').querySelectorAll('[data-open]').forEach((d) => d.addEventListener('click', () => { show('history'); openDetail(+d.dataset.open); }));
   } catch (e) { fail(e); }
 }
 $('changes-range').addEventListener('change', loadChanges);
@@ -969,7 +965,7 @@ function gapOrigin(g) {
   const w = g.watch || {};
   if (!w.file) return '';
   const name = String(w.file).split(/[\\/]/).slice(-2).join('/');
-  return `<span title="${esc(w.file)}">${[name, String(w.section || '').slice(0, 70), w.line ? `${label('línea', 'line')} ${w.line}` : ''].filter(Boolean).map(esc).join(', ')}</span>${w.classified === 'heuristic' ? `<span>${label('Sin revisar por el modelo', 'Not checked by the model')}</span>` : ''}`;
+  return ` · <span title="${esc(w.file)}">${esc(name)}${w.section ? ' · ' + esc(String(w.section).slice(0, 70)) : ''}${w.line ? ' · línea ' + w.line : ''}</span>${w.classified === 'heuristic' ? ' · sin revisar por el modelo' : ''}`;
 }
 
 async function loadGaps({ reportError = true } = {}) {
@@ -1003,8 +999,8 @@ async function loadGaps({ reportError = true } = {}) {
     document.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { confirm_ids: [+b.dataset.confirm] }); loadGaps(); } catch (e) { fail(e); } }));
     document.querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { dismiss_ids: [+b.dataset.dismiss] }); loadGaps(); } catch (e) { fail(e); } }));
     $('gaps-badge').hidden = !stale.length; $('gaps-badge').textContent = stale.length;
-    $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3>${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
-      ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta spaced">${g.target ? `<span>${label('Para', 'For')} ${esc(appName(g.target))}</span>` : ''}<span>${whenFull(g.created)}</span>${g.watch?.condition ? `<span>${label('Se podrá cuando:', 'Possible when:')} ${esc(g.watch.condition)}</span>` : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
+    $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3 style="text-transform:none;font-size:15px;color:var(--hoard-text)">${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
+      ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta">${g.target ? 'Para ' + esc(appName(g.target)) + ' · ' : ''}${whenFull(g.created)}${g.watch?.condition ? ' · Se podrá cuando: ' + esc(g.watch.condition) : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
     return true;
   } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
@@ -1087,7 +1083,7 @@ loadNames().catch(fail).finally(() => {
   if (PAGE.get('app')) { $('f-target').value = PAGE.get('app'); $('p-target').value = PAGE.get('app'); }
   const address = PAGE.get('open') == null ? PAGE.get('item') : `source:${PAGE.get('open')}`;
   if (!EMBED && address) { updateBadge(); focusItem(address); return; }
-  show(EMBED ? 'panel' : (location.hash || '#decide').slice(1)); updateBadge();
+  show(EMBED ? 'panel' : (location.hash || '#overview').slice(1)); updateBadge();
 });
 
 const FAMILY_VIEWS = { source: 'history', capture: 'history', idea: 'history', proposal: 'history',
@@ -1101,7 +1097,7 @@ function markItem(elementId, name) {
   document.querySelectorAll('[data-hoard-arrived]').forEach((item) => item.removeAttribute('data-hoard-arrived'));
   el.setAttribute('data-hoard-arrived', '');
   el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: el.offsetHeight > innerHeight / 2 ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   const title = name || el.querySelector('h2, h3, b')?.textContent ||
     el.querySelector('.head')?.textContent.trim() || label('Elemento', 'Item');
   $('family-announcement').textContent = label(`Abierto desde la familia: ${title}`, `Opened from the family: ${title}`);
@@ -1119,7 +1115,7 @@ function familyNotice(view, message, retry) {
     params.delete('item'); params.delete('open');
     history.replaceState(null, '', `${location.pathname}${params.size ? '?' + params : ''}#${view}`);
     show(view);
-    [document.querySelector('.tab.active'), document.querySelector('#dock .on'), $('dock-more')].find((e) => e?.offsetParent)?.focus();
+    document.querySelector('.tab.active')?.focus();
   });
   box.focus();
 }
@@ -1366,18 +1362,18 @@ async function loadProposals() {
     checkOptions(r.check_counts, $('p-check').value);
     workButtons(r.work_counts);
     const pages = Math.max(1, Math.ceil(r.total / size));
-    $('p-count').textContent = `${r.total.toLocaleString(dateLocale)} ${r.total === 1 ? label('propuesta', 'proposal') : label('propuestas', 'proposals')}`;
+    $('p-count').textContent = `${r.total.toLocaleString('es-ES')} ${r.total === 1 ? label('propuesta', 'proposal') : label('propuestas', 'proposals')}`;
     $('p-info').textContent = `Página ${state.pPage + 1} de ${pages}`;
     $('p-prev').disabled = state.pPage === 0; $('p-next').disabled = state.pPage + 1 >= pages;
     bars($('p-counts'), PROPOSAL_STATES.filter((k) => r.state_counts[k]).map((k) => [k, r.state_counts[k], STATE_LABEL[k]]), (k) => { $('p-state').value = k; state.pPage = 0; loadProposals(); });
     const tb = $('p-list').querySelector('tbody');
-    tb.innerHTML = r.items.map((p) => `<tr data-source="${p.source_id || ''}" tabindex="0" ${p.source_id ? `data-hoard-thing="hoard://darwin/source/${p.source_id}" data-hoard-title="${esc(p.title || p.repo || '')}"` : ''}>
-      <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? `radar #${p.radar_no} ` : ''}${esc((p.url || '').replace(/^https?:\/\/(www\.)?/, ''))}</div></td>
+    tb.innerHTML = r.items.map((p) => `<tr data-source="${p.source_id || ''}">
+      <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? 'radar #' + p.radar_no + ' · ' : ''}${esc(p.url || '')}</div></td>
       <td>${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}</td>
       <td><select data-pstate="${p.id}" aria-label="Estado">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select></td>
       <td class="next-work">${workCell(p)}</td>
       <td class="meta">${esc(p.origin_actor || ORIGIN_LABEL[p.origin_role || (p.origin || '').split(':')[0]] || p.origin || '')}${p.agora_task ? ` · Ágora #${p.agora_task}` : ''}</td>
-      <td class="meta">${esc((p.reason || '').slice(0, 160))}</td><td class="meta">${when(p.updated)}</td></tr>`).join('') || `<tr><td colspan="7" class="empty">${label('Nada con esos filtros.', 'Nothing with those filters.')}</td></tr>`;
+      <td class="meta">${esc((p.reason || '').slice(0, 160))}</td><td class="meta">${when(p.updated)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada con esos filtros.</td></tr>';
     tb.querySelectorAll('.receipt').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
     tb.querySelectorAll('[data-pstate]').forEach((sel) => {
       sel.addEventListener('click', (e) => e.stopPropagation());
