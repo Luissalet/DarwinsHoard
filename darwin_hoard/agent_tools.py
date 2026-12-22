@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from contextvars import ContextVar
 from typing import Any, Literal, Optional
@@ -10,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import APP_ID, __version__, backing, brief, coverage, harnesses, memory, mopple_shadow, query, reconcile, replies, returns, skill_impacts, suit_seeds, suits, tree, views, watches
 from .canon import canonical_url, extract_refs, family_key, repo_of, source_key
-from . import hypotheses
+from . import decide, hypotheses
 from .errors import DarwinError
 from .hoard_link import fam_know, fam_open
 from .hoard_link.agentkit import Empty, Tool, ann
@@ -793,6 +794,52 @@ def _gap(s: Services, a: GapArgs) -> dict[str, Any]:
     return s.store.one("SELECT * FROM gaps WHERE id=?", (gid,))
 
 
+class DecisionsArgs(BaseModel):
+    target: str = Field("", max_length=60, description="Only what is proposed for this app.")
+    limit: int = Field(50, ge=1, le=500)
+    offset: int = Field(0, ge=0)
+
+
+class DecisionArgs(BaseModel):
+    source_id: int = Field(ge=1)
+
+
+class DecideArgs(BaseModel):
+    source_id: int = Field(ge=1)
+    verdict: Literal["go", "later", "no", "covered"] = Field(description="go: do it for those apps; later: ask again in a month; no: dismiss; covered: that app already does it.")
+    apps: list[str] = Field(default_factory=list, max_length=12, description="App ids; empty = the ones already proposed.")
+    reason: str = Field("", max_length=1500)
+    tonight: bool = Field(False, description="With go: the night shift studies it and leaves what it finds as a proposal on the discovery.")
+
+
+class DecideUndoArgs(BaseModel):
+    decision: str = Field("", max_length=40, description="The id darwin_decide gave; empty = the last one.")
+
+
+def _night(item: dict[str, Any], apps: list[str]) -> dict[str, Any]:
+    """Hand the study of a discovery to the night shift, through the Hub."""
+    from .hoard_link.fam_gestures import ask_hub
+    body = {"uri": item["uri"], "title": item["title"], "instruction": decide.night_brief(item, apps)}
+    status, _, answer = ask_hub("POST", "/api/night/queue", body=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, timeout=8)
+    try:
+        said = json.loads(answer.read() or b"{}") if answer is not None else {}
+    except ValueError:
+        said = {}
+    if status == 200 and said.get("ok", True):
+        return {"queued": True, "next": said.get("next")}
+    return {"queued": False, "error": said.get("error") or said.get("detail") or ("The Hub does not answer." if not status else f"HTTP {status}")}
+
+
+def _decide(s: Services, a: DecideArgs) -> dict[str, Any]:
+    actor = _actor(s)
+    entry = decide.decide(s.store, a.source_id, a.verdict, apps=a.apps, reason=a.reason.strip(), actor=actor,
+                          origin=f"owner:{actor}" if _caller.get() == "ui" else "agent")
+    out = {"decision": entry}
+    if a.tonight and a.verdict == "go":
+        out["night"] = _night(decide.dossier(s.store, a.source_id), entry["apps"])
+    return out
+
+
 def _suit_save(s: Services, a: SuitSaveArgs) -> dict[str, Any]:
     return suits.save_suit(s.store, a.model_dump(exclude_unset=True), by="agent")
 
@@ -868,6 +915,15 @@ TOOLS: list[Tool] = [
                              synonyms="dónde acabó, qué pasó con, historia de"), SourceArgs, ann(read_only=True), _source),
     Tool("darwin_edit_source", _d("Read or edit a discovery's title, summary and working note while keeping its identity."),
          EditSourceArgs, ann(idempotent=True), _edit_source),
+    Tool("darwin_decisions", _d("Discoveries that wait for a decision, the most promising first: proposed for an app, new, or seen again after being settled.",
+                                "", "qué hay por decidir, cola de decisiones, triaje"), DecisionsArgs, ann(read_only=True),
+         lambda s, a: decide.queue(s.store, target=a.target, limit=a.limit, offset=a.offset)),
+    Tool("darwin_decision", _d("Everything needed to decide one discovery: what it is, which apps already do something like it, the gap it fills, comments and proposals."),
+         DecisionArgs, ann(read_only=True), lambda s, a: decide.dossier(s.store, a.source_id)),
+    Tool("darwin_decide", _d("Decide a discovery in one call: go, later, no or covered, for the apps given. It can be taken back with darwin_decide_undo.",
+                             "", "decidir, aceptar, descartar, aplazar, ya lo hace, que lo estudie esta noche"), DecideArgs, ann(), _decide),
+    Tool("darwin_decide_undo", _d("Take back a decision made with darwin_decide, the last one by default."), DecideUndoArgs, ann(),
+         lambda s, a: decide.undo(s.store, a.decision, actor=_actor(s))),
     Tool("darwin_review_source", _d("Record or reopen an exploration with its conclusion. Keeps all proposals and deliveries.",
                                     "sin_accion retires a generic pending radar entry only. New captures return the source to revisar."),
          ReviewArgs, ann(), _review_source),

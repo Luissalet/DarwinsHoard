@@ -16,7 +16,8 @@ from . import APP_ID, SERVICE, __version__
 from .api import ROUTERS
 from .config import Config
 from .errors import DarwinError
-from .hoard_link import fam_open, fam_related, family
+from . import family_materials, family_proposals
+from .hoard_link import fam_known, fam_open, fam_proposals, fam_related, family
 from .hoard_link.agentkit import format_issues, issues_of
 from .hoard_link.guard import install_guard
 from .hoard_link.related_element import RELATED_JS
@@ -44,6 +45,11 @@ def _related_discovery(request: Request, uri: str, limit: str):
                                timeout_s=RELATED_TIMEOUT, limit=limit)
 
 
+def _known_scope(request: Request):
+    """Every discovery lives in the personal sphere, whatever the page sends."""
+    return RELATED_SCOPE
+
+
 def create_app(config: Config | None = None, services: Services | None = None, background: bool = True) -> FastAPI:
     config = config or (services.config if services else Config.from_env())
 
@@ -60,6 +66,7 @@ def create_app(config: Config | None = None, services: Services | None = None, b
 
     app = FastAPI(title="Darwin's Hoard", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.config = config
+    app.state.proposals = family_proposals.build(config.data_dir, lambda: app.state.services)
     family.configure(APP_ID, str(config.data_dir), token_file=str(config.token_path))
     install_guard(app, port_getter=lambda: config.port, allowed_env="DARWIN_ALLOWED_HOSTS", allowed_hosts=config.allowed_hosts)
     install_error_handlers(app)
@@ -97,6 +104,9 @@ def create_app(config: Config | None = None, services: Services | None = None, b
 
     # Family links: hoard://app/type/id written in a discovery (summary, captures, proposals) open the exact place in its app.
     fam_open.install_fastapi(app)
+    fam_known.install_fastapi(app, scope=_known_scope)
+    family_materials.install(app, lambda: app.state.services)
+    fam_proposals.install_fastapi(app, app.state.proposals)
     install_spa(app, STATIC_DIR)
     return app
 

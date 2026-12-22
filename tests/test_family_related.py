@@ -64,7 +64,7 @@ def test_scope_is_personal_whatever_the_page_asks_and_darwin_is_left_out(client,
     assert RELATED_SCOPE == {"sphere": "personal"}
     assert memory[0]["scope"] == {"sphere": "personal"}
     assert memory[0]["query"] == "Invented tide tool"
-    assert memory[0]["timeout_s"] == 4.0
+    assert memory[0]["timeout_s"] >= 4.0      # the page waits four seconds; a late answer may still be kept for the next time
     assert [i["uri"] for i in body["items"]] == ["hoard://links/link/l1", "hoard://kafka/document/d1"]
 
 

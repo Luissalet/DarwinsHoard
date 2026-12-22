@@ -39,6 +39,30 @@
       "port_env": "DARWIN_PORT"
     },
     "copilot": true,
+    "materials": {
+      "v": 1,
+      "things": [
+        {"kind": "source", "type": "link", "label": {"es": "Descubrimiento", "en": "Discovery"}, "formats": ["link/url", "text/markdown"]},
+        {"kind": "gap", "type": "text", "label": {"es": "Carencia", "en": "Gap"}, "formats": ["text/markdown"]},
+        {"kind": "idea", "type": "text", "label": {"es": "Hipótesis", "en": "Hypothesis"}, "formats": ["text/markdown"]},
+        {"kind": "suit", "type": "text", "label": {"es": "Traje", "en": "Suit"}, "formats": ["text/markdown"]}
+      ],
+      "accepts": [
+        {"id": "add-link", "type": "link/url", "tool": "darwin_add", "args": {"text": "$url", "note": "$title?"},
+         "gives": {"kind": "source", "id": "sources.0.source.id"},
+         "does": {"es": "Guarda la dirección como descubrimiento, o abre el que ya había", "en": "Keeps the address as a discovery, or opens the one already there"}, "time": "seconds"},
+        {"id": "add-text", "type": ["text/plain", "text/markdown"], "tool": "darwin_add", "args": {"text": "$text"},
+         "gives": {"kind": "source", "id": "sources.0.source.id"},
+         "does": {"es": "Saca del texto los repositorios y enlaces y los guarda como descubrimientos", "en": "Takes the repositories and links out of the text and keeps them as discoveries"}, "time": "seconds", "quality": "guess"},
+        {"id": "add-gap", "type": ["text/plain", "text/markdown"], "tool": "darwin_gap_add", "args": {"title": "$title", "detail": "$text"},
+         "gives": {"kind": "gap", "id": "id"},
+         "does": {"es": "Apunta el texto como algo que falta por poder hacer", "en": "Records the text as something nothing does yet"}, "time": "seconds"},
+        {"id": "refer", "type": ["text", "quote", "document", "deck", "table", "image", "audio", "video", "page", "link", "code", "design", "task", "model", "data"], "into": "source",
+         "tool": "darwin_source_references", "args": {"source_id": "$into", "address": "$uri", "title": "$title?"},
+         "does": {"es": "Lo enlaza en la ficha del descubrimiento", "en": "Links it from the discovery"}, "time": "seconds"}
+      ],
+      "delivers": []
+    },
     "open": [
       {"uri": "hoard://darwin/source/{id}", "path": "/?open={id}#history"},
       {"uri": "hoard://darwin/capture/{id}", "path": "/?item=capture:{id}#history"},
