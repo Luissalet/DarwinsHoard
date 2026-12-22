@@ -301,7 +301,9 @@ class Services:
         import json as _json
         import os
         import urllib.request
-        configured = str(self.settings.get("faustus_url") or "http://127.0.0.1:7000").rstrip("/")
+        configured = str(self.settings.get("faustus_url") or "").rstrip("/")
+        if configured in ("", DEFAULT_SETTINGS["faustus_url"]):      # nobody chose one: the family's own word for where it is
+            configured = (os.environ.get("HOARD_FAUSTUS_URL") or DEFAULT_SETTINGS["faustus_url"]).rstrip("/")
         cache = getattr(self, "_placement_cache", None)
         if cache and time.time() - cache[0] < 60:
             return cache[1] or configured

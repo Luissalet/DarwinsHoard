@@ -80,6 +80,7 @@ def test_faustus_moved_to_a_spark_is_asked_there(tmp_path, monkeypatch):
     import json
     import urllib.request
 
+    monkeypatch.delenv("HOARD_FAUSTUS_URL", raising=False)
     svc = Services.__new__(Services)
     svc.settings = {"faustus_url": "http://127.0.0.1:7000/"}
     placement = {"location": "sparks", "job": {"running": False}, "urls": {"faustus": "https://spark3.example.ts.net/"}}
@@ -99,6 +100,11 @@ def test_faustus_moved_to_a_spark_is_asked_there(tmp_path, monkeypatch):
     svc._placement_cache = None
     placement.update(location="sparks", job={"running": True})
     assert svc._faustus_base() == "http://127.0.0.1:7000"   # mid-move: the configured copy
+    monkeypatch.setenv("HOARD_FAUSTUS_URL", "http://127.0.0.1:7999/")      # nobody chose one: the family's word counts
+    svc._placement_cache = None
+    assert svc._faustus_base() == "http://127.0.0.1:7999"
+    svc.settings["faustus_url"], svc._placement_cache = "http://faustus.example:7000", None
+    assert svc._faustus_base() == "http://faustus.example:7000"
 
 
 def test_pictures_come_from_the_faustus_that_runs_now(tmp_path, monkeypatch):

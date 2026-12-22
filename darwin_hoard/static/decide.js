@@ -2,7 +2,7 @@
 // Decide: one discovery at a time with what is needed to decide it, and one key for each answer.
 
 const dc = { items: [], total: 0, id: null, item: null, apps: new Set(), last: null, request: 0 };
-const WHY = { again: label('Vuelve a aparecer', 'Seen again'), back: label('Aplazado hace un mes', 'Put off a month ago'), proposal: '', new: label('Sin app', 'No app yet') };
+const WHY = { again: label('Vuelve a aparecer', 'Seen again'), back: label('Aplazado', 'Put off'), proposal: '', new: label('Sin app', 'No app yet') };
 const DONE = { go: label('adelante', 'go ahead'), later: label('dentro de un mes', 'in a month'), no: label('no interesa', 'dismissed'), covered: label('ya se hace', 'already done') };
 const ACTIONS = [
   ['go', '1', label('Adelante', 'Go ahead'), true], ['tonight', '2', label('Que lo estudie esta noche', 'Study it tonight')],
@@ -16,8 +16,16 @@ $('dc-bar').innerHTML = `<input id="dc-reason" class="h-campo" maxlength="1500" 
 // On a phone the reason goes at the end of what is read, so that the answers stay in reach of the thumb.
 const dcReason = $('dc-reason');
 const phone = matchMedia('(max-width: 760px)');
-const placeReason = () => { if (phone.matches && dc.item) $('dc-one').append(dcReason); else $('dc-bar').prepend(dcReason); };
-phone.addEventListener('change', placeReason);
+// What the family knows goes beside the discovery, or after it where there is no room.
+const narrow = matchMedia('(max-width: 1240px)');
+const dcKnows = () => { const d = dc.known.data; return !d || ['names', 'facts', 'links', 'notes', 'mentions', 'differs', 'ahead'].some((k) => d[k]?.length); };
+const dcPlace = () => {
+  if (dc.known) { const home = narrow.matches || !dcKnows() ? $('dc-one') : $('dc-known'); if (dc.known.parentElement !== home) home.append(dc.known); }
+  if (phone.matches && dc.item) $('dc-one').append(dcReason); else $('dc-bar').prepend(dcReason);
+};
+phone.addEventListener('change', dcPlace);
+narrow.addEventListener('change', dcPlace);
+$('dc').addEventListener('hoard-known-state', dcPlace);
 
 async function dcQueue() {
   const got = await call('darwin_decisions', { target: $('dc-target').value, limit: 500 });
@@ -50,8 +58,9 @@ async function dcOpen(id) {
   dc.item = null;
   document.querySelectorAll('#dc-items [data-id]').forEach((row) => { const on = +row.dataset.id === id; row.setAttribute('aria-current', String(on)); if (on) row.scrollIntoView({ block: 'nearest' }); });
   $('dc').toggleAttribute('data-empty', !id);
-  $('dc-known').replaceChildren();
-  placeReason();
+  dc.known?.remove();
+  dc.known = null;
+  dcPlace();
   const at = dc.items.findIndex((i) => i.id === id);
   $('dc-count').textContent = !dc.total ? '' : phone.matches && at >= 0 ? `${at + 1} ${label('de', 'of')} ${dc.total}` : `${dc.total} ${label('por decidir', 'to decide')}`;
   $('dc-prev').disabled = at < 1;
@@ -71,7 +80,8 @@ async function dcOpen(id) {
   known.setAttribute('item-title', d.title);
   known.setAttribute('text-from', '#dc-one');
   known.setAttribute('lang', english ? 'en' : 'es');
-  $('dc-known').replaceChildren(known);
+  dc.known = known;
+  dcPlace();
   dcReason.value = '';
 }
 
@@ -95,27 +105,32 @@ function dcPaint() {
     ${d.covered.apps.length ? `<section><h2>${d.covered.verdict === 'covered' ? label('Ya lo hace', 'Already done by') : label('Hace algo parecido', 'Something like it is done by')}</h2>
       ${d.covered.apps.map((a) => `<p><b>${esc(a.name)}</b> ${esc(a.does.join(', '))}</p>`).join('')}</section>` : ''}
     <p class="dc-links"><a href="/?open=${d.id}#history">${label('Abrir la ficha entera', 'Open the whole record')}</a></p>`;
-  placeReason();
+  dcPlace();
 }
 $('dc-one').addEventListener('change', (event) => {
   if (event.target.id === 'dc-more') { if (event.target.value) { dc.apps.add(event.target.value); dcPaint(); } return; }
   if (event.target.matches('.dc-app input')) { if (event.target.checked) dc.apps.add(event.target.value); else dc.apps.delete(event.target.value); }
 });
 
+// The Hub says why in both languages, «es / en».
+const dcWhy = (error) => error === 'The Hub does not answer.' ? label('el Hub no responde.', 'the Hub does not answer.') : error.includes(' / ') ? error.split(' / ')[english ? 1 : 0] : error;
+
 async function dcDecide(what) {
   const d = dc.item;
   if (!d || dc.busy) return;
   const verdict = what === 'tonight' ? 'go' : what;
-  if ((verdict === 'go' || verdict === 'covered') && !dc.apps.size) { toast(label('Marca para qué app.', 'Tick the app it is for.'), 'err'); $('dc-more')?.focus(); return; }
+  const finding = what === 'tonight' && !d.proposals.length && !dc.apps.size;      // which app it is for is what the night finds out
+  if ((verdict === 'go' || verdict === 'covered') && !dc.apps.size && !finding) { toast(label('Marca para qué app.', 'Tick the app it is for.'), 'err'); $('dc-more')?.focus(); return; }
   dc.busy = true;
   try {
     const at = dc.items.findIndex((i) => i.id === d.id);
     const out = await call('darwin_decide', { source_id: d.id, verdict, apps: [...dc.apps], reason: dcReason.value.trim(), tonight: what === 'tonight' });
+    if (!out.decision) { toast(`${label('No se ha podido encargar para esta noche', 'It could not be left for tonight')}: ${dcWhy(out.night.error)}`, 'err'); return; }
     dc.last = out.decision.id;
     const names = [...dc.apps].map(appName).join(', ');
-    const night = out.night ? (out.night.queued ? label(', y se estudia esta noche', ', and it is studied tonight') : `. ${label('No se ha podido encargar para esta noche', 'It could not be left for tonight')}: ${/does not answer/.test(out.night.error) ? label('el Hub no responde.', 'the Hub does not answer.') : out.night.error}`) : '';
+    const night = out.night ? (out.night.queued ? label(', y se estudia esta noche', ', and it is studied tonight') : `. ${label('No se ha podido encargar para esta noche', 'It could not be left for tonight')}: ${dcWhy(out.night.error)}`) : '';
     $('dc-said').hidden = false;
-    $('dc-said').firstElementChild.textContent = `${d.title}: ${DONE[verdict]}${['go', 'covered'].includes(verdict) && names ? ` ${label('para', 'for')} ${names}` : ''}${night}`;
+    $('dc-said').firstElementChild.textContent = finding ? `${d.title}: ${label('se estudia esta noche y vuelve mañana', 'it is studied tonight and comes back tomorrow')}` : `${d.title}: ${DONE[verdict]}${['go', 'covered'].includes(verdict) && names ? ` ${label('para', 'for')} ${names}` : ''}${night}`;
     window.statusLine?.();
     await dcQueue();
     dcList();
@@ -126,10 +141,11 @@ $('dc-bar').addEventListener('click', (event) => { const button = event.target.c
 async function dcUndo() {
   if (!dc.last) return;
   try {
-    const { source_id, kept } = await call('darwin_decide_undo', { decision: dc.last });
+    const { source_id, kept, night_cancelled } = await call('darwin_decide_undo', { decision: dc.last });
     dc.last = null;
     $('dc-said').hidden = true;
     if (kept.length) toast(label(`Se queda como estaba en ${kept.map(appName).join(', ')}: ya había trabajo hecho.`, `Left as it was for ${kept.map(appName).join(', ')}: there is work behind it.`));
+    if (night_cancelled === false) toast(label('El encargo de esta noche sigue en pie: el Hub no lo ha quitado.', 'The job for tonight still stands: the Hub did not remove it.'), 'err');
     window.loadDecide(source_id);
   } catch (e) { fail(e); }
 }

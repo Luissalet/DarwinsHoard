@@ -92,3 +92,16 @@ def test_an_agents_proposal_is_taken_in_place_and_undone(page, server):  # noqa:
     expect(title(page)).to_have_text("Invented tide reader")
     page.locator("#dc-one hoard-proposal").get_by_role("button", name="Undo").first.click()
     expect(title(page)).to_have_text(TIDE)
+
+
+def test_what_the_family_knows_is_shown_with_the_discovery(page):
+    """Beside it on a wide screen, after it on a phone; it is asked for even though the panel is empty until then."""
+    page.route("**/api/family/known", lambda route: route.fulfill(json={
+        "ok": True, "subject": {"uri": "hoard://darwin/source/1"}, "title": TIDE, "names": [], "facts": [], "links": [], "mentions": [], "differs": [], "ahead": [],
+        "notes": [{"uri": "hoard://fixture/note/1", "title": TIDE, "app": "fixture", "kind": "note", "when": "2026-12-01T10:00:00+00:00", "held": True, "text": "Ask Nico for the tide table first."}]}))
+    page.reload()
+    show(page, TIDE)
+    note = page.locator("hoard-known").get_by_text("Ask Nico for the tide table first.")
+    expect(note).to_be_visible()
+    if page.viewport_size["width"] > 1240:
+        assert note.bounding_box()["x"] > title(page).bounding_box()["x"] + title(page).bounding_box()["width"]

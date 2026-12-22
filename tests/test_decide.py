@@ -85,12 +85,15 @@ def test_going_ahead_needs_an_app_and_the_night_takes_the_study(found, asked, of
     out = tool(c, "darwin_decide", source_id=found["plan"], verdict="go", tonight=True)
     assert out["night"]["queued"] is False and out["night"]["error"]
     tool(c, "darwin_decide_undo")
-    asked.answer = (200, {}, io.BytesIO(b'{"ok": true, "next": {"start": "01:30"}}'))
-    assert tool(c, "darwin_decide", source_id=found["plan"], verdict="go", tonight=True)["night"] == {"queued": True, "next": {"start": "01:30"}}
+    asked.answer = (200, {}, io.BytesIO(b'{"ok": true, "mark": {"id": "m_1"}, "next": {"start": "01:30"}}'))
+    assert tool(c, "darwin_decide", source_id=found["plan"], verdict="go", tonight=True)["night"] == {"queued": True, "next": {"start": "01:30"}, "job": "m_1"}
     method, path, body = asked.calls[-1]
     assert (method, path, body["uri"]) == ("POST", "/api/night/queue", f"hoard://darwin/source/{found['plan']}")
     brief = body["instruction"]
     assert "github.com/lumen/plan-reader" in brief and f"hoard://darwin/source/{found['plan']}" in brief and "Screenshot Reader" in brief
+    asked.answer = (200, {}, io.BytesIO(b'{"ok": true}'))
+    assert tool(c, "darwin_decide_undo")["night_cancelled"] is True      # taking the decision back takes the job back
+    assert asked.calls[-1][1] == "/api/night/queue/m_1/remove"
 
 
 def test_an_agent_proposes_on_a_discovery_and_the_person_keeps_part(found):
@@ -129,3 +132,23 @@ def test_family_things_and_what_they_say(found):
     link = c.get("/api/family/material", params={"uri": uri, "type": "link/url"}).json()
     assert link["url"] == "https://github.com/lumen/plan-reader"
     assert [b["as"] for b in c.get("/api/family/things/preview", params={"uri": uri}).json()["blocks"]] == ["text", "facts", "link"]
+
+
+def test_studying_it_without_an_app_finds_out_which_one_and_brings_it_back_tomorrow(found, asked, monkeypatch):
+    c = found["client"]
+    out = tool(c, "darwin_decide", source_id=found["voice"], verdict="go", tonight=True)
+    assert out["decision"] is None and out["night"]["queued"] is False      # nobody took the job: it stays where it was
+    assert found["voice"] in ids(c)
+    asked.answer = (200, {}, io.BytesIO(b'{"ok": true, "next": {"start": "01:30"}}'))
+    out = tool(c, "darwin_decide", source_id=found["voice"], verdict="go", tonight=True)
+    assert out["night"]["queued"] and out["decision"]["verdict"] == "later"
+    assert "la app que mejor encaje" in asked.calls[-1][2]["instruction"]
+    assert found["voice"] not in ids(c)
+    later = time.time() + decide.TOMORROW + 60
+    monkeypatch.setattr(decide.time, "time", lambda: later)
+    assert found["voice"] in ids(c)
+
+
+def test_the_preview_of_a_discovery_says_its_facts(found):
+    block = next(b for b in found["client"].get("/api/family/things/preview", params={"uri": f"hoard://darwin/source/{found['plan']}"}).json()["blocks"] if b["as"] == "facts")
+    assert {"label": {"es": "Para", "en": "For"}, "value": "screenshot-reader"} in block["items"]

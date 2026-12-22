@@ -129,7 +129,7 @@ def install(app, services):
         facts = [("Estado", "State", STATES.get(found["state"], found["state"])), ("Para", "For", ", ".join(targets)), ("Estrellas", "Stars", src["stars"]),
                  ("Licencia", "License", src["license"]), ("Apariciones", "Seen", src["captures"])]
         blocks = [fm.text(src["summary"] or src["title"] or src["repo"] or "", format="plain"),
-                  fm.facts([{"label": {"es": es, "en": en}, "value": str(value)} for es, en, value in facts if value not in (None, "", 0)])]
+                  fm.facts([((es, en), value) for es, en, value in facts if value])]
         if (src["url"] or "").startswith("http"):
             blocks.append(fm.link(src["url"], title=src["repo"] or src["title"] or src["url"]))
         return blocks

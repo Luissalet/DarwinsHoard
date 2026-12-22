@@ -17,6 +17,7 @@ VERDICTS = ("go", "later", "no", "covered")
 STATE_OF = {"go": "aceptada", "later": "aplazada", "no": "descartada", "covered": "cubierta"}
 CLOSED = ("descartada", "cubierta")
 LATER = 30 * 86400
+TOMORROW = 18 * 3600
 KEPT = 60                       # decisions that can still be taken back
 LOG = "decisions"
 
@@ -77,8 +78,8 @@ def dossier(store: Store, source_id: int) -> dict[str, Any]:
     said = [{"who": c.get("author") or "", "mine": bool(c.get("from_me")), "text": c.get("line") or c.get("text") or "", "at": c.get("at")} for c in found["comments"]]
     proposals = [{"id": p["id"], "app": p["target"], "name": names.get(p["target"], p["target"]), "state": p["state"], "reason": p["reason"] or "", "origin": p["origin"] or ""}
                  for p in found["proposals"] if p["target"]]
-    similar = [{"app": a["app_id"], "name": names.get(a["app_id"], a["app_id"]), "does": [n["name"] for n in a["nodes"][:4]], "sure": a["strong_evidence"]}
-               for a in cover["apps"][:4] if a["matched_groups"] >= 2 or a["in_one_node"] >= 1]
+    similar = [{"app": a["app_id"], "name": names.get(a["app_id"], a["app_id"]), "does": list(dict.fromkeys(n["name"].replace("_", " ") for n in a["nodes"]))[:4], "sure": a["strong_evidence"]}
+               for a in cover["apps"][:4] if (a["in_one_node"] if a["app_id"] in ("faustus", "hoardhub") else a["matched_groups"]) >= 2]
     return {"id": source_id, "uri": f"hoard://darwin/source/{source_id}", "title": source["title"] or source["repo"] or source["url"] or f"#{source_id}",
             "summary": source["summary"] or "", "url": source["url"] or "", "repo": source["repo"] or "", "stars": source["stars"], "license": source["license"],
             "first_seen": source["first_seen"], "last_seen": source["last_seen"], "captures": source["captures"], "state": found["state"],
@@ -113,7 +114,7 @@ def _patch_meta(store: Store, source_id: int, **values: Any) -> dict[str, Any]:
     return old
 
 
-def decide(store: Store, source_id: int, verdict: str, *, apps: Optional[list[str]] = None, reason: str = "", actor: str, origin: str) -> dict[str, Any]:
+def decide(store: Store, source_id: int, verdict: str, *, apps: Optional[list[str]] = None, reason: str = "", actor: str, origin: str, wait: float = LATER) -> dict[str, Any]:
     if verdict not in VERDICTS:
         raise DarwinError("invalid", f"Unknown decision: {verdict}.", ", ".join(VERDICTS))
     source = store.source(source_id)
@@ -139,7 +140,7 @@ def decide(store: Store, source_id: int, verdict: str, *, apps: Optional[list[st
         if done:
             touched.append({"id": row["id"], "app": app, "state": row["state"], "origin": row["origin"]})
     old = {"later_until": _meta(source).get("later_until"), "review": _meta(source).get("review")}
-    _patch_meta(store, source_id, later_until=time.time() + LATER if verdict == "later" else None)
+    _patch_meta(store, source_id, later_until=time.time() + wait if verdict == "later" else None)
     if verdict == "no" and not any(p["target"] in asked for p in rows) or _meta(source).get("review") or _returned(store, source_id):
         review = old["review"] or {}
         fresh = store.source(source_id)
@@ -149,6 +150,11 @@ def decide(store: Store, source_id: int, verdict: str, *, apps: Optional[list[st
              "apps": asked, "at": time.time(), "proposals": touched, "before": old}
     _log(store, entry)
     return entry
+
+
+def keep_night(store: Store, entry: dict[str, Any], job: str) -> None:
+    """The job left for tonight goes with the decision, so that taking one back takes the other."""
+    _log(store, {**entry, "night": job}, drop=entry["id"])
 
 
 def _returned(store: Store, source_id: int) -> bool:
@@ -179,7 +185,7 @@ def undo(store: Store, decision_id: str = "", *, actor: str) -> dict[str, Any]:
                 c.execute("UPDATE proposals SET origin = ? WHERE id = ?", (p["origin"], p["id"]))
     _patch_meta(store, entry["source_id"], **entry["before"])
     _log(store, drop=entry["id"])
-    return {"undone": entry["id"], "source_id": entry["source_id"], "kept": kept}
+    return {"undone": entry["id"], "source_id": entry["source_id"], "kept": kept, "night": entry.get("night") or ""}
 
 
-__all__ = ["VERDICTS", "decide", "dossier", "night_brief", "queue", "undo", "replies"]
+__all__ = ["VERDICTS", "decide", "dossier", "keep_night", "night_brief", "queue", "undo", "replies"]

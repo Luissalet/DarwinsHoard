@@ -809,34 +809,52 @@ class DecideArgs(BaseModel):
     verdict: Literal["go", "later", "no", "covered"] = Field(description="go: do it for those apps; later: ask again in a month; no: dismiss; covered: that app already does it.")
     apps: list[str] = Field(default_factory=list, max_length=12, description="App ids; empty = the ones already proposed.")
     reason: str = Field("", max_length=1500)
-    tonight: bool = Field(False, description="With go: the night shift studies it and leaves what it finds as a proposal on the discovery.")
+    tonight: bool = Field(False, description="With go: the night shift studies it and leaves what it finds as a proposal on the discovery. Without an app yet, it finds out which one and the discovery is back in the queue tomorrow.")
 
 
 class DecideUndoArgs(BaseModel):
     decision: str = Field("", max_length=40, description="The id darwin_decide gave; empty = the last one.")
 
 
-def _night(item: dict[str, Any], apps: list[str]) -> dict[str, Any]:
-    """Hand the study of a discovery to the night shift, through the Hub."""
+def _hub(path: str, body: dict[str, Any]) -> dict[str, Any]:
+    """An order to the Hub: what it says, with ``ok`` false and why when it did not take it."""
     from .hoard_link.fam_gestures import ask_hub
-    body = {"uri": item["uri"], "title": item["title"], "instruction": decide.night_brief(item, apps)}
-    status, _, answer = ask_hub("POST", "/api/night/queue", body=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, timeout=8)
+    status, _, answer = ask_hub("POST", path, body=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, timeout=8)
     try:
         said = json.loads(answer.read() or b"{}") if answer is not None else {}
     except ValueError:
         said = {}
     if status == 200 and said.get("ok", True):
-        return {"queued": True, "next": said.get("next")}
-    return {"queued": False, "error": said.get("error") or said.get("detail") or ("The Hub does not answer." if not status else f"HTTP {status}")}
+        return {**said, "ok": True}
+    return {"ok": False, "error": said.get("error") or said.get("detail") or ("The Hub does not answer." if not status else f"HTTP {status}")}
+
+
+def _night(item: dict[str, Any], apps: list[str]) -> dict[str, Any]:
+    """Hand the study of a discovery to the night shift, through the Hub."""
+    said = _hub("/api/night/queue", {"uri": item["uri"], "title": item["title"], "instruction": decide.night_brief(item, apps)})
+    return {"queued": True, "next": said.get("next"), "job": (said.get("mark") or {}).get("id") or ""} if said["ok"] else {"queued": False, "error": said["error"]}
 
 
 def _decide(s: Services, a: DecideArgs) -> dict[str, Any]:
     actor = _actor(s)
-    entry = decide.decide(s.store, a.source_id, a.verdict, apps=a.apps, reason=a.reason.strip(), actor=actor,
-                          origin=f"owner:{actor}" if _caller.get() == "ui" else "agent")
-    out = {"decision": entry}
-    if a.tonight and a.verdict == "go":
-        out["night"] = _night(decide.dossier(s.store, a.source_id), entry["apps"])
+    by = {"actor": actor, "origin": f"owner:{actor}" if _caller.get() == "ui" else "agent"}
+    if a.tonight and a.verdict == "go" and not a.apps and not (item := decide.dossier(s.store, a.source_id))["proposals"]:
+        night = _night(item, [])      # nobody knows yet which app it is for: finding out is the study, and it comes back tomorrow
+        out = {"decision": decide.decide(s.store, a.source_id, "later", reason=a.reason.strip(), wait=decide.TOMORROW, **by) if night["queued"] else None, "night": night}
+    else:
+        out = {"decision": decide.decide(s.store, a.source_id, a.verdict, apps=a.apps, reason=a.reason.strip(), **by)}
+        if a.tonight and a.verdict == "go":
+            out["night"] = _night(decide.dossier(s.store, a.source_id), out["decision"]["apps"])
+    if out.get("night", {}).get("job"):
+        decide.keep_night(s.store, out["decision"], out["night"]["job"])
+    return out
+
+
+def _decide_undo(s: Services, a: DecideUndoArgs) -> dict[str, Any]:
+    out = decide.undo(s.store, a.decision, actor=_actor(s))
+    job = out.pop("night")
+    if job:
+        out["night_cancelled"] = _hub(f"/api/night/queue/{job}/remove", {})["ok"]
     return out
 
 
@@ -922,8 +940,7 @@ TOOLS: list[Tool] = [
          DecisionArgs, ann(read_only=True), lambda s, a: decide.dossier(s.store, a.source_id)),
     Tool("darwin_decide", _d("Decide a discovery in one call: go, later, no or covered, for the apps given. It can be taken back with darwin_decide_undo.",
                              "", "decidir, aceptar, descartar, aplazar, ya lo hace, que lo estudie esta noche"), DecideArgs, ann(), _decide),
-    Tool("darwin_decide_undo", _d("Take back a decision made with darwin_decide, the last one by default."), DecideUndoArgs, ann(),
-         lambda s, a: decide.undo(s.store, a.decision, actor=_actor(s))),
+    Tool("darwin_decide_undo", _d("Take back a decision made with darwin_decide, the last one by default, and the job it left for tonight."), DecideUndoArgs, ann(), _decide_undo),
     Tool("darwin_review_source", _d("Record or reopen an exploration with its conclusion. Keeps all proposals and deliveries.",
                                     "sin_accion retires a generic pending radar entry only. New captures return the source to revisar."),
          ReviewArgs, ann(), _review_source),
