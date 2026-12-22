@@ -152,3 +152,43 @@ def test_studying_it_without_an_app_finds_out_which_one_and_brings_it_back_tomor
 def test_the_preview_of_a_discovery_says_its_facts(found):
     block = next(b for b in found["client"].get("/api/family/things/preview", params={"uri": f"hoard://darwin/source/{found['plan']}"}).json()["blocks"] if b["as"] == "facts")
     assert {"label": {"es": "Para", "en": "For"}, "value": "screenshot-reader"} in block["items"]
+
+
+def test_what_an_agent_adds_can_be_taken_back_and_put_again(found):
+    c = found["client"]
+    token = c.app.state.config.token_path.read_text(encoding="utf-8").strip()
+    head = {"Authorization": f"Bearer {token}", "X-Agent-Session": "n9", "X-Agent-Id": "helper"}
+
+    def agent(name, **args):
+        answer = c.post("/api/agent/call", json={"name": name, "arguments": args}, headers=head)
+        assert answer.status_code == 200, answer.text
+        return answer.json().get("result") or answer.json()
+
+    def change(op, **select):
+        answer = c.post("/api/agent/changes/apply", json={"op": op, "select": select}, headers=head).json()
+        assert answer["ok"], answer
+        return answer
+
+    made = agent("darwin_add", text="https://github.com/alba/tide-clock", note="Reads the tides", target="screenshot-reader")["sources"][0]["source"]["id"]
+    again = agent("darwin_add", text="https://github.com/lumen/plan-reader")["sources"][0]      # it was here: taking the call back must not take it away
+    gap = agent("darwin_gap_add", title="Know the tide tomorrow")["id"]
+    before = tool(c, "darwin_source", id=made)
+    change("op-1", session="n9")
+    assert c.post("/api/ui/call", json={"name": "darwin_source", "arguments": {"id": made}}).status_code == 404
+    assert again["existing"] and tool(c, "darwin_source", id=found["plan"])["source"]["id"] == found["plan"]
+    assert gap not in [g["id"] for g in tool(c, "darwin_gaps")["gaps"]]
+    change("op-2", ids=[x["id"] for x in c.get("/api/agent/changes", headers=head).json()["changes"] if x["what"] == "undo"])
+    after = tool(c, "darwin_source", id=made)
+    assert after["source"] == before["source"] and [p["reason"] for p in after["proposals"]] == ["Reads the tides"]
+    assert gap in [g["id"] for g in tool(c, "darwin_gaps")["gaps"]]
+
+
+def test_a_discovery_that_arrived_from_a_person_too_is_not_taken_away(found):
+    from darwin_hoard import family_proposals as fp
+    from darwin_hoard.hoard_link.agentkit import AppError
+    store = found["client"].app.state.services.store
+    capture, _new = store.add_capture(capture_key="chat:77", channel="whatsapp", text="https://github.com/norte/voices", provenance={"via": "chat"})
+    store.link_capture(capture, found["voice"])
+    with pytest.raises(AppError):
+        fp._whole_source(store, found["voice"], fp.MISSING)
+    assert store.source(found["voice"])

@@ -271,7 +271,8 @@ def test_related_states_links_and_keyboard(server, browser, width, locale):
         result.focus()
         page.keyboard.press("Enter")
         page.wait_for_function("document.querySelector('darwin-related').shadowRoot.querySelector('a').getAttribute('aria-busy') !== 'true'")
-        assert opens == [{"uri": "hoard://fixture/document/7", "start": False}]
+        assert [(o["uri"], o["start"]) for o in opens] == [("hoard://fixture/document/7", False)]
+        assert opens[0]["origin"]["uri"] == "hoard://darwin/source/1"      # so that going back comes to this record
         assert len(queries) == 4 and all("text=" not in url and "scope=" not in url for url in queries)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert detail.evaluate("(e) => e.scrollWidth <= e.clientWidth")

@@ -28,8 +28,54 @@ def load_source(services, ident):
             "proposals": [{"id": str(p["id"]), "target": p["target"], "state": p["state"], "reason": p["reason"] or ""} for p in rows]}
 
 
+def _put_away(store, kind, ident, tables):
+    """Take back a thing an agent just made: its rows go together and are kept, so that redoing it brings back the same."""
+    with store.tx() as c:
+        rows = [[table, [dict(r) for r in c.execute(f"SELECT * FROM {table} WHERE {where}", (ident,) * where.count("?"))]] for table, where in tables]
+        if not rows[0][1]:
+            raise AppError("not_found", "It is not there any more.")
+        if kind == "source":      # a message with two links stays with the other one
+            c.execute("UPDATE captures SET source_id = (SELECT MIN(source_id) FROM capture_sources WHERE capture_id = captures.id AND source_id <> ?) WHERE source_id = ? "
+                      "AND id IN (SELECT capture_id FROM capture_sources WHERE source_id <> ?)", (ident, ident, ident))
+        for table, where in reversed(tables):
+            c.execute(f"DELETE FROM {table} WHERE {where}", (ident,) * where.count("?"))
+        c.execute("INSERT INTO meta(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (f"away:{kind}:{ident}", json.dumps(rows, ensure_ascii=False)))
+
+
+def _bring_back(store, kind, ident):
+    rows = store.get_meta(f"away:{kind}:{ident}")
+    if not rows:
+        raise AppError("not_found", "What it held is not kept any more.")
+    with store.tx() as c:
+        for table, found in rows:
+            for row in found:
+                row = {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v for k, v in row.items()}
+                c.execute(f"INSERT OR IGNORE INTO {table}({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
+        c.execute("DELETE FROM meta WHERE key = ?", (f"away:{kind}:{ident}",))
+
+
+ONLY_ITS = "id IN (SELECT capture_id FROM capture_sources WHERE source_id = ?) AND id NOT IN (SELECT capture_id FROM capture_sources WHERE source_id <> ?)"
+# in the order they are put back; they are taken away the other way round
+SOURCE_ROWS = [("sources", "id = ?"), ("capture_sources", "source_id = ?"), ("captures", ONLY_ITS), ("source_aliases", "source_id = ?"), ("proposals", "source_id = ?"),
+               ("history", "(entity = 'sources' AND entity_id = ?) OR (entity = 'proposals' AND entity_id IN (SELECT id FROM proposals WHERE source_id = ?))")]
+GAP_ROWS = [("gaps", "id = ?"), ("gap_flags", "gap_id = ?"), ("history", "entity = 'gaps' AND entity_id = ?")]
+
+
+def _whole_source(store, sid, value):
+    if value is not MISSING:
+        return _bring_back(store, "source", sid)
+    worked = store.one("SELECT (SELECT COUNT(*) FROM deliveries WHERE source_id = ?) + (SELECT COUNT(*) FROM ideas WHERE source_id = ?) + (SELECT COUNT(*) FROM "
+                       "proposals WHERE source_id = ? AND (agora_task IS NOT NULL OR agora_thread IS NOT NULL)) AS n", (sid, sid, sid))["n"]
+    if worked or store.one("SELECT 1 FROM captures c JOIN capture_sources s ON s.capture_id = c.id WHERE s.source_id = ? AND "
+                           "COALESCE(json_extract(c.provenance, '$.via'), '') <> 'darwin_add'", (sid,)):
+        raise AppError("conflict", "It has arrived from somewhere else or there is work behind it: dismiss it instead.")
+    _put_away(store, "source", sid, SOURCE_ROWS)
+
+
 def apply_source(services, ref, value):
     store, sid = services.store, _number(ref.id)
+    if not ref.parts:
+        return _whole_source(store, sid, value)
     if ref.parts in (("title",), ("summary",), ("note",)):
         field = "working_note" if ref.parts[0] == "note" else ref.parts[0]
         store.edit_source(sid, **{field: "" if value is MISSING else str(value)})
@@ -91,6 +137,8 @@ def load_gap(services, ident):
 
 
 def apply_gap(services, ref, value):
+    if not ref.parts:
+        return _put_away(services.store, "gap", _number(ref.id), GAP_ROWS) if value is MISSING else _bring_back(services.store, "gap", _number(ref.id))
     field = ref.parts[0]
     if len(ref.parts) != 1 or field not in ("title", "detail", "target", "state") or (field == "state" and value not in GAP_STATES):
         raise AppError("unsupported", "Only the title, the detail, the app and the state of a gap can be changed.")
@@ -141,17 +189,21 @@ def build(data_dir, services):
     """The proposals of this instance: the agent routes and the page share them."""
     proposals = fam_proposals.Proposals(data_dir, app="darwin", ctx=services)
     label = partial(_label, lambda: app_names(proposals.context().store))
-    proposals.kind("source", load=load_source, apply=apply_source, label=label, title=lambda s, i: (s.store.source(_number(i)) or {}).get("title") or f"#{i}",
+    proposals.kind("source", load=load_source, apply=apply_source, whole=True, label=label, title=lambda s, i: (s.store.source(_number(i)) or {}).get("title") or f"#{i}",
                    url=lambda i, path: f"/?open={i}#history")
     proposals.kind("proposal", load=load_proposal, apply=apply_proposal, label=label, url=lambda i, path: f"/?item=proposal:{i}#history")
-    proposals.kind("gap", load=load_gap, apply=apply_gap, label=label, title=lambda s, i: (load_gap(s, i) or {}).get("title") or f"#{i}",
+    proposals.kind("gap", load=load_gap, apply=apply_gap, whole=True, label=label, title=lambda s, i: (load_gap(s, i) or {}).get("title") or f"#{i}",
                    url=lambda i, path: f"/?item=gap:{i}#gaps")
     from .agent_tools import TOOLS, call_tool
-    proposals.tools(TOOLS, call=lambda s, name, args: call_tool(s, name, args), propose=propose, things=_things)
+    proposals.tools(TOOLS, call=lambda s, name, args: call_tool(s, name, args), propose=propose, things=_things, creates={"darwin_add": "source", "darwin_gap_add": "gap"})
     return proposals
 
 
 def _things(name, args, result):
+    if name == "darwin_add":
+        return [f"hoard://darwin/source/{s['source']['id']}" for s in (result or {}).get("sources") or [] if not s["existing"]]
+    if name == "darwin_gap_add":
+        return [f"hoard://darwin/gap/{result['id']}"] if (result or {}).get("id") else []
     found = [f"hoard://darwin/source/{args['source_id']}"] if str(args.get("source_id") or "").isdigit() else []
     if name == "darwin_set_state" and args.get("entity") == "proposals":
         found.append(f"hoard://darwin/proposal/{args.get('id')}")
