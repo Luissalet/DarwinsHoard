@@ -5,6 +5,8 @@
   "purpose": "Keeps every discovery (GitHub repository, article, paper, video, idea) that could improve Faustus or a Hoard with where it came from, what was proposed for which app, what was delivered (commits, Ágora tasks) and the capability tree of the family (Faustus > Hoard Hub > Hoards > modules > capabilities > tools). Assistants check here before analysing a repository again, ask which app already does something, and record proposals, state changes and gaps.",
   "capabilities": [
     "discovery-history",
+    "decide-one-by-one",
+    "agent-changes-in-place",
     "radar-import",
     "agent-catalogue-comparison",
     "source-provenance",
@@ -39,6 +41,20 @@
       "port_env": "DARWIN_PORT"
     },
     "copilot": true,
+    "news": [
+      {
+        "id": "decide",
+        "since": "2026-12-22",
+        "says": {
+          "es": "Decide de una en una las ideas que esperan, con una tecla, y deja que esta noche se estudie la que te guste",
+          "en": "Go through the ideas that are waiting, one key each, and have the one you like studied tonight"
+        },
+        "try": {
+          "open": "/#decide"
+        },
+        "words": "repo descubrimiento idea pendiente decidir descartar noche estudiar discovery decide"
+      }
+    ],
     "materials": {
       "v": 1,
       "things": [

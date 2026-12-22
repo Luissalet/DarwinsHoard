@@ -25,7 +25,7 @@ def _meta(row: dict[str, Any]) -> dict[str, Any]:
     return row["meta"] if isinstance(row.get("meta"), dict) else {}
 
 
-def _names(store: Store) -> dict[str, str]:
+def app_names(store: Store) -> dict[str, str]:
     return {r["app_id"]: r["name"] for r in store.q("SELECT app_id, name FROM capabilities WHERE level IN ('app','root','hub') AND app_id IS NOT NULL")}
 
 
@@ -70,7 +70,7 @@ def dossier(store: Store, source_id: int) -> dict[str, Any]:
     found = query.genealogy(store, source_id=source_id)
     if not found:
         raise DarwinError("not_found", f"Discovery {source_id} does not exist.")
-    source, names = found["source"], _names(store)
+    source, names = found["source"], app_names(store)
     cover = coverage.classify(store, source_id=source_id)
     fitness = found["fitness"]
     gap = store.one("SELECT id, title, detail FROM gaps WHERE id = ? AND state = 'abierta'", (fitness["gap"],)) if fitness.get("gap") else None

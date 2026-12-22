@@ -121,6 +121,13 @@ def browser():
         launched.close()
 
 
+def go(page, view):
+    """To a section the way a person does: the side list, which on a phone is behind «More»."""
+    if not page.locator(f".tab[data-view={view}]").is_visible():
+        page.locator("#dock-more").click()
+    page.locator(f".tab[data-view={view}]").click()
+
+
 def test_first_visit_in_a_clean_profile_loads_once_with_service_workers_allowed(server, browser):
     context = browser.new_context(service_workers="allow")
     try:
@@ -131,7 +138,7 @@ def test_first_visit_in_a_clean_profile_loads_once_with_service_workers_allowed(
         page.wait_for_selector(".tab.active", timeout=20000)
         page.wait_for_timeout(4000)
         assert len(documents) == 1, documents
-        assert page.evaluate("document.querySelector('.tab.active')?.dataset.view") == "overview"
+        assert page.evaluate("document.querySelector('.tab.active')?.dataset.view") == "decide"
         # if a service worker ever takes the page, it must not make it load again
         page.reload(wait_until="load")
         page.wait_for_timeout(2000)
@@ -140,22 +147,17 @@ def test_first_visit_in_a_clean_profile_loads_once_with_service_workers_allowed(
         context.close()
 
 
-def test_header_fits_a_390_px_phone(server, browser):
-    context = browser.new_context(viewport={"width": 390, "height": 844})
-    try:
+def test_a_390_px_phone_fits_every_section_and_reaches_them_from_the_foot(server, browser):
+    with browser.new_context(viewport={"width": 390, "height": 844}) as context:
         page = context.new_page()
         page.goto(server + "/", wait_until="load")
-        page.wait_for_selector(".tab.active")
-        sizes = page.evaluate("""() => ({doc: document.documentElement.scrollWidth, top: document.querySelector('.top').getBoundingClientRect().right,
-          tabs: document.querySelector('.tabs').getBoundingClientRect().right, scroll: document.querySelector('.tabs').scrollWidth})""")
-        assert sizes["doc"] <= 390 and sizes["top"] <= 390 and sizes["tabs"] <= 390, sizes
-        assert sizes["scroll"] > 390                           # the tabs scroll inside their own row
-        page.click(".tab[data-view=suits]")
-        visible = page.evaluate("""() => { const r = document.querySelector('.tab[data-view=suits]').getBoundingClientRect();
-          return r.left >= 0 && r.right <= innerWidth; }""")
-        assert visible
-    finally:
-        context.close()
+        sync_api.expect(page.locator("#dock")).to_be_visible()
+        sync_api.expect(page.locator("#tabs")).to_be_hidden()
+        for view in ("history", "proposals", "inbox", "changes", "tree", "gaps", "suits", "research", "overview", "decide"):
+            go(page, view)
+            sync_api.expect(page.locator(f"#view-{view}")).to_be_visible()
+            sync_api.expect(page.locator("#tabs")).to_be_hidden()
+            assert page.evaluate("document.documentElement.scrollWidth") <= 390, view
 
 
 def test_a_family_uri_in_the_detail_becomes_a_link(server, browser):
@@ -289,7 +291,7 @@ def test_missing_private_and_unsafe_addresses(server, browser):
         sync_api.expect(notice).to_be_focused()
         notice.get_by_role("button", name="Open the list").press("Enter")
         sync_api.expect(notice).to_be_hidden()
-        sync_api.expect(page.locator(".tab[data-view=history]")).to_be_focused()
+        sync_api.expect(page.locator("#dock [data-go=history]")).to_be_focused()
         page.goto(server + "/?open=2#history")
         panel = page.locator("darwin-related")
         panel.scroll_into_view_if_needed()
@@ -322,3 +324,16 @@ def test_sdk_mcp_reads_the_same_records_as_the_address_views(server, server_data
 
     with ThreadPoolExecutor(max_workers=1) as executor:
         executor.submit(asyncio.run, verify()).result(timeout=30)
+
+
+def test_in_english_the_screens_leave_no_spanish_of_their_own(server, browser):
+    """What the app writes is in the chosen language; what people wrote is left alone (the invented data is in English)."""
+    with browser.new_context(viewport={"width": 1280, "height": 860}, locale="en-GB") as context:
+        page = context.new_page()
+        for view in ("decide", "proposals", "inbox", "changes", "tree", "gaps", "suits", "research", "overview"):
+            page.goto(f"{server}/?at={view}#{view}")
+            sync_api.expect(page.locator(f"#view-{view}")).to_be_visible()
+            page.wait_for_timeout(700)
+            text = page.locator(f"#view-{view}").inner_text()
+            left = [line for line in text.splitlines() if set(line) & set("áéíóúñ¿¡") and "Español" not in line and "Ágora" not in line]
+            assert left == [], view

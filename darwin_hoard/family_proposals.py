@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import time
+from functools import partial
 
+from .decide import app_names
 from .hoard_link import fam_proposals
 from .hoard_link.agentkit import AppError
 from .hoard_link.fam_proposals import MISSING
@@ -40,13 +42,14 @@ def apply_source(services, ref, value):
     if value is MISSING:
         _drop_proposal(store, _number(ref.parts[1]))
         return None
-    target = str((value or {}).get("target") or "").strip()
+    value = value if isinstance(value, dict) else {}
+    target = str(value.get("target") or value.get("app_id") or "").strip()
     if not target:
         raise AppError("invalid_arguments", "A proposal is {target, reason, state?}.")
     key = f"{store.source(sid)['key']}->{target}"
     if store.one("SELECT 1 FROM proposals WHERE key = ?", (key,)):
         raise AppError("conflict", f"There is already a proposal for {target}.")
-    return f"proposals/{store.upsert_proposal(key=key, source_id=sid, target=target, state=value.get('state') or 'pendiente', reason=str(value.get('reason') or ''), origin=f'owner:{services.owner_id}', by=services.owner_id)}"
+    return f"proposals/{store.upsert_proposal(key=key, source_id=sid, target=target, state=value.get('state') or value.get('status') or 'pendiente', reason=str(value.get('reason') or ''), origin=f'owner:{services.owner_id}', by=services.owner_id)}"
 
 
 def _set_proposal(services, pid, field, value):
@@ -112,7 +115,7 @@ def propose(services, name, args):
         uri = f"hoard://darwin/source/{args['source_id']}"
         known = next((p for p in doc["proposals"] if p["target"] == args.get("target")), None)
         if known is None:
-            made = {"target": args.get("target"), "state": args.get("state") or "pendiente", "reason": args.get("reason") or ""}
+            made = {"app_id": args.get("target"), "status": args.get("state") or "pendiente", "reason": args.get("reason") or ""}
             return {"uri": uri, "changes": [{"path": f"proposals/new-{args.get('target')}", "op": "insert", "after": made}]}
         changes = [{"path": f"proposals/{known['id']}/{field}", "after": args[field]} for field in ("state", "reason")
                    if args.get(field) and args[field] != known[field]]
@@ -125,22 +128,23 @@ def propose(services, name, args):
     return None
 
 
-def _label(doc, path):
+def _label(names, doc, path):
     parts = fam_proposals.split_path(path)
     if parts[0] != "proposals":
         return LABELS.get(parts[0], parts[0])
     row = next((p for p in (doc or {}).get("proposals") or [] if p["id"] == parts[1]), None)
     app = row["target"] if row else parts[1].removeprefix("new-")
-    return f"Para {app}" + (f", {LABELS[parts[2]].lower()}" if len(parts) == 3 else "")
+    return f"Para {names().get(app, app)}" + (f", {LABELS[parts[2]].lower()}" if len(parts) == 3 else "")
 
 
 def build(data_dir, services):
     """The proposals of this instance: the agent routes and the page share them."""
     proposals = fam_proposals.Proposals(data_dir, app="darwin", ctx=services)
-    proposals.kind("source", load=load_source, apply=apply_source, label=_label, title=lambda s, i: (s.store.source(_number(i)) or {}).get("title") or f"#{i}",
+    label = partial(_label, lambda: app_names(proposals.context().store))
+    proposals.kind("source", load=load_source, apply=apply_source, label=label, title=lambda s, i: (s.store.source(_number(i)) or {}).get("title") or f"#{i}",
                    url=lambda i, path: f"/?open={i}#history")
-    proposals.kind("proposal", load=load_proposal, apply=apply_proposal, label=_label, url=lambda i, path: f"/?item=proposal:{i}#history")
-    proposals.kind("gap", load=load_gap, apply=apply_gap, label=_label, title=lambda s, i: (load_gap(s, i) or {}).get("title") or f"#{i}",
+    proposals.kind("proposal", load=load_proposal, apply=apply_proposal, label=label, url=lambda i, path: f"/?item=proposal:{i}#history")
+    proposals.kind("gap", load=load_gap, apply=apply_gap, label=label, title=lambda s, i: (load_gap(s, i) or {}).get("title") or f"#{i}",
                    url=lambda i, path: f"/?item=gap:{i}#gaps")
     from .agent_tools import TOOLS, call_tool
     proposals.tools(TOOLS, call=lambda s, name, args: call_tool(s, name, args), propose=propose, things=_things)

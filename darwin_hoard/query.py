@@ -361,13 +361,28 @@ def overview(store: Store) -> dict[str, Any]:
             "imports": imports, "captures_last_7_days": recent, "radar": radar}
 
 
+NAMED = {
+    "sources": "SELECT id AS source_id, title, NULL AS target FROM sources WHERE id=?",
+    "proposals": "SELECT p.source_id, s.title, p.target FROM proposals p LEFT JOIN sources s ON s.id=p.source_id WHERE p.id=?",
+    "deliveries": "SELECT d.source_id, s.title, d.target FROM deliveries d LEFT JOIN sources s ON s.id=d.source_id WHERE d.id=?",
+    "gaps": "SELECT NULL AS source_id, title, target FROM gaps WHERE id=?",
+    "suits": "SELECT NULL AS source_id, name AS title, NULL AS target FROM suits WHERE id=?",
+}
+
+
+def _named(store: Store, row: dict[str, Any]) -> dict[str, Any]:
+    """A line of the history with the name of what changed, so that it can be read without looking the number up."""
+    found = store.one(NAMED[row["entity"]], (row["entity_id"],)) if row["entity"] in NAMED else None
+    return {**row, **(found or {"source_id": None, "title": None, "target": None})}
+
+
 def changes_since(store: Store, since: float, limit: int = 200) -> dict[str, Any]:
     """What happened after ``since`` (epoch seconds): new sources and captures, state changes, new deliveries."""
     return {
         "since": since,
         "new_sources": store.q("SELECT id, key, title, kind, legacy_radar_no, created FROM sources WHERE created>=? ORDER BY created DESC LIMIT ?", (since, limit)),
         "new_captures": store.q("SELECT id, channel, source_id, at, substr(text,1,200) AS text FROM captures WHERE created>=? ORDER BY created DESC LIMIT ?", (since, limit)),
-        "state_changes": store.q("SELECT * FROM history WHERE at>=? ORDER BY at DESC LIMIT ?", (since, limit)),
+        "state_changes": [_named(store, h) for h in store.q("SELECT * FROM history WHERE at>=? ORDER BY at DESC LIMIT ?", (since, limit))],
         "new_deliveries": store.q("SELECT id, source_id, target, commit_sha, implementation, verification, created FROM deliveries WHERE created>=? ORDER BY created DESC LIMIT ?", (since, limit)),
     }
 

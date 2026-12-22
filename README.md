@@ -41,10 +41,16 @@ State axes are kept apart and never folded into one flag:
 
 What a document or a person declared is stored as declared; checks add evidence next to it without overwriting it. Every state change keeps the previous value in a history.
 
-Part of the Hoard family (Faustus copilot, Hoard Hub window, MCP bridge). The app id is `darwin`. The standalone web interface is primarily in Spanish, with some attribution and reply labels following the browser's language.
+Part of the Hoard family (Faustus copilot, Hoard Hub window, MCP bridge). The app id is `darwin`. The page follows the browser's language, or the one chosen in the side list (Spanish or English); a few messages that come from the server are only in Spanish.
 - Open by URI: the manifest declares `x-family.open`, so the hub opens a discovery (`/?open=<id>#history`) and, through `?item=<kind>:<id>`, a capture, idea, proposal or delivery on its discovery's page and a gap in **Carencias**, marked (`GET /api/locate/<kind>/<id>` finds the discovery).
 
 ## What it does
+
+**Decide.** The first screen shows what is waiting for an answer, one discovery at a time, with what is needed to give it: what it is, the app it is proposed for and why, the gap it would fill, which app already does something like it, what was said about it and, with the Hub running, what the rest of the family knows. Five answers, each with its key: go ahead (`1`), study it tonight (`2`), later (`3`, it comes back in a month), already done (`4`) and dismiss (`5`), with an optional reason. `Ctrl+Z` takes the last one back whole, except in apps where work had already started. «Study it tonight» also leaves the job to the Hub's night shift, which returns what it finds as a proposal on the discovery; without the Hub the decision is kept and the page says that nobody was asked.
+
+**Changes proposed by an agent.** An agent can leave its changes to a discovery (title, summary, note, an app and its reason) or to a gap waiting instead of writing them. They are shown in place, in Decide and in the record, and each one is kept, discarded or undone on its own.
+
+**Shared with the other apps.** Discoveries, gaps, ideas and suits are things of the family: they can be previewed with `Space`, dragged to the tray, sent to another app and received from one. `Ctrl+K` opens the family's palette, with Darwin's own orders in it.
 
 **Discoveries**
 - **Rewritten Git history**. In Collect delivery, opt into recovery for a reviewed, closed task if all original commits of the destination are missing. Each needs a unique Git rewrite map entry. A detached mapped commit needs an exact match of changed paths, modes and before/after file hashes on the primary branch. The receipt keeps all IDs and starts untested.
@@ -163,7 +169,7 @@ Use `DARWIN_HUB_URL` for Darwin's Hub queries and `HOARD_HUB_URL` for Faustus pl
 The plugin manifest is `faustus-plugin.json`. The stdio MCP bridge (`mcp_server.py`) calls the running app with a Bearer token. Set `DARWIN_URL` to point the bridge at a local Darwin. If unset, it uses loopback with `DARWIN_PORT` or port 5233. The bridge takes the token from `DARWIN_TOKEN` or the file selected by `DARWIN_TOKEN_FILE`, defaulting to `mcp-token` in the data directory. While Darwin is stopped, the bridge lists the package's catalogue and calls return `not_running`; start the app explicitly.
 
 Darwin's native MCP tools, by group:
-- Discoveries: `darwin_overview`, `darwin_find`, `darwin_source`, `darwin_add`, `darwin_ingest`, `darwin_propose`, `darwin_set_state`, `darwin_changes_since`, `darwin_inbox`, `darwin_triage`, `darwin_discuss`, `darwin_proposals`, `darwin_saved_filters`, `darwin_ask`, `darwin_coverage`, `darwin_review_source`, `darwin_review_routes`, `darwin_source_correct`.
+- Discoveries: `darwin_overview`, `darwin_find`, `darwin_source`, `darwin_add`, `darwin_ingest`, `darwin_propose`, `darwin_set_state`, `darwin_changes_since`, `darwin_inbox`, `darwin_triage`, `darwin_discuss`, `darwin_proposals`, `darwin_saved_filters`, `darwin_ask`, `darwin_decisions`, `darwin_decision`, `darwin_decide`, `darwin_decide_undo`, `darwin_coverage`, `darwin_review_source`, `darwin_review_routes`, `darwin_source_correct`.
 - Tree and gaps: `darwin_tree`, `darwin_capability_find`, `darwin_tree_refresh`, `darwin_capability_mark`, `darwin_gaps`, `darwin_gap_add`, `darwin_gaps_reconcile`, `darwin_gaps_import`.
 - Deliveries: `darwin_verify_deliveries`, `darwin_delivery_fix`, `darwin_repo_aliases`, `darwin_repo_alias_set`.
 - Suits: `darwin_suits`, `darwin_suit_get`, `darwin_suit_save`, `darwin_suit_delete`, `darwin_suits_seed`, `darwin_suit_import_eval`.

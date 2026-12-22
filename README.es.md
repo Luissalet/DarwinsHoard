@@ -41,10 +41,16 @@ Los ejes de estado se mantienen separados y nunca se funden en una sola marca:
 
 Lo que declara un documento o una persona se guarda tal cual; las comprobaciones añaden evidencia al lado sin sobrescribirlo. Cada cambio de estado conserva el valor anterior en un historial.
 
-Forma parte de la familia Hoard (copiloto de Faustus, ventana del Hoard Hub, puente MCP). El id de la app es `darwin`. La interfaz web independiente está principalmente en castellano, con algunas etiquetas de autoría y respuestas que siguen el idioma del navegador.
+Forma parte de la familia Hoard (copiloto de Faustus, ventana del Hoard Hub, puente MCP). El id de la app es `darwin`. La página sigue el idioma del navegador o el que se elija en la lista lateral (español o inglés); algunos avisos que llegan del servidor están solo en español.
 - Abrir por URI: el manifiesto declara `x-family.open`, así que el hub abre un hallazgo (`/?open=<id>#history`) y, con `?item=<tipo>:<id>`, una aparición, idea, propuesta o entrega en la ficha de su hallazgo y una carencia en **Carencias**, marcadas (`GET /api/locate/<tipo>/<id>` encuentra el hallazgo).
 
 ## Qué hace
+
+**Decidir.** La primera pantalla enseña lo que espera respuesta, de uno en uno y con lo que hace falta para darla: qué es, para qué app se propone y por qué, qué carencia cubriría, qué app hace ya algo parecido, qué se comentó y, con el Hub en marcha, lo que sabe el resto de la familia. Cinco respuestas, cada una con su tecla: adelante (`1`), que lo estudie esta noche (`2`), más tarde (`3`, vuelve en un mes), ya se hace (`4`) y no interesa (`5`), con un motivo si se quiere. `Ctrl+Z` deshace la última entera, salvo en las apps donde ya había trabajo hecho. «Que lo estudie esta noche» deja además el encargo al turno de noche del Hub, que devuelve lo que encuentre como propuesta en el descubrimiento; sin el Hub, la decisión se guarda y la página dice que no se ha podido encargar.
+
+**Cambios que propone un agente.** Un agente puede dejar en espera sus cambios en un descubrimiento (título, resumen, nota, una app y su motivo) o en una carencia, en vez de escribirlos. Se ven en su sitio, en Decidir y en la ficha, y cada uno se conserva, se descarta o se deshace por separado.
+
+**Compartido con las demás apps.** Los descubrimientos, las carencias, las ideas y los trajes son cosas de la familia: se ven con `Espacio`, se arrastran a la bandeja, se mandan a otra app y se reciben de otra. `Ctrl+K` abre la paleta de la familia, con las órdenes de Darwin dentro.
 
 **Hallazgos**
 - **Historial de Git reescrito**. En Recoger entrega, activa la recuperación para una tarea cerrada y revisada si ya no existen los commits originales del destino. Cada uno necesita una correspondencia única del mapa de Git. Si el commit resultante está fuera de la rama principal, deben coincidir las rutas, los modos y las huellas de los archivos antes y después. Se conservan todos los identificadores y la entrega queda por probar.
@@ -163,7 +169,7 @@ Usa `DARWIN_HUB_URL` para las consultas de Darwin al Hub y `HOARD_HUB_URL` para 
 El manifiesto del plugin es `faustus-plugin.json`. El puente MCP por stdio (`mcp_server.py`) llama a la app en marcha con un token Bearer. Usa `DARWIN_URL` para señalar una instancia local de Darwin. Si no está definida, usa la dirección de bucle local con `DARWIN_PORT` o el puerto 5233. El puente obtiene el token de `DARWIN_TOKEN` o del fichero indicado por `DARWIN_TOKEN_FILE`, que por defecto es `mcp-token` en la carpeta de datos. Con Darwin parado, el puente lista el catálogo del paquete y las llamadas devuelven `not_running`. El arranque es explícito.
 
 Herramientas MCP nativas de Darwin, por grupos:
-- Hallazgos: `darwin_overview`, `darwin_find`, `darwin_source`, `darwin_add`, `darwin_ingest`, `darwin_propose`, `darwin_set_state`, `darwin_changes_since`, `darwin_inbox`, `darwin_triage`, `darwin_discuss`, `darwin_proposals`, `darwin_saved_filters`, `darwin_ask`, `darwin_coverage`, `darwin_review_source`, `darwin_review_routes`, `darwin_source_correct`.
+- Hallazgos: `darwin_overview`, `darwin_find`, `darwin_source`, `darwin_add`, `darwin_ingest`, `darwin_propose`, `darwin_set_state`, `darwin_changes_since`, `darwin_inbox`, `darwin_triage`, `darwin_discuss`, `darwin_proposals`, `darwin_saved_filters`, `darwin_ask`, `darwin_decisions`, `darwin_decision`, `darwin_decide`, `darwin_decide_undo`, `darwin_coverage`, `darwin_review_source`, `darwin_review_routes`, `darwin_source_correct`.
 - Árbol y carencias: `darwin_tree`, `darwin_capability_find`, `darwin_tree_refresh`, `darwin_capability_mark`, `darwin_gaps`, `darwin_gap_add`, `darwin_gaps_reconcile`, `darwin_gaps_import`.
 - Entregas: `darwin_verify_deliveries`, `darwin_delivery_fix`, `darwin_repo_aliases`, `darwin_repo_alias_set`.
 - Trajes: `darwin_suits`, `darwin_suit_get`, `darwin_suit_save`, `darwin_suit_delete`, `darwin_suits_seed`, `darwin_suit_import_eval`.

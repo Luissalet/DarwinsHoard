@@ -3,269 +3,297 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#151a16">
-  <title>Darwin's Hoard</title>
+  <meta name="theme-color" content="#212120">
+  <title>Darwin</title>
   <link rel="icon" href="/icon-192.png">
   <link rel="stylesheet" href="/hoard-theme.css">
   <link rel="stylesheet" href="/app.css">
+  <script>try { const t = localStorage.getItem('hoard-theme'); if (t) document.documentElement.dataset.theme = t; } catch { /* private mode */ }</script>
 </head>
-<body>
-  <header class="top">
-    <div class="brand"><img src="/icon-192.png" alt="" class="brand-icon"><span class="brand-name">Darwin's Hoard</span></div>
-    <nav class="tabs" id="tabs">
-      <button class="tab" data-view="overview">Resumen</button>
-      <button class="tab" data-view="history">Historial</button>
-      <button class="tab" data-view="proposals">Propuestas</button>
-      <button class="tab" data-view="inbox">Bandeja <span class="badge" id="inbox-badge" hidden></span></button>
-      <button class="tab" data-view="tree">Árbol</button>
-      <button class="tab" data-view="changes">Novedades <span class="badge" id="changes-badge" hidden></span></button>
-      <button class="tab" data-view="gaps">Carencias <span class="badge" id="gaps-badge" hidden title="Posiblemente obsoletas"></span></button>
-      <button class="tab" data-view="research">Investigaciones <span class="badge" id="research-badge" hidden title="Preguntas guardadas con novedades"></span></button>
-      <button class="tab" data-view="suits" title="Suits">Trajes</button>
+<body class="h">
+  <div class="h-app d-app" data-sin="inspector">
+    <header class="top h-barra h-arriba">
+      <i class="h-canal"></i><b class="brand-name">Darwin</b>
+      <form class="quick-add" id="quick-add" autocomplete="off">
+        <input id="add-text" class="h-campo" placeholder="Añadir: URL, owner/repo o texto" aria-label="Añadir descubrimiento">
+        <button class="h-btn" type="submit">Añadir</button>
+      </form>
+      <button type="button" class="h-btn h-btn-0 h-btn-i" id="theme-flip" title="Claro u oscuro" aria-label="Claro u oscuro"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><path d="M8 2.8v10.4A5.2 5.2 0 0 0 8 2.8z" fill="currentColor"/></svg></button>
+    </header>
+    <nav class="tabs h-lateral h-panel" id="tabs" aria-label="Secciones">
+      <section><h2>Descubrimientos</h2>
+        <button type="button" class="tab h-fila" data-view="decide"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5 6 12l7.5-8"/></svg><span class="h-crece">Decidir</span><span class="badge" id="decide-badge" hidden></span></button>
+        <button type="button" class="tab h-fila" data-view="history"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></svg><span class="h-crece">Historial</span></button>
+        <button type="button" class="tab h-fila" data-view="proposals"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h7l3 3v8H3zM5.5 8h5M5.5 10.5h3"/></svg><span class="h-crece">Propuestas</span></button>
+        <button type="button" class="tab h-fila" data-view="inbox"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 9.5 4.2 3h7.6l1.7 6.5v3.5h-11zM2.5 9.5H6l.8 1.6h2.4l.8-1.6h3.5"/></svg><span class="h-crece">Bandeja</span><span class="badge" id="inbox-badge" hidden></span></button>
+        <button type="button" class="tab h-fila" data-view="changes"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.8V8l2.2 1.6"/></svg><span class="h-crece">Novedades</span><span class="badge" id="changes-badge" hidden></span></button>
+      </section>
+      <section><h2>La familia</h2>
+        <button type="button" class="tab h-fila" data-view="tree"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5V6M8 9.5 4.5 7M8 8l3.5-2.5"/><circle cx="8" cy="4" r="1.8"/><circle cx="3.6" cy="6.2" r="1.3"/><circle cx="12.4" cy="4.8" r="1.3"/></svg><span class="h-crece">Árbol</span></button>
+        <button type="button" class="tab h-fila" data-view="gaps"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5v-6h4v-5h3v5h4v6"/><path d="M6.5 13.5v-2h3v2" stroke-dasharray="1.5 1.5"/></svg><span class="h-crece">Carencias</span><span class="badge" id="gaps-badge" hidden title="Posiblemente obsoletas"></span></button>
+        <button type="button" class="tab h-fila" data-view="suits"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5 2.5 4.5 4 7v6.5h8V7l1.5-2.5-3-2L8 5z"/></svg><span class="h-crece">Trajes</span></button>
+      </section>
+      <section><h2>Darwin</h2>
+        <button type="button" class="tab h-fila" data-view="research"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.4"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"/></svg><span class="h-crece">Investigaciones</span><span class="badge" id="research-badge" hidden title="Preguntas guardadas con novedades"></span></button>
+        <button type="button" class="tab h-fila" data-view="overview"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11M4 13.5V9M8 13.5V4M12 13.5V7"/></svg><span class="h-crece">Resumen</span></button>
+      </section>
+      <select class="h-sel lang" id="lang" aria-label="Idioma"><option value="es">Español</option><option value="en">English</option></select>
     </nav>
-    <form class="quick-add" id="quick-add" autocomplete="off">
-      <input id="add-text" placeholder="Añadir: URL, owner/repo o texto" aria-label="Añadir descubrimiento">
-      <button class="btn primary" type="submit">Añadir</button>
-    </form>
-  </header>
-
-  <main id="views">
-    <p id="family-announcement" class="sr-only" role="status"></p>
-    <section class="card family-arrival" id="family-arrival" tabindex="-1" aria-labelledby="family-error" hidden>
-      <h2 id="family-error"></h2>
-      <p id="family-record"></p>
-      <button type="button" class="btn small" id="family-back"></button>
-    </section>
-    <!-- Resumen -->
-    <section class="view" id="view-overview">
-      <form class="card ask" id="ask-form" autocomplete="off">
-        <h3>Pregunta a Darwin</h3>
-        <div class="inline-form"><input id="ask-q" maxlength="500" placeholder="¿Qué tenemos para transcribir reuniones? ¿Qué repos de agentes de código vimos?" aria-label="Pregunta"><button class="btn" id="ask-go" type="submit">Preguntar</button></div>
-        <div id="ask-out" aria-live="polite"></div>
-      </form>
-      <p class="hint" id="storage-status" hidden></p>
-      <div class="kpis" id="kpis"></div>
-      <div class="grid2">
-        <div class="card"><h3>Descubrimientos por estado</h3><div id="ov-states" class="bars"></div></div>
-        <div class="card"><h3>Apps con más propuestas</h3><div id="ov-targets" class="bars"></div></div>
-        <div class="card"><h3>De dónde llegan</h3><div id="ov-channels" class="bars"></div></div>
-        <div class="card"><h3>Entregas</h3><div id="ov-deliveries" class="bars"></div></div>
-      </div>
-      <div class="card" id="wa-card">
-        <div class="card-head"><h3>Gittrend (WhatsApp)</h3>
-          <div class="actions"><select id="wa-chat" aria-label="Chat"><option value="">Elige el chat…</option></select><button class="btn" id="wa-find">Buscar chats</button><button class="btn primary" id="wa-sync">Sincronizar</button></div></div>
-        <form class="inline-form" id="attribution-form">
-          <label><span id="owner-name-label">Nombre para la autoría</span> <input id="owner-name" type="text" maxlength="80"></label>
-          <label><span id="wa-account-label">Cuenta de WhatsApp</span> <input id="wa-account" type="text" maxlength="80"></label>
-          <button class="btn" id="attribution-save" type="submit">Guardar</button>
+  <main id="views" class="h-centro">
+      <p id="family-announcement" class="sr-only" role="status"></p>
+      <section class="card family-arrival" id="family-arrival" tabindex="-1" aria-labelledby="family-error" hidden>
+        <h2 id="family-error"></h2>
+        <p id="family-record"></p>
+        <button type="button" class="btn small" id="family-back"></button>
+      </section>
+      <!-- Decidir -->
+      <section class="view" id="view-decide" aria-label="Decidir">
+        <div class="dc" id="dc">
+          <div class="dc-list"><div class="h-herr"><select id="dc-target" class="h-sel" aria-label="App"><option value="">Para cualquier app</option></select><span class="meta" id="dc-count" aria-live="polite"></span>
+            <span class="dc-step"><button type="button" class="h-btn h-btn-0 h-btn-i" id="dc-prev" aria-label="Anterior"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5"/></svg></button><button type="button" class="h-btn h-btn-0 h-btn-i" id="dc-next" aria-label="Siguiente"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button></span></div>
+            <ul id="dc-items" class="h-rueda" aria-label="Por decidir"></ul></div>
+          <article class="dc-one h-rueda" id="dc-one" tabindex="-1" aria-live="polite"></article>
+          <aside class="dc-known h-rueda" id="dc-known"></aside>
+          <div class="dc-bar" id="dc-bar" role="toolbar" aria-label="Decisión"></div>
+        </div>
+      </section>
+      <!-- Resumen -->
+      <section class="view" id="view-overview">
+        <form class="card ask" id="ask-form" autocomplete="off">
+          <h3>Pregunta a Darwin</h3>
+          <div class="inline-form"><input id="ask-q" maxlength="500" placeholder="¿Qué tenemos para transcribir reuniones? ¿Qué repos de agentes de código vimos?" aria-label="Pregunta"><button class="btn" id="ask-go" type="submit">Preguntar</button></div>
+          <div id="ask-out" aria-live="polite"></div>
         </form>
-        <p class="hint" id="wa-gap" role="status" hidden></p>
-        <p class="hint" id="wa-status">Lee el chat a través del puente de WhatsApp de Faustus, sin enviar nada ni marcar como leído. Lo ya guardado no se repite.</p>
-      </div>
-      <div class="card" id="acc-card">
-        <div class="card-head"><h3>Cuentas para leer posts</h3>
-          <div class="actions"><button class="btn primary" id="posts-read" type="button">Leer posts</button></div></div>
-        <p class="hint">Para leer tuits, posts de Instagram, Threads… Se abre una ventana en tu ordenador e inicias sesión tú; Darwin nunca ve la contraseña. La sesión la guarda Links y sirve también para sus descargas.</p>
-        <div id="acc-sites" class="acc-sites"></div>
-        <p class="meta" id="posts-status" role="status" aria-live="polite"></p>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>Importaciones</h3>
-          <div class="actions"><button class="btn" id="btn-import">Importar histórico</button><button class="btn" id="btn-verify">Comprobar entregas</button><button class="btn" id="btn-tree-refresh">Refrescar árbol</button></div></div>
-        <div id="ov-imports" class="table-wrap"></div>
-        <p class="hint" id="ov-missing"></p>
-      </div>
-      <div class="card" id="repomap-card">
-        <div class="card-head"><h3>Mapa de repositorios</h3>
-          <div class="actions"><button class="btn" id="repomap-load" type="button">Ver mapa</button></div></div>
-        <p class="hint">Nombres antiguos de repositorio que usan las entregas y dónde vive hoy ese código (apps renombradas, fusionadas en otra como subcarpeta o movidas a E:). La comprobación de entregas mira aquí.</p>
-        <p class="meta" id="repomap-unresolved" role="status" aria-live="polite"></p>
-        <div id="repomap-table" class="table-wrap"></div>
-        <form id="repomap-form" class="repomap-form">
-          <input id="rm-name" placeholder="Nombre antiguo (p. ej. Galton's Hoard)" aria-label="Nombre antiguo" required>
-          <select id="rm-repo" aria-label="Repositorio de hoy"><option value="">Repositorio de hoy…</option></select>
-          <input id="rm-subdir" placeholder="Subcarpeta (si se fusionó)" aria-label="Subcarpeta">
-          <label class="meta"><input type="checkbox" id="rm-search"> buscar en todos</label>
-          <button class="btn primary" type="submit">Guardar alias</button>
-        </form>
-      </div>
-    </section>
+        <p class="hint" id="storage-status" hidden></p>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid2">
+          <div class="card"><h3>Descubrimientos por estado</h3><div id="ov-states" class="bars"></div></div>
+          <div class="card"><h3>Apps con más propuestas</h3><div id="ov-targets" class="bars"></div></div>
+          <div class="card"><h3>De dónde llegan</h3><div id="ov-channels" class="bars"></div></div>
+          <div class="card"><h3>Entregas</h3><div id="ov-deliveries" class="bars"></div></div>
+        </div>
+        <div class="card" id="wa-card">
+          <div class="card-head"><h3>Gittrend (WhatsApp)</h3>
+            <div class="actions"><select id="wa-chat" aria-label="Chat"><option value="">Elige el chat…</option></select><button class="btn" id="wa-find">Buscar chats</button><button class="btn primary" id="wa-sync">Sincronizar</button></div></div>
+          <form class="inline-form" id="attribution-form">
+            <label><span id="owner-name-label">Nombre para la autoría</span> <input id="owner-name" type="text" maxlength="80"></label>
+            <label><span id="wa-account-label">Cuenta de WhatsApp</span> <input id="wa-account" type="text" maxlength="80"></label>
+            <button class="btn" id="attribution-save" type="submit">Guardar</button>
+          </form>
+          <p class="hint" id="wa-gap" role="status" hidden></p>
+          <p class="hint" id="wa-status">Lee el chat a través del puente de WhatsApp de Faustus, sin enviar nada ni marcar como leído. Lo ya guardado no se repite.</p>
+        </div>
+        <div class="card" id="acc-card">
+          <div class="card-head"><h3>Cuentas para leer posts</h3>
+            <div class="actions"><button class="btn primary" id="posts-read" type="button">Leer posts</button></div></div>
+          <p class="hint">Para leer tuits, posts de Instagram, Threads… Se abre una ventana en tu ordenador e inicias sesión tú; Darwin nunca ve la contraseña. La sesión la guarda Links y sirve también para sus descargas.</p>
+          <div id="acc-sites" class="acc-sites"></div>
+          <p class="meta" id="posts-status" role="status" aria-live="polite"></p>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Importaciones</h3>
+            <div class="actions"><button class="btn" id="btn-import">Importar histórico</button><button class="btn" id="btn-verify">Comprobar entregas</button><button class="btn" id="btn-tree-refresh">Refrescar árbol</button></div></div>
+          <div id="ov-imports" class="table-wrap"></div>
+          <p class="hint" id="ov-missing"></p>
+        </div>
+        <div class="card" id="repomap-card">
+          <div class="card-head"><h3>Mapa de repositorios</h3>
+            <div class="actions"><button class="btn" id="repomap-load" type="button">Ver mapa</button></div></div>
+          <p class="hint">Nombres antiguos de repositorio que usan las entregas y dónde vive hoy ese código (apps renombradas, fusionadas en otra como subcarpeta o movidas a E:). La comprobación de entregas mira aquí.</p>
+          <p class="meta" id="repomap-unresolved" role="status" aria-live="polite"></p>
+          <div id="repomap-table" class="table-wrap"></div>
+          <form id="repomap-form" class="repomap-form">
+            <input id="rm-name" placeholder="Nombre antiguo (p. ej. Galton's Hoard)" aria-label="Nombre antiguo" required>
+            <select id="rm-repo" aria-label="Repositorio de hoy"><option value="">Repositorio de hoy…</option></select>
+            <input id="rm-subdir" placeholder="Subcarpeta (si se fusionó)" aria-label="Subcarpeta">
+            <label class="meta"><input type="checkbox" id="rm-search"> buscar en todos</label>
+            <button class="btn primary" type="submit">Guardar alias</button>
+          </form>
+        </div>
+      </section>
 
-    <!-- Historial -->
-    <section class="view" id="view-history">
-      <div class="filters" id="filters">
-        <input id="f-q" placeholder="Buscar: texto, owner/repo, URL o #número" aria-label="Buscar">
-        <select id="f-queue" aria-label="Seguimiento"><option value="">Todo el seguimiento</option></select>
-        <select id="f-state" aria-label="Estado"><option value="">Estado histórico o actual</option></select>
-        <select id="f-target" aria-label="App"><option value="">Cualquier app</option></select>
-        <select id="f-channel" aria-label="Origen"><option value="">Cualquier origen</option></select>
-        <select id="f-order" aria-label="Orden">
-          <option value="recent">Más recientes</option><option value="fitness">Más interesantes (puntuación)</option><option value="radar">Nº de radar ↑</option><option value="radar_desc">Nº de radar ↓</option>
-          <option value="captures">Más apariciones</option><option value="title">Nombre</option><option value="oldest">Más antiguos</option>
-        </select>
-        <label class="check"><input type="checkbox" id="f-pinned"> Solo los que marqué 📌</label>
-        <label class="check"><input type="checkbox" id="f-commented"> <span id="f-commented-label">Solo los que comenté 💬</span></label>
-        <select id="f-saved" aria-label="Filtros guardados"><option value="">Filtros guardados…</option></select>
-        <button class="btn small" id="f-save" type="button" title="Guarda la búsqueda, el estado, la app, el origen y el orden con un nombre">Guardar filtro</button>
-        <button class="btn small ghost" id="f-delete" type="button" hidden>Borrar filtro</button>
-        <button class="btn small" id="f-triage" type="button" title="El modelo local propone una app para cada descubrimiento sin propuesta">Proponer apps (IA)</button>
-        <span class="meta" id="f-triage-status" role="status" aria-live="polite"></span>
-        <span class="spacer"></span>
-        <span class="meta" id="f-count"></span>
-      </div>
-      <div class="split">
+      <!-- Historial -->
+      <section class="view" id="view-history">
+        <div id="filters">
+          <div class="filters">
+            <input id="f-q" type="search" placeholder="Buscar: texto, owner/repo, URL o #número" aria-label="Buscar">
+            <select id="f-state" aria-label="Estado"><option value="">Estado histórico o actual</option></select>
+            <select id="f-target" aria-label="App"><option value="">Cualquier app</option></select>
+            <select id="f-order" aria-label="Orden">
+              <option value="recent">Más recientes</option><option value="fitness">Más interesantes (puntuación)</option><option value="radar">Nº de radar ↑</option><option value="radar_desc">Nº de radar ↓</option>
+              <option value="captures">Más apariciones</option><option value="title">Nombre</option><option value="oldest">Más antiguos</option>
+            </select>
+            <button class="btn" id="f-toggle" type="button" aria-expanded="false" aria-controls="f-more">Filtros</button>
+            <span class="meta" id="f-count" aria-live="polite"></span>
+          </div>
+          <div class="filters f-more" id="f-more">
+            <select id="f-queue" aria-label="Seguimiento"><option value="">Todo el seguimiento</option></select>
+            <select id="f-channel" aria-label="Origen"><option value="">Cualquier origen</option></select>
+            <label class="check"><input type="checkbox" id="f-pinned"> Solo los que marqué</label>
+            <label class="check"><input type="checkbox" id="f-commented"> <span id="f-commented-label">Solo los que comenté</span></label>
+            <select id="f-saved" aria-label="Filtros guardados"><option value="">Filtros guardados…</option></select>
+            <button class="btn small" id="f-save" type="button" title="Guarda la búsqueda, el estado, la app, el origen y el orden con un nombre">Guardar filtro</button>
+            <button class="btn small ghost" id="f-delete" type="button" hidden>Borrar filtro</button>
+            <button class="btn small" id="f-triage" type="button" title="El modelo local propone una app para cada descubrimiento sin propuesta">Proponer apps (IA)</button>
+            <span class="meta" id="f-triage-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+        <div class="split">
+          <div class="list-wrap">
+            <table class="list" id="list">
+              <thead><tr><th class="num">#</th><th>Descubrimiento</th><th>Estado</th><th>Apps</th><th class="num">Vist.</th><th>Último</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <div class="pager"><button class="btn ghost" id="pg-prev">Anterior</button><span id="pg-info"></span><button class="btn ghost" id="pg-next">Siguiente</button></div>
+          </div>
+          <aside class="detail" id="detail" tabindex="-1"><div class="empty">Elige un descubrimiento para ver de dónde vino, qué se propuso, qué se entregó y su historia.</div></aside>
+        </div>
+      </section>
+
+      <!-- Propuestas -->
+      <section class="view" id="view-proposals">
+        <div class="filters">
+          <input id="p-q" placeholder="Buscar en propuestas" aria-label="Buscar en propuestas">
+          <label class="check" title="Oculta las entradas genéricas del radar sustituidas por propuestas por aplicación o revisadas sin actuación"><input type="checkbox" id="p-current" checked> Solo vigentes</label>
+          <select id="p-state" aria-label="Estado"><option value="">Cualquier estado</option></select>
+          <select id="p-target" aria-label="App"><option value="">Cualquier app</option></select>
+          <select id="p-check" aria-label="Resultado de la prueba"></select>
+          <select id="p-origin" aria-label="Quién la propuso"><option value="">Cualquier origen</option></select>
+          <span class="spacer"></span><span class="meta" id="p-count"></span>
+        </div>
+        <div class="filters" id="p-work" role="group" aria-label="Próximo paso"></div>
+        <div class="bars compact" id="p-counts"></div>
         <div class="list-wrap">
-          <table class="list" id="list">
-            <thead><tr><th class="num">#</th><th>Descubrimiento</th><th>Estado</th><th>Apps</th><th class="num">Vist.</th><th>Último</th></tr></thead>
+          <table class="list" id="p-list">
+            <thead><tr><th>Descubrimiento</th><th>App</th><th>Estado</th><th>Próximo paso</th><th>Origen</th><th>Motivo</th><th>Cambio</th></tr></thead>
             <tbody></tbody>
           </table>
-          <div class="pager"><button class="btn ghost" id="pg-prev">Anterior</button><span id="pg-info"></span><button class="btn ghost" id="pg-next">Siguiente</button></div>
+          <div class="pager"><button class="btn ghost" id="p-prev">Anterior</button><span id="p-info"></span><button class="btn ghost" id="p-next">Siguiente</button></div>
         </div>
-        <aside class="detail" id="detail" tabindex="-1"><div class="empty">Elige un descubrimiento para ver de dónde vino, qué se propuso, qué se entregó y su historia.</div></aside>
-      </div>
-    </section>
+      </section>
 
-    <!-- Propuestas -->
-    <section class="view" id="view-proposals">
-      <div class="filters">
-        <input id="p-q" placeholder="Buscar en propuestas" aria-label="Buscar en propuestas">
-        <label class="check" title="Oculta las entradas genéricas del radar sustituidas por propuestas por aplicación o revisadas sin actuación"><input type="checkbox" id="p-current" checked> Solo vigentes</label>
-        <select id="p-state" aria-label="Estado"><option value="">Cualquier estado</option></select>
-        <select id="p-target" aria-label="App"><option value="">Cualquier app</option></select>
-        <select id="p-check" aria-label="Resultado de la prueba"></select>
-        <select id="p-origin" aria-label="Quién la propuso"><option value="">Cualquier origen</option></select>
-        <span class="spacer"></span><span class="meta" id="p-count"></span>
-      </div>
-      <div class="filters" id="p-work" role="group" aria-label="Próximo paso"></div>
-      <div class="bars compact" id="p-counts"></div>
-      <div class="list-wrap">
-        <table class="list" id="p-list">
-          <thead><tr><th>Descubrimiento</th><th>App</th><th>Estado</th><th>Próximo paso</th><th>Origen</th><th>Motivo</th><th>Cambio</th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <div class="pager"><button class="btn ghost" id="p-prev">Anterior</button><span id="p-info"></span><button class="btn ghost" id="p-next">Siguiente</button></div>
-      </div>
-    </section>
-
-    <!-- Investigaciones -->
-    <section class="view" id="view-research">
-      <section class="card" id="hc-panel" aria-labelledby="hc-title">
-        <fieldset id="hc-controls">
-          <div class="card-head"><h3 id="hc-title"></h3>
-            <div class="actions">
-              <label class="check"><input type="checkbox" id="hc-week"> <span id="hc-week-label"></span></label>
-              <button class="btn" type="button" id="hc-refresh"></button>
+      <!-- Investigaciones -->
+      <section class="view" id="view-research">
+        <section class="card" id="hc-panel" aria-labelledby="hc-title">
+          <fieldset id="hc-controls">
+            <div class="card-head"><h3 id="hc-title"></h3>
+              <div class="actions">
+                <label class="check"><input type="checkbox" id="hc-week"> <span id="hc-week-label"></span></label>
+                <button class="btn" type="button" id="hc-refresh"></button>
+              </div>
             </div>
-          </div>
-          <div class="meta"><a href="https://github.com/RyanAlberts/best-of-Agent-Harnesses" target="_blank" rel="noopener noreferrer">Best of Agent Harnesses · RyanAlberts</a>
-            · <span id="hc-status" role="status"></span></div>
-          <p id="hc-intro"></p>
-          <div id="hc-browser" hidden>
-            <div class="actions" id="hc-scopes"></div>
-            <input id="hc-q" type="search" maxlength="120">
-            <div id="hc-list"></div>
-            <div class="actions"><button class="btn" id="hc-prev" type="button"></button>
-              <span class="meta" id="hc-pages" aria-live="polite"></span>
-              <button class="btn" id="hc-next" type="button"></button></div>
-          </div>
-        </fieldset>
-      </section>
-      <section class="card" aria-labelledby="skill-impacts-title">
-        <div class="card-head"><h3 id="skill-impacts-title">Skills que mejoran los repos implantados</h3>
-          <button class="btn" id="skill-impacts-refresh" type="button">Actualizar vínculos</button></div>
-        <p class="hint">Cada entrega conserva qué parte de una skill mejora y por qué. Las coincidencias de términos se muestran como sugerencias hasta que se documenta el vínculo.</p>
-        <label>Buscar repo, app o skill <input id="skill-impacts-query" type="search"></label>
-        <p id="skill-impacts-status" role="status" aria-live="polite"></p>
-        <div id="skill-impacts-list"></div>
-        <div class="actions"><button class="btn small" id="skill-impacts-prev" type="button">Anteriores</button>
-          <button class="btn small" id="skill-impacts-next" type="button">Siguientes</button></div>
-      </section>
-      <div class="card">
-        <div class="card-head"><h3>Radar por carencias</h3>
-          <div class="actions"><button class="btn" id="rd-refresh" type="button">Recalcular</button>
-            <label class="check"><input type="checkbox" id="rd-add"> Guardar los repos nuevos</label>
-            <label class="check"><input type="checkbox" id="rd-web" checked> Buscar también en la web</label>
-            <button class="btn primary" id="rd-run" type="button">Buscar en GitHub (3 primeras)</button></div></div>
-        <p class="hint">Las carencias abiertas ordenadas por lo que ayudaría buscarlas: nunca buscadas, antiguas, sin candidatos en Darwin y sin cubrir en el árbol suben. Cada una trae su búsqueda de GitHub y web; una tarea programada puede llamar a <code>darwin_radar_plan</code> y callar cuando no hay novedades.</p>
-        <p class="meta" id="rd-status" role="status" aria-live="polite"></p>
-        <div id="rd-list"></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><h3>Preguntas guardadas</h3>
-          <div class="actions"><button class="btn" id="wt-check" type="button">Comprobar ahora</button></div></div>
-        <p class="hint">«Avísame cuando…»: Darwin repite la pregunta cada pocas horas y solo avisa cuando aparecen descubrimientos, cambios de estado o apps nuevos.</p>
-        <form class="inline-form" id="wt-form" autocomplete="off"><input id="wt-q" maxlength="500" placeholder="Avísame cuando haya algo para… (p. ej. leer PDFs escaneados)" aria-label="Pregunta a guardar"><button class="btn primary" type="submit">Guardar pregunta</button></form>
-        <div id="wt-list"></div>
-      </div>
-    </section>
-
-    <!-- Panel para Faustus (?embed=panel) -->
-    <section class="view" id="view-panel"><div id="panel"></div></section>
-
-    <!-- Bandeja -->
-    <section class="view" id="view-inbox">
-      <div class="filters"><select id="in-channel" aria-label="Origen"><option value="">Cualquier origen</option></select><button class="btn small" id="in-ocr" type="button">Leer capturas (OCR)</button><span class="meta" id="in-ocr-status" role="status" aria-live="polite"></span><span class="spacer"></span><span class="meta" id="in-count"></span></div>
-      <p class="hint" style="margin:0 0 10px">Capturas que aún no tienen un repo o enlace reconocido (una nota del chat, una captura sin URL). Se guardan siempre; desde aquí puedes convertirlas en descubrimiento.</p>
-      <div id="inbox"></div>
-    </section>
-
-    <!-- Árbol -->
-    <section class="view" id="view-tree">
-      <form class="filters" id="cap-find" autocomplete="off">
-        <input id="cap-q" placeholder="¿Quién hace…? (OCR, voz, mapas 3D, precios…)" aria-label="Buscar capacidad">
-        <button class="btn" type="submit">Buscar</button>
-        <label class="check"><input type="checkbox" id="t-tools" checked> Herramientas</label>
-        <span class="spacer"></span>
-        <span class="meta" id="tree-meta"></span>
-      </form>
-      <div class="split">
-        <div class="tree-wrap"><div id="cap-results"></div><ul class="tree" id="tree"></ul></div>
-        <aside class="detail" id="node-detail" tabindex="-1"><div class="empty">Elige una rama o una capacidad.</div></aside>
-      </div>
-    </section>
-
-    <!-- Novedades -->
-    <section class="view" id="view-changes">
-      <div class="filters"><span id="changes-since" class="meta"></span><span class="spacer"></span>
-        <select id="changes-range"><option value="visit">Desde mi última visita</option><option value="1">Último día</option><option value="7" selected>Última semana</option><option value="30">Último mes</option></select>
-        <button class="btn ghost" id="btn-mark-seen">Marcar como visto</button></div>
-      <div class="grid2" id="changes"></div>
-    </section>
-
-    <!-- Trajes -->
-    <section class="view" id="view-suits">
-      <div class="filters">
-        <h3 style="margin:0">¿Qué encargos sabes resolver? <span class="meta">What engagements can you solve?</span></h3>
-        <select id="su-status" aria-label="Estado del traje"><option value="">Cualquier estado</option>
-          <option value="proposed">Propuesto (proposed)</option><option value="partial">Respaldo parcial (partial)</option>
-          <option value="backed">Respaldado (backed)</option><option value="evaluated">Evaluado (evaluated)</option></select>
-        <span class="spacer"></span><span class="meta" id="su-count"></span>
-      </div>
-      <p class="hint" style="margin:0 0 10px">Un traje es una configuración de trabajo reutilizable para un tipo de encargo. «Respaldado» exige que cada operación necesaria exista en el árbol y tenga una prueba (commit, test o fichero de QA): un nombre de capacidad no basta. «Evaluado» significa que se importaron resultados de Pygmalion's Hoard.</p>
-      <div class="split">
-        <div class="list-wrap">
-          <table class="list" id="su-list">
-            <thead><tr><th>Traje</th><th>Estado</th><th class="num">Respaldo</th><th>Falta</th></tr></thead>
-            <tbody></tbody>
-          </table>
+            <div class="meta"><a href="https://github.com/RyanAlberts/best-of-Agent-Harnesses" target="_blank" rel="noopener noreferrer">Best of Agent Harnesses, RyanAlberts</a>
+              <span id="hc-status" role="status"></span></div>
+            <p id="hc-intro"></p>
+            <div id="hc-browser" hidden>
+              <div class="actions" id="hc-scopes"></div>
+              <input id="hc-q" type="search" maxlength="120">
+              <div id="hc-list"></div>
+              <div class="actions"><button class="btn" id="hc-prev" type="button"></button>
+                <span class="meta" id="hc-pages" aria-live="polite"></span>
+                <button class="btn" id="hc-next" type="button"></button></div>
+            </div>
+          </fieldset>
+        </section>
+        <section class="card" aria-labelledby="skill-impacts-title">
+          <div class="card-head"><h3 id="skill-impacts-title">Skills que mejoran los repos implantados</h3>
+            <button class="btn" id="skill-impacts-refresh" type="button">Actualizar vínculos</button></div>
+          <p class="hint">Cada entrega conserva qué parte de una skill mejora y por qué. Las coincidencias de términos se muestran como sugerencias hasta que se documenta el vínculo.</p>
+          <label>Buscar repo, app o skill <input id="skill-impacts-query" type="search"></label>
+          <p id="skill-impacts-status" role="status" aria-live="polite"></p>
+          <div id="skill-impacts-list"></div>
+          <div class="actions"><button class="btn small" id="skill-impacts-prev" type="button">Anteriores</button>
+            <button class="btn small" id="skill-impacts-next" type="button">Siguientes</button></div>
+        </section>
+        <div class="card">
+          <div class="card-head"><h3>Radar por carencias</h3>
+            <div class="actions"><button class="btn" id="rd-refresh" type="button">Recalcular</button>
+              <label class="check"><input type="checkbox" id="rd-add"> Guardar los repos nuevos</label>
+              <label class="check"><input type="checkbox" id="rd-web" checked> Buscar también en la web</label>
+              <button class="btn primary" id="rd-run" type="button">Buscar en GitHub (3 primeras)</button></div></div>
+          <p class="hint">Primero, las que nunca se han buscado, las más antiguas y las que nadie cubre.</p>
+          <p class="meta" id="rd-status" role="status" aria-live="polite"></p>
+          <div id="rd-list"></div>
         </div>
-        <aside class="detail" id="su-detail" tabindex="-1"><div class="empty">Elige un traje para ver sus operaciones, criterios de aceptación y qué le falta.</div></aside>
-      </div>
-    </section>
+        <div class="card">
+          <div class="card-head"><h3>Preguntas guardadas</h3>
+            <div class="actions"><button class="btn" id="wt-check" type="button">Comprobar ahora</button></div></div>
+          <p class="hint">«Avísame cuando…»: Darwin repite la pregunta cada pocas horas y solo avisa cuando aparecen descubrimientos, cambios de estado o apps nuevos.</p>
+          <form class="inline-form" id="wt-form" autocomplete="off"><input id="wt-q" maxlength="500" placeholder="Avísame cuando haya algo para… (p. ej. leer PDFs escaneados)" aria-label="Pregunta a guardar"><button class="btn primary" type="submit">Guardar pregunta</button></form>
+          <div id="wt-list"></div>
+        </div>
+      </section>
 
-    <!-- Carencias -->
-    <section class="view" id="view-gaps">
-      <div id="gaps-stale"></div>
-      <form class="card gap-form" id="gap-form" autocomplete="off">
-        <h3>Nueva carencia</h3>
-        <input id="gap-title" placeholder="Qué quieres poder hacer y ninguna app hace" required minlength="3">
-        <textarea id="gap-detail" rows="2" placeholder="Detalle (opcional)"></textarea>
-        <div class="row"><select id="gap-target"><option value="">App (opcional)</option></select>
-          <input id="gap-watch" placeholder="Qué tendría que cambiar para poder hacerlo (opcional)"><button class="btn primary" type="submit">Guardar</button></div>
-      </form>
-      <div id="gaps"></div>
-    </section>
-  </main>
+      <!-- Panel para Faustus (?embed=panel) -->
+      <section class="view" id="view-panel"><div id="panel"></div></section>
+
+      <!-- Bandeja -->
+      <section class="view" id="view-inbox">
+        <div class="filters"><select id="in-channel" aria-label="Origen"><option value="">Cualquier origen</option></select><button class="btn small" id="in-ocr" type="button">Leer capturas (OCR)</button><span class="meta" id="in-ocr-status" role="status" aria-live="polite"></span><span class="spacer"></span><span class="meta" id="in-count"></span></div>
+        <div id="inbox"></div>
+      </section>
+
+      <!-- Árbol -->
+      <section class="view" id="view-tree">
+        <form class="filters" id="cap-find" autocomplete="off">
+          <input id="cap-q" placeholder="¿Quién hace…? (OCR, voz, mapas 3D, precios…)" aria-label="Buscar capacidad">
+          <button class="btn" type="submit">Buscar</button>
+          <label class="check"><input type="checkbox" id="t-tools" checked> Herramientas</label>
+          <span class="spacer"></span>
+          <span class="meta" id="tree-meta"></span>
+        </form>
+        <div class="split">
+          <div class="tree-wrap"><div id="cap-results"></div><ul class="tree" id="tree"></ul></div>
+          <aside class="detail" id="node-detail" tabindex="-1"><div class="empty">Elige una rama o una capacidad.</div></aside>
+        </div>
+      </section>
+
+      <!-- Novedades -->
+      <section class="view" id="view-changes">
+        <div class="filters"><span id="changes-since" class="meta"></span><span class="spacer"></span>
+          <select id="changes-range"><option value="visit">Desde mi última visita</option><option value="1">Último día</option><option value="7" selected>Última semana</option><option value="30">Último mes</option></select>
+          <button class="btn ghost" id="btn-mark-seen">Marcar como visto</button></div>
+        <div class="grid2" id="changes"></div>
+      </section>
+
+      <!-- Trajes -->
+      <section class="view" id="view-suits">
+        <div class="filters">
+          <select id="su-status" aria-label="Estado del traje"><option value="">Cualquier estado</option>
+            <option value="proposed">Propuesto</option><option value="partial">Respaldo parcial</option>
+            <option value="backed">Respaldado</option><option value="evaluated">Evaluado</option></select>
+          <span class="spacer"></span><span class="meta" id="su-count"></span>
+        </div>
+        <div class="split">
+          <div class="list-wrap">
+            <table class="list" id="su-list">
+              <thead><tr><th>Traje</th><th>Estado</th><th class="num">Respaldo</th><th>Falta</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <aside class="detail" id="su-detail" tabindex="-1"><div class="empty">Elige un traje para ver sus operaciones, criterios de aceptación y qué le falta.</div></aside>
+        </div>
+      </section>
+
+      <!-- Carencias -->
+      <section class="view" id="view-gaps">
+        <div id="gaps-stale"></div>
+        <details class="card gap-new"><summary>Nueva carencia</summary><form class="gap-form" id="gap-form" autocomplete="off">
+          <input id="gap-title" placeholder="Qué quieres poder hacer y ninguna app hace" required minlength="3">
+          <textarea id="gap-detail" rows="2" placeholder="Detalle (opcional)"></textarea>
+          <div class="row"><select id="gap-target"><option value="">App (opcional)</option></select>
+            <input id="gap-watch" placeholder="Qué tendría que cambiar para poder hacerlo (opcional)"><button class="btn primary" type="submit">Guardar</button></div>
+        </form></details>
+        <div id="gaps"></div>
+      </section>
+    </main>
+
+    <footer class="h-estado h-barra h-abajo" id="status"></footer>
+    <nav class="dock h-barra h-abajo" id="dock" aria-label="Secciones principales">
+      <button type="button" data-go="decide"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8.5 6 12l7.5-8"/></svg><span>Decidir</span></button><button type="button" data-go="history"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></svg><span>Historial</span></button>
+      <button type="button" data-go="inbox"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 9.5 4.2 3h7.6l1.7 6.5v3.5h-11zM2.5 9.5H6l.8 1.6h2.4l.8-1.6h3.5"/></svg><span>Bandeja</span></button><button type="button" id="dock-more" aria-expanded="false"><svg class="h-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg><span>Más</span></button>
+    </nav>
+  </div>
 
   <dialog id="add-dialog" class="dialog">
     <form method="dialog" id="add-form">
@@ -279,8 +307,13 @@
   </dialog>
 
   <div class="toasts" id="toasts"></div>
+  <script src="/page-en.js"></script>
   <script src="/app.js"></script>
+  <script type="module" src="/api/family/proposals.js"></script>
+  <script type="module" src="/api/family/known.js"></script>
   <script type="module" src="/family-detail.js"></script>
   <script src="/skill-impacts.js"></script>
+  <script src="/decide.js"></script>
+  <script src="/shell.js"></script>
 </body>
 </html>

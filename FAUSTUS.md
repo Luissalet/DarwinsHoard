@@ -36,6 +36,7 @@ The attribution fields in the WhatsApp panel configure the owner’s display nam
 | Suggest apps for unproposed discoveries | `darwin_triage` (pending proposals with origin agent) |
 | Debate a proposal | `darwin_discuss` (one Ágora thread per proposal, space `darwin`) |
 | What is most worth a look | `darwin_find` with `order: fitness` (score and reasons per discovery) |
+| What is waiting for a decision, and deciding it | `darwin_decisions` (the queue, by app), `darwin_decision` (everything needed to decide one), `darwin_decide` (`go`, `later`, `no`, `covered`, with `apps`, `reason` and `tonight`), `darwin_decide_undo` |
 | Links saved for Darwin | `darwin_import_links` (tag `darwin` in Links, or any GitHub repository) |
 | Darwin in the Brain | `darwin_brain_export` (Notes/Darwin, linked notes; also every few hours) |
 | Read the posts behind discoveries | `darwin_accounts`, `darwin_account_login` (the account holder signs in in Links' window), `darwin_read_posts` (a reel or video post is also digested by Links; the card becomes the summary) |

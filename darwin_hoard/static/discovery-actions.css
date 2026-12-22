@@ -38,12 +38,6 @@
   justify-self: start;
 }
 
-.resume-discovery a {
-  display: inline-block;
-  max-inline-size: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 
 
 .source-brief {
@@ -84,8 +78,6 @@
 .family-search-shortcut {
   display: inline-flex;
   align-items: center;
-  min-block-size: 44px;
-  margin-block-end: 10px;
 }
 
 

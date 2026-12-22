@@ -2,7 +2,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from tests.test_browser_page import browser, server, sync_api
+from tests.test_browser_page import browser, go, server, sync_api
 
 
 @pytest.fixture(scope="module")
@@ -74,6 +74,7 @@ def test_history_link_restores_filters_in_another_tab(server, browser):
         page.goto(server + "/#history")
         page.locator("#f-q").fill("Invented tide")
         page.locator("#f-order").select_option("oldest")
+        page.locator("#f-toggle").click()
         page.locator("#f-pinned").check()
         page.get_by_role("button", name="Copy search link").click()
         sync_api.expect(page.get_by_text("Link copied.")).to_be_visible()
@@ -85,7 +86,7 @@ def test_history_link_restores_filters_in_another_tab(server, browser):
         sync_api.expect(page.locator("#f-q")).to_have_value("Invented tide")
         sync_api.expect(page.locator("#f-order")).to_have_value("oldest")
         sync_api.expect(page.locator("#f-pinned")).to_be_checked()
-        page.locator(".tab[data-view=inbox]").click()
+        go(page, "inbox")
         page.reload()
         sync_api.expect(page.locator("#view-inbox")).to_be_visible()
 
@@ -96,7 +97,7 @@ def test_resume_last_discovery_from_overview_at_mobile_width(server, browser):
         page.goto(server + "/?open=1#history")
         sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
         sync_api.expect(page.get_by_role("button", name="Copy address")).to_be_visible()
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         page.reload()
         panel = page.locator(".resume-discovery")
         sync_api.expect(panel.get_by_role("heading", name="Continue where you left off")).to_be_visible()
@@ -162,15 +163,18 @@ def test_working_note_reopens_without_replacing_the_summary(server, browser):
 def test_family_search_shortcut_opens_and_focuses_the_query(server, browser):
     with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
         page = context.new_page()
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         shortcut = page.get_by_role("link", name="Search the family")
         target = shortcut.get_attribute("href")
         shortcut.click()
         query = page.get_by_role("searchbox", name="Search the family")
         sync_api.expect(query).to_be_focused()
 
-        page.locator(".tab[data-view=inbox]").click()
+        go(page, "inbox")
         page.keyboard.press("Control+k")
+        palette = page.get_by_role("dialog")
+        palette.get_by_role("combobox").fill("search the family")
+        page.keyboard.press("Enter")
         sync_api.expect(query).to_be_focused()
         page.goto(server + target)
         sync_api.expect(query).to_be_focused()
@@ -180,7 +184,7 @@ def test_family_search_shortcut_opens_and_focuses_the_query(server, browser):
 def test_recent_discoveries_restore_the_legacy_entry_and_order_new_visits(server, browser):
     with browser.new_context(viewport={"width": 390, "height": 844}, locale="en-GB") as context:
         page = context.new_page()
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         page.evaluate("""localStorage.setItem('darwin.last-discovery',
                         JSON.stringify({id: 2, title: 'Invented private tool'}))""")
         page.reload()
@@ -191,7 +195,7 @@ def test_recent_discoveries_restore_the_legacy_entry_and_order_new_visits(server
         sync_api.expect(page.get_by_role("button", name="Copy address")).to_be_visible()
         page.goto(server + "/?open=2#history")
         sync_api.expect(page.get_by_role("button", name="Copy address")).to_be_visible()
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         sync_api.expect(panel.get_by_role("link")).to_have_text(["Invented private tool", "Invented tide tool"])
         panel.get_by_role("link", name="Invented tide tool").click()
         sync_api.expect(page.locator("#detail h2")).to_have_text("Invented tide tool")
@@ -243,7 +247,7 @@ def test_filter_working_hypotheses_by_text_and_case_status(server, browser):
             ]})
 
         page.route("**/api/ui/call", mock_index)
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         page.get_by_text("Hipótesis de trabajo", exact=True).click()
         index = page.locator(".hypothesis-index")
         claims = index.locator('a[href^="/?item=idea:"]')
@@ -290,7 +294,7 @@ def test_back_to_working_hypotheses_restores_the_filters_at_mobile_width(server,
             },
         })
         assert response.ok
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         page.get_by_text("Working hypotheses", exact=True).click()
         index = page.locator(".hypothesis-index")
         query = index.get_by_role("searchbox", name="Search hypotheses")
@@ -368,7 +372,7 @@ def test_retry_working_hypotheses_keeps_the_filters_and_last_results_at_mobile_w
             ]})
 
         page.route("**/api/ui/call", mock_index)
-        page.goto(server + "/")
+        page.goto(server + "/#overview")
         heading = page.get_by_text("Working hypotheses", exact=True)
         heading.click()
         index = page.locator(".hypothesis-index")

@@ -104,6 +104,7 @@ function makeBackButton(sourceId) {
   button.className = 'btn small discovery-back';
   button.textContent = label('Volver a resultados', 'Back to results');
   button.addEventListener('click', () => {
+    delete document.getElementById('view-history').dataset.one;
     const row = document.querySelector(`#list tr[data-id="${sourceId}"] .discovery-link`);
     const target = row || document.getElementById('f-q');
     target.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -232,11 +233,11 @@ if (quickAdd && captureText && !EMBED) {
   mobileAdd.setAttribute('aria-haspopup', 'dialog');
   mobileAdd.setAttribute('aria-controls', 'add-dialog');
   mobileAdd.addEventListener('click', openCapture);
-  const narrow = matchMedia('(max-width: 1000px)');
+  const narrow = matchMedia('(max-width: 760px)');
   const showMobileAdd = () => { mobileAdd.hidden = !narrow.matches; };
   narrow.addEventListener('change', showMobileAdd);
   showMobileAdd();
-  document.querySelector('.top .brand').after(mobileAdd);
+  quickAdd.after(mobileAdd);
 
   const incoming = new URL(location.href);
   const reference = incoming.searchParams.get('capture');
