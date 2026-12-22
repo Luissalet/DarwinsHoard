@@ -123,6 +123,36 @@ def test_an_agent_proposes_on_a_discovery_and_the_person_keeps_part(found):
     assert tool(c, "darwin_source", id=found["voice"])["proposals"] == []
 
 
+def test_a_proposal_taken_out_comes_back_the_same_one(found):
+    c, uri, store = found["client"], f"hoard://darwin/source/{found['plan']}", found["client"].app.state.services.store
+    pid = tool(c, "darwin_source", id=found["plan"])["proposals"][0]["id"]
+    with store.tx() as db:
+        db.execute("UPDATE proposals SET capability_key = 'plans' WHERE id = ?", (pid,))
+    store.set_state("proposals", pid, "state", "aceptada", by="me")
+    look = lambda: (store.one("SELECT * FROM proposals WHERE target = 'screenshot-reader'"),  # noqa: E731
+                    store.one("SELECT COUNT(*) AS n FROM history WHERE entity = 'proposals' AND entity_id = ? AND note IS NOT 'x'", (pid,))["n"])
+    before = look()
+    assert before[1]
+
+    def take_out():
+        opened = c.post("/api/family/proposals", json={"uri": uri, "request": "Fuera", "changes": [{"path": f"proposals/{pid}", "op": "delete"}]}).json()
+        ident = opened.get("id") or opened["proposal"]["id"]
+        c.post(f"/api/family/proposals/{ident}/ready", json={"summary": "Fuera"})
+        assert c.post(f"/api/family/proposals/{ident}/decide", json={"keep": "all"}).json()["kept"]
+        assert look()[0] is None
+        return ident
+
+    ident = take_out()
+    assert c.post(f"/api/family/proposals/{ident}/undo", json={}).json()["ok"]
+    assert dict(look()[0]) == dict(before[0]) and look()[1] == before[1]
+    ident = take_out()
+    tool(c, "darwin_propose", source_id=found["voice"], target="plan-reader", reason="Another one takes the free number")
+    assert c.post(f"/api/family/proposals/{ident}/undo", json={}).json()["ok"]
+    now = look()[0]
+    assert (now["state"], now["capability_key"], now["source_id"]) == ("aceptada", "plans", found["plan"])
+    assert [p["target"] for p in tool(c, "darwin_source", id=found["voice"])["proposals"]] == ["plan-reader"]
+
+
 def test_family_things_and_what_they_say(found):
     c = found["client"]
     tool(c, "darwin_gap_add", title="Read plans", detail="Nothing measures them")

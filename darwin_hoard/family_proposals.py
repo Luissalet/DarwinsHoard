@@ -50,6 +50,12 @@ def _bring_back(store, kind, ident):
         for table, found in rows:
             for row in found:
                 row = {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v for k, v in row.items()}
+                # the number of a row that went away is given to the next one that is added
+                taken = [k for k in ("id", "key", "capture_key") if k in row and c.execute(f"SELECT 1 FROM {table} WHERE {k} = ?", (row[k],)).fetchone()]
+                if table == "history" and taken:
+                    del row["id"]
+                elif taken:
+                    raise AppError("conflict", "Something added since then has taken its place: add it again instead.")
                 c.execute(f"INSERT OR IGNORE INTO {table}({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", tuple(row.values()))
         c.execute("DELETE FROM meta WHERE key = ?", (f"away:{kind}:{ident}",))
 
@@ -58,6 +64,7 @@ ONLY_ITS = "id IN (SELECT capture_id FROM capture_sources WHERE source_id = ?) A
 # in the order they are put back; they are taken away the other way round
 SOURCE_ROWS = [("sources", "id = ?"), ("capture_sources", "source_id = ?"), ("captures", ONLY_ITS), ("source_aliases", "source_id = ?"), ("proposals", "source_id = ?"),
                ("history", "(entity = 'sources' AND entity_id = ?) OR (entity = 'proposals' AND entity_id IN (SELECT id FROM proposals WHERE source_id = ?))")]
+PROPOSAL_ROWS = [("proposals", "id = ?"), ("history", "entity = 'proposals' AND entity_id = ?")]
 GAP_ROWS = [("gaps", "id = ?"), ("gap_flags", "gap_id = ?"), ("history", "entity = 'gaps' AND entity_id = ?")]
 
 
@@ -95,7 +102,12 @@ def apply_source(services, ref, value):
     key = f"{store.source(sid)['key']}->{target}"
     if store.one("SELECT 1 FROM proposals WHERE key = ?", (key,)):
         raise AppError("conflict", f"There is already a proposal for {target}.")
-    return f"proposals/{store.upsert_proposal(key=key, source_id=sid, target=target, state=value.get('state') or value.get('status') or 'pendiente', reason=str(value.get('reason') or ''), origin=f'owner:{services.owner_id}', by=services.owner_id)}"
+    kept = store.get_meta(f"away:proposal:{ref.parts[1]}")
+    was = kept[0][1][0] if kept and kept[0][1][0]["key"] == key else {}
+    if was and not store.one("SELECT 1 FROM proposals WHERE id = ?", (was["id"],)):
+        _bring_back(store, "proposal", was["id"])  # it was here before: the same one, with what it was for and its history
+        return None
+    return f"proposals/{store.upsert_proposal(capability_key=was.get('capability_key') or '', key=key, source_id=sid, target=target, state=value.get('state') or value.get('status') or 'pendiente', reason=str(value.get('reason') or ''), origin=f'owner:{services.owner_id}', by=services.owner_id)}"
 
 
 def _set_proposal(services, pid, field, value):
@@ -109,15 +121,13 @@ def _set_proposal(services, pid, field, value):
 
 
 def _drop_proposal(store, pid):
-    """Undo of a proposal that was just added; one with work behind it stays."""
-    with store.tx() as c:
-        row = c.execute("SELECT agora_task, agora_thread FROM proposals WHERE id = ?", (pid,)).fetchone()
-        if row is None:
-            return
-        if row["agora_task"] or row["agora_thread"] or c.execute("SELECT 1 FROM deliveries WHERE proposal_id = ?", (pid,)).fetchone():
-            raise AppError("conflict", "That proposal has a task, a discussion or a delivery already: change its state instead.")
-        c.execute("DELETE FROM history WHERE entity = 'proposals' AND entity_id = ?", (pid,))
-        c.execute("DELETE FROM proposals WHERE id = ?", (pid,))
+    """A proposal goes, and what it held is kept to bring it back; one with work behind it stays."""
+    row = store.one("SELECT agora_task, agora_thread FROM proposals WHERE id = ?", (pid,))
+    if row is None:
+        return
+    if row["agora_task"] or row["agora_thread"] or store.one("SELECT 1 FROM deliveries WHERE proposal_id = ?", (pid,)):
+        raise AppError("conflict", "That proposal has a task, a discussion or a delivery already: change its state instead.")
+    _put_away(store, "proposal", pid, PROPOSAL_ROWS)
 
 
 def load_proposal(services, ident):
