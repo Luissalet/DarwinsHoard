@@ -155,3 +155,12 @@ def test_a_picture_marked_missing_gets_a_second_reading(tmp_path, monkeypatch):
     assert svc._prefetch_media(10) == 1
     row = svc.store.one("SELECT declared FROM captures WHERE id=?", (cid,))
     assert "ocr" not in (row["declared"] if isinstance(row["declared"], dict) else __import__("json").loads(row["declared"]))
+
+
+def test_a_closed_faustus_is_said_in_plain_words():
+    from darwin_hoard.errors import DarwinError
+    svc = Services.__new__(Services)
+    svc._faustus_base = lambda: "http://127.0.0.1:9"
+    with pytest.raises(DarwinError, match="Faustus does not answer") as caught:
+        svc.whatsapp_chats()
+    assert caught.value.status == 503

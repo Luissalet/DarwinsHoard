@@ -331,6 +331,8 @@ class Services:
         except urllib.error.HTTPError as exc:  # type: ignore[attr-defined]
             body = exc.read().decode("utf-8", "replace")[:300]
             raise RuntimeError(f"Faustus answered {exc.code}: {body}") from exc
+        except OSError as exc:
+            raise DarwinError("unavailable", "Faustus does not answer.", "Start Faustus and try again.") from exc
 
     def _faustus_post(self, path: str, body: Optional[dict[str, Any]] = None, timeout: float = 60) -> Any:
         import json as _json
@@ -344,6 +346,8 @@ class Services:
         except urllib.error.HTTPError as exc:  # type: ignore[attr-defined]
             body_text = exc.read().decode("utf-8", "replace")[:300]
             raise RuntimeError(f"Faustus answered {exc.code}: {body_text}") from exc
+        except OSError as exc:
+            raise DarwinError("unavailable", "Faustus does not answer.", "Start Faustus and try again.") from exc
 
     @staticmethod
     def _bridge_down(exc: Exception) -> bool:
