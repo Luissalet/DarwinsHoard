@@ -162,7 +162,7 @@ Arráncalo desde el Hoard Hub o ejecuta `python -m darwin_hoard` tras instalar l
 
 El iniciador independiente usa `http://127.0.0.1:5233` como dirección preferida y deja el navegador cerrado por defecto. Puedes abrirlo con `--browser` o impedir que se abra con `--no-browser` o `HOARD_NO_BROWSER=1`. `--host` indica la dirección de escucha. `--port` y `--data-dir` prevalecen sobre `DARWIN_PORT` y `DARWIN_DATA_DIR`. Usa `PORT_STRICT=1` para exigir el puerto indicado. Por defecto, `data/` contiene `darwin.db` (SQLite) y `settings.json` con los orígenes del radar, la URL de Faustus, el chat, los intervalos de refresco y la exportación al Brain.
 
-Usa `DARWIN_HUB_URL` para las consultas de Darwin al Hub y `HOARD_HUB_URL` para averiguar dónde se ejecuta Faustus. `DARWIN_HOARDS_ROOT` y `DARWIN_FAUSTUS_DIR` cambian las carpetas desde las que se leen los manifiestos o ficheros de los repositorios. `DARWIN_ALLOWED_HOSTS` añade hosts HTTP permitidos.
+`HOARD_HUB_URL` es la dirección del Hub; `DARWIN_HUB_URL` la cambia solo para lo que le pregunta Darwin. `DARWIN_HOARDS_ROOT` y `DARWIN_FAUSTUS_DIR` cambian las carpetas desde las que se leen los manifiestos o ficheros de los repositorios. `DARWIN_ALLOWED_HOSTS` añade hosts HTTP permitidos.
 
 ## Conexión con Faustus y el Hub
 

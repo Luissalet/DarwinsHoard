@@ -44,7 +44,7 @@ class Config:
             port=env_int("DARWIN_PORT", default=DEFAULT_PORT) or DEFAULT_PORT,
             allowed_hosts=tuple(parse_allowed_hosts(os.environ.get("DARWIN_ALLOWED_HOSTS", ""))),
             data_dir_configured=bool(data_env),
-            hub_url=(env_str("DARWIN_HUB_URL") or "http://127.0.0.1:8810").rstrip("/"),
+            hub_url=(env_str("DARWIN_HUB_URL") or env_str("HOARD_HUB_URL") or "http://127.0.0.1:8810").rstrip("/"),
         )
         if env_str("DARWIN_HOARDS_ROOT"):
             cfg.hoards_root = Path(env_str("DARWIN_HOARDS_ROOT"))

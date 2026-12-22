@@ -162,7 +162,7 @@ Start it from the Hoard Hub, or run `python -m darwin_hoard` after installing th
 
 The standalone launcher prefers `http://127.0.0.1:5233` and leaves the browser closed by default. Use `--browser` to open it, or `--no-browser` or `HOARD_NO_BROWSER=1` to suppress opening it. `--host` sets the bind address. `--port` and `--data-dir` override `DARWIN_PORT` and `DARWIN_DATA_DIR`. Set `PORT_STRICT=1` to require the requested port. Data defaults to `data/`, with `darwin.db` (SQLite) and `settings.json` for the radar inputs, Faustus URL, chat, refresh intervals and Brain export.
 
-Use `DARWIN_HUB_URL` for Darwin's Hub queries and `HOARD_HUB_URL` for Faustus placement lookup. `DARWIN_HOARDS_ROOT` and `DARWIN_FAUSTUS_DIR` override the local roots used to read manifests or repository files. `DARWIN_ALLOWED_HOSTS` adds allowed HTTP hosts.
+`HOARD_HUB_URL` is the address of the Hub; `DARWIN_HUB_URL` changes it only for what Darwin asks it. `DARWIN_HOARDS_ROOT` and `DARWIN_FAUSTUS_DIR` override the local roots used to read manifests or repository files. `DARWIN_ALLOWED_HOSTS` adds allowed HTTP hosts.
 
 ## Connection with Faustus and the Hub
 
