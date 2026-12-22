@@ -85,9 +85,9 @@ The attribution fields in the WhatsApp panel configure the owner’s display nam
 - Run a schedule by itself: the gap-driven radar and the saved questions are tools (`darwin_radar_plan`, `darwin_radar_run`, `darwin_watches_check`) that a scheduled task calls; Darwin checks the saved questions on its own every four hours, but the daily radar task's instructions ([docs/RADAR.md](docs/RADAR.md)) are applied to that task by the owner.
 - Read WhatsApp history the bridge never received.
 
-## Icono de familia (2026-11-02)
+## Icono de la familia
 
-Dragon verde y arbol evolutivo dorado preparados para el Hub (PNG512) y Windows (ICO de seis tamanos). Cabecera, favicon y PWA conservan el icono anterior hasta sustituir los dos PNG static, reservados por la tarea1866. Referencia en docs/ICONS.md.
+Un dragón verde con un árbol evolutivo dorado, en PNG de 512 para el Hub y en ICO de seis tamaños para Windows. Referencia en docs/ICONS.md.
 
 ## Skills for the agents that connect
 
