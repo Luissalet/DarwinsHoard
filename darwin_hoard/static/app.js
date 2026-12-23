@@ -82,6 +82,8 @@ const PAGE = new URLSearchParams(location.search);
 const EMBED = PAGE.get('embed') === 'panel';
 
 function show(view, { load = true } = {}) {
+  // #decide: the discoveries that wait for a decision.
+  if (view === 'decide' || view === 'decidir') { $('f-queue').value = 'espera'; state.page = 0; view = 'history'; }
   try { view = VIEW_ALIASES[decodeURIComponent(view || '').toLowerCase()] || view; } catch { view = 'overview'; }
   if (!VIEWS.includes(view)) view = 'overview';
   state.view = view;
@@ -314,7 +316,68 @@ function reviewPanel(g) {
     ${h.length ? `<details><summary>${label('Historial de revisión', 'Review history')} (${h.length})</summary>${h.map(r => `<p class="hist">${whenFull(r.at)} · ${esc(reviewLabels[r.new] || r.new)} · ${esc(r.note)}</p>`).join('')}</details>` : ''}
   </section>`;
 }
+// ------------------------------------------------------------------ one decision per discovery
+
+const DECISIONS = [['go', label('Adelante', 'Go ahead')], ['tonight', label('Que lo estudie esta noche', 'Study it tonight')], ['later', label('Más tarde', 'Later')],
+  ['covered', label('Ya se hace', 'Already done')], ['no', label('No interesa', 'Dismiss')]];
+const DECIDED = { go: label('adelante', 'go ahead'), later: label('dentro de un mes', 'in a month'), no: label('no interesa', 'dismissed'), covered: label('ya se hace', 'already done') };
+let lastDecision = null;
+function decideBox(g) {
+  const open = g.proposals.filter(p => p.target && !['cubierta', 'descartada'].includes(p.state)).map(p => p.target);
+  const offered = [...new Set(g.proposals.map(p => p.target).filter(Boolean))];
+  const others = Object.keys(state.names).filter(a => !offered.includes(a)).sort((a, b) => appName(a).localeCompare(appName(b)));
+  const app = (id, on) => `<label class="chip app"><input type="checkbox" value="${esc(id)}" ${on ? 'checked' : ''}> ${esc(appName(id))}</label>`;
+  return `<section class="review-box" id="decide-box" aria-label="${label('Decidir', 'Decide')}">
+    <b>${label('Decidir', 'Decide')}</b>
+    <div class="inline-form"><span id="decide-apps">${offered.map(id => app(id, open.includes(id))).join('')}</span>
+      <select id="decide-more" aria-label="${label('Para qué app', 'For which app')}"><option value="">${label('Otra app…', 'Another app…')}</option>${others.map(a => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select></div>
+    <div class="inline-form"><input id="decide-reason" maxlength="1500" aria-label="${label('Motivo', 'Reason')}" placeholder="${label('Motivo, si quieres', 'Reason, if you like')}">
+      ${DECISIONS.map(([id, text]) => `<button type="button" class="btn small" data-decide="${id}">${text}</button>`).join('')}</div>
+    ${lastDecision?.source === g.source.id ? `<div class="inline-form" role="status"><span>${esc(lastDecision.said)}</span><button type="button" class="btn small ghost" id="decide-undo">${label('Deshacer', 'Undo')}</button></div>` : ''}
+  </section>`;
+}
+function bindDecide(el, id) {
+  const box = el.querySelector('#decide-box');
+  if (!box) return;
+  const redraw = async () => { if (state.selected === id) await openDetail(id, { preserveDrafts: false }); loadHistory(); };
+  box.querySelector('#decide-more').addEventListener('change', (event) => {
+    const value = event.target.value;
+    if (!value) return;
+    box.querySelector('#decide-apps').insertAdjacentHTML('beforeend', `<label class="chip app"><input type="checkbox" value="${esc(value)}" checked> ${esc(appName(value))}</label>`);
+    event.target.selectedOptions[0].remove();
+    event.target.value = '';
+  });
+  box.querySelectorAll('[data-decide]').forEach((button) => button.addEventListener('click', async () => {
+    const what = button.dataset.decide, verdict = what === 'tonight' ? 'go' : what;
+    const apps = [...box.querySelectorAll('#decide-apps input:checked')].map((x) => x.value);
+    const finding = what === 'tonight' && !apps.length && !box.querySelector('#decide-apps input');   // which app it is for is what the night finds out
+    if ((verdict === 'go' || verdict === 'covered') && !apps.length && !finding) { toast(label('Marca para qué app.', 'Tick the app it is for.'), 'err'); box.querySelector('#decide-more').focus(); return; }
+    box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const out = await call('darwin_decide', { source_id: id, verdict, apps, reason: box.querySelector('#decide-reason').value.trim(), tonight: what === 'tonight' });
+      const why = out.night && !out.night.queued ? out.night.error : '';
+      const failed = why ? `${label('No se ha podido encargar para esta noche', 'It could not be left for tonight')}: ${why === 'The Hub does not answer.' ? label('el Hub no responde.', why) : why}` : '';
+      if (!out.decision) { toast(failed, 'err'); return; }
+      const names = ['go', 'covered'].includes(verdict) && out.decision.apps.length ? ` ${label('para', 'for')} ${out.decision.apps.map(appName).join(', ')}` : '';
+      const said = finding ? label('Se estudia esta noche y vuelve mañana.', 'It is studied tonight and comes back tomorrow.')
+        : `${label('Decidido', 'Decided')}: ${DECIDED[verdict]}${names}${out.night?.queued ? label(', y se estudia esta noche', ', and it is studied tonight') : ''}. ${failed}`;
+      lastDecision = { id: out.decision.id, source: id, said };
+      await redraw();
+    } catch (e) { fail(e); } finally { box.querySelectorAll('button').forEach((b) => { b.disabled = false; }); }
+  }));
+  box.querySelector('#decide-undo')?.addEventListener('click', async () => {
+    try {
+      const { kept, night_cancelled } = await call('darwin_decide_undo', { decision: lastDecision.id });
+      lastDecision = null;
+      if (kept.length) toast(label(`Se queda como estaba en ${kept.map(appName).join(', ')}: ya había trabajo hecho.`, `Left as it was for ${kept.map(appName).join(', ')}: there is work behind it.`));
+      if (night_cancelled === false) toast(label('El encargo de esta noche sigue en pie: el Hub no lo ha quitado.', 'The job for tonight still stands: the Hub did not remove it.'), 'err');
+      await redraw();
+    } catch (e) { fail(e); }
+  });
+}
+
 function fillStaticFilters() {
+  $('f-queue').add(new Option(label('Esperan decisión', 'Waiting for a decision'), 'espera'));
   for (const [k, l] of Object.entries(reviewLabels).filter(([k]) => !['sin_accion','reabrir'].includes(k))) $('f-queue').add(new Option(l, k));
   for (const k of ['integrada', 'mixta', 'parcial', 'aceptada', 'investigando', 'pendiente', 'aplazada', 'cubierta', 'descartada', 'sin_propuesta']) {
     const o = document.createElement('option'); o.value = k; o.textContent = STATE_LABEL[k]; $('f-state').appendChild(o);
@@ -422,6 +485,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
     const content = `
       <div class="detail-heading"><h2>${meta.pinned ? '📌 ' : ''}${esc(title)}</h2><button class="btn small ghost related-jump" type="button" hidden></button></div>
       <div>${chip(g.state)} ${proofChip(g.proof)} ${s.kind ? `<span class="chip">${esc(s.kind)}</span>` : ''} ${s.legacy_radar_no ? `<span class="chip">radar #${s.legacy_radar_no}</span>` : ''}</div>
+      ${decideBox(g)}
       ${reviewPanel(g)}
       <dl class="kv" style="margin-top:10px">
         ${s.url ? `<dt>${label('Enlace', 'Link')}</dt><dd>${webLink(s.url)}</dd>` : ''}
@@ -496,6 +560,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
           private-label="${label('Elemento privado: no se consulta la memoria.', 'Private item: the memory is not asked.')}"></darwin-related></div>`;
     }
     bindReturned(el, id, g);
+    bindDecide(el, id);
     $('review-form')?.addEventListener('submit', async event => {
       event.preventDefault();
       const form = event.currentTarget;

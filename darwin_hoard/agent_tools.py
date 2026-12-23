@@ -63,7 +63,7 @@ class ReviewRoutesArgs(BaseModel):
 
 class FindArgs(BaseModel):
     queue: Literal["", "vuelve", "sin_revision", "revisar", "faltan_datos", "revisada", "con_decision",
-                   "decidir", "implementar", "verificar", "aplazada", "resuelta"] = Field(
+                   "decidir", "implementar", "verificar", "aplazada", "resuelta", "espera"] = Field(
         "", description="Exploration stage or outstanding action, scoped to target. Use instead of raw state for work queues. "
                         "vuelve = settled and then sent again; follow_up.returned says what is new since the decision.")
     query: str = Field("", max_length=300, description="Text, owner/repo, web URL, family address or radar number (#123).")

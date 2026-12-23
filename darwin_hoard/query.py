@@ -189,6 +189,10 @@ def find(store: Store, *, queue: str = "", query: str = "", state: str = "", tar
                              "OR s.id IN (SELECT source_id FROM captures WHERE LOWER(text) LIKE ?) "
                              "OR s.id IN (SELECT cs.source_id FROM capture_sources cs JOIN captures c ON c.id=cs.capture_id WHERE LOWER(c.text) LIKE ?))")
                 args += [like, like, like, like, like]
+    if queue == "espera":       # what waits for a decision: the same discoveries darwin_decisions lists
+        from .decide import queue as waiting
+        listed = {r["id"] for r in waiting(store, limit=1_000_000)["items"]}
+        ids, queue = sorted(listed if ids is None else listed & set(ids)), ""
     if ids is not None:
         where.append(f"s.id IN ({','.join('?' * len(ids))})" if ids else "0")
         args += [int(i) for i in ids]
