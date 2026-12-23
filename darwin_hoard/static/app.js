@@ -332,10 +332,22 @@ function decideBox(g) {
     <div class="inline-form"><span id="decide-apps">${offered.map(id => app(id, open.includes(id))).join('')}</span>
       <select id="decide-more" aria-label="${label('Para qué app', 'For which app')}"><option value="">${label('Otra app…', 'Another app…')}</option>${others.map(a => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select></div>
     <div class="inline-form"><input id="decide-reason" maxlength="1500" aria-label="${label('Motivo', 'Reason')}" placeholder="${label('Motivo, si quieres', 'Reason, if you like')}">
-      ${DECISIONS.map(([id, text]) => `<button type="button" class="btn small" data-decide="${id}">${text}</button>`).join('')}</div>
+      ${DECISIONS.map(([id, text]) => `<button type="button" class="btn small" data-decide="${id}" title="${text} (${DECISIONS.findIndex(([other]) => other === id) + 1})">${text}</button>`).join('')}</div>
     ${lastDecision?.source === g.source.id ? `<div class="inline-form" role="status"><span>${esc(lastDecision.said)}</span><button type="button" class="btn small ghost" id="decide-undo">${label('Deshacer', 'Undo')}</button></div>` : ''}
   </section>`;
 }
+// With a discovery open, 1 to 5 press its decision buttons in order and Ctrl Z undoes the last one.
+document.addEventListener('keydown', (event) => {
+  const box = $('decide-box');
+  if (!box || !box.offsetParent || event.defaultPrevented || event.repeat || document.querySelector('dialog[open]')) return;
+  if (event.target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+  const undoing = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z';
+  if (!undoing && (event.ctrlKey || event.metaKey || event.altKey)) return;
+  const button = undoing ? $('decide-undo') : box.querySelectorAll('[data-decide]')[Number(event.key) - 1];
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  button.click();
+});
 function bindDecide(el, id) {
   const box = el.querySelector('#decide-box');
   if (!box) return;
