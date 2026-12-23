@@ -457,7 +457,7 @@ async function loadHistory() {
     $('pg-info').textContent = `Página ${state.page + 1} de ${pages}`;
     $('pg-prev').disabled = state.page === 0; $('pg-next').disabled = state.page + 1 >= pages;
     const tb = $('list').querySelector('tbody');
-    tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" class="${state.selected === i.id ? 'sel' : ''}">
+    tb.innerHTML = r.items.map((i) => `<tr data-id="${i.id}" data-hoard-thing="hoard://darwin/source/${i.id}" data-hoard-title="${esc(i.title || i.repo || i.url)}" class="${state.selected === i.id ? 'sel' : ''}">
       <td class="num">${i.radar_no ?? ''}</td>
       <td><div class="t-title"><button type="button" class="discovery-link">${i.pinned ? '📌 ' : ''}${esc(i.title || i.repo || i.url)}</button></div>${i.own_comment ? `<div class="t-owner" title="${esc(i.own_comment)}">${esc(i.own_comment)}</div>` : ''}<div class="t-sub">${esc(plain(i.summary || i.url || ''))}</div></td>
       <td>${i.own_comments ? `<span class="chip owner" title="${esc(i.own_comment)}">💬 ${label('Cuenta propia', 'Own account')}${i.own_comments > 1 ? ' ×' + i.own_comments : ''}</span>` : ''}${reviewLine(i.follow_up)}${chip(i.state)}${proofChip(i.proof)}${i.fitness ? `<span class="chip fit" title="${esc((i.fitness_reasons || []).join(' · '))}">${i.fitness}</span>` : ''}</td>
@@ -963,7 +963,7 @@ async function selectNode(n, { reportError = true } = {}) {
     let disc = '';
     if (node.app_id && isApp) {
       const r = await api(`/api/discoveries?target=${encodeURIComponent(node.app_id)}&limit=40&order=recent`);
-      disc = `<h4>Descubrimientos para ${esc(node.name)} (${r.total})</h4>` + (r.items.map((i) => `<div class="item" data-open="${i.id}" style="cursor:pointer"><div class="head">${chip(i.state)}<b>${esc(i.title || i.repo)}</b>${i.radar_no ? `<span class="meta">#${i.radar_no}</span>` : ''}</div></div>`).join('') || '<div class="empty">Ninguno.</div>');
+      disc = `<h4>Descubrimientos para ${esc(node.name)} (${r.total})</h4>` + (r.items.map((i) => `<div class="item" data-open="${i.id}" data-hoard-thing="hoard://darwin/source/${i.id}" data-hoard-title="${esc(i.title || i.repo || i.url)}" style="cursor:pointer"><div class="head">${chip(i.state)}<b>${esc(i.title || i.repo)}</b>${i.radar_no ? `<span class="meta">#${i.radar_no}</span>` : ''}</div></div>`).join('') || '<div class="empty">Ninguno.</div>');
     }
     const caps = (node.children || []).filter((c) => c.level === 'capability');
     const tools = (node.children || []).filter((c) => c.level === 'tool');
@@ -1020,7 +1020,7 @@ async function loadChanges() {
   try {
     const r = await api(`/api/changes?since=${since}`);
     const block = (title, rows, fn) => `<div class="card"><h3>${title} (${rows.length})</h3>${rows.map(fn).join('') || '<div class="empty">Nada.</div>'}</div>`;
-    $('changes').innerHTML = block('Descubrimientos nuevos', r.new_sources, (s) => `<div class="item" data-open="${s.id}" style="cursor:pointer"><b>${esc(s.title)}</b> <span class="meta">${s.legacy_radar_no ? '#' + s.legacy_radar_no + ' · ' : ''}${whenFull(s.created)}</span></div>`)
+    $('changes').innerHTML = block('Descubrimientos nuevos', r.new_sources, (s) => `<div class="item" data-open="${s.id}" data-hoard-thing="hoard://darwin/source/${s.id}" data-hoard-title="${esc(s.title)}" style="cursor:pointer"><b>${esc(s.title)}</b> <span class="meta">${s.legacy_radar_no ? '#' + s.legacy_radar_no + ' · ' : ''}${whenFull(s.created)}</span></div>`)
       + block('Cambios de estado', r.state_changes, (h) => `<div class="item" id="history-${h.id}" tabindex="-1"><span class="meta">${whenFull(h.at)}</span> ${esc(h.entity)} ${h.entity_id}: ${esc(STATE_LABEL[h.old] || h.old)} → ${esc(STATE_LABEL[h.new] || h.new)} ${h.note ? `<span class="meta">(${esc(h.note)})</span>` : ''}</div>`)
       + block('Entregas nuevas', r.new_deliveries, (d) => `<div class="item">${appChip(d.target)}${chip(d.implementation)} <span class="mono">${esc(d.commit_sha || '')}</span></div>`)
       + block('Apariciones nuevas', r.new_captures.slice(0, 80), (c) => `<div class="item"><span class="chip">${esc(CHANNEL_LABEL[c.channel] || c.channel)}</span> ${esc(c.text)}</div>`);
@@ -1444,7 +1444,7 @@ async function loadProposals() {
     $('p-prev').disabled = state.pPage === 0; $('p-next').disabled = state.pPage + 1 >= pages;
     bars($('p-counts'), PROPOSAL_STATES.filter((k) => r.state_counts[k]).map((k) => [k, r.state_counts[k], STATE_LABEL[k]]), (k) => { $('p-state').value = k; state.pPage = 0; loadProposals(); });
     const tb = $('p-list').querySelector('tbody');
-    tb.innerHTML = r.items.map((p) => `<tr data-source="${p.source_id || ''}">
+    tb.innerHTML = r.items.map((p) => `<tr data-source="${p.source_id || ''}" ${p.source_id ? `data-hoard-thing="hoard://darwin/source/${p.source_id}" data-hoard-title="${esc(p.title || p.repo || '')}"` : ''}>
       <td><div class="t-title">${esc(p.title || p.repo || ('#' + p.source_id))}</div><div class="t-sub">${p.radar_no ? 'radar #' + p.radar_no + ' · ' : ''}${esc(p.url || '')}</div></td>
       <td>${p.target ? appChip(p.target) : '<span class="chip">sin app</span>'}</td>
       <td><select data-pstate="${p.id}" aria-label="Estado">${PROPOSAL_STATES.map((k) => `<option value="${k}" ${k === p.state ? 'selected' : ''}>${STATE_LABEL[k]}</option>`).join('')}</select></td>
