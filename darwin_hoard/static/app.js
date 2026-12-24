@@ -3,10 +3,12 @@
 // and the gaps. Every action goes through the same tools the agents use (/api/ui/call).
 
 const $ = (id) => document.getElementById(id);
-const english = navigator.language.toLowerCase().startsWith('en');
+const chosenLang = (() => { try { return localStorage.getItem('darwin.lang'); } catch { return null; } })();
+const english = (chosenLang || navigator.language).toLowerCase().startsWith('en');
 const label = (es, en) => english ? en : es;
 const dateLocale = label('es-ES', navigator.language);
 document.documentElement.lang = label('es', 'en');
+if (english) globalThis.pageInEnglish?.();
 const plain = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/`/g, '');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function webLink(value) {
@@ -78,6 +80,11 @@ if (english) {
     if (tabs[tab.dataset.view]) tab.firstChild.textContent = tabs[tab.dataset.view] + ' ';
   });
 }
+$('page-lang').value = chosenLang || '';
+$('page-lang').addEventListener('change', (event) => {
+  try { if (event.target.value) localStorage.setItem('darwin.lang', event.target.value); else localStorage.removeItem('darwin.lang'); } catch { /* the browser keeps nothing: the page stays as it is */ }
+  location.reload();
+});
 const PAGE = new URLSearchParams(location.search);
 const EMBED = PAGE.get('embed') === 'panel';
 
@@ -322,18 +329,22 @@ const DECISIONS = [['go', label('Adelante', 'Go ahead')], ['tonight', label('Que
   ['covered', label('Ya se hace', 'Already done')], ['no', label('No interesa', 'Dismiss')]];
 const DECIDED = { go: label('adelante', 'go ahead'), later: label('dentro de un mes', 'in a month'), no: label('no interesa', 'dismissed'), covered: label('ya se hace', 'already done') };
 let lastDecision = null;
+let walk = null;      // the ids that wait for a decision, while they are being decided one after another
 function decideBox(g) {
   const open = g.proposals.filter(p => p.target && !['cubierta', 'descartada'].includes(p.state)).map(p => p.target);
   const offered = [...new Set(g.proposals.map(p => p.target).filter(Boolean))];
   const others = Object.keys(state.names).filter(a => !offered.includes(a)).sort((a, b) => appName(a).localeCompare(appName(b)));
   const app = (id, on) => `<label class="chip app"><input type="checkbox" value="${esc(id)}" ${on ? 'checked' : ''}> ${esc(appName(id))}</label>`;
   return `<section class="review-box" id="decide-box" aria-label="${label('Decidir', 'Decide')}">
-    <b>${label('Decidir', 'Decide')}</b>
+    ${walk?.includes(g.source.id) ? `<div class="inline-form"><b>${walk.indexOf(g.source.id) + 1} ${label('de', 'of')} ${walk.length} ${label('por decidir', 'to decide')}</b><span class="spacer"></span>
+      <button type="button" class="btn small ghost" data-walk="-1" ${walk[0] === g.source.id ? 'disabled' : ''}>${label('Anterior', 'Previous')}</button><button type="button" class="btn small ghost" data-walk="1" ${walk.at(-1) === g.source.id ? 'disabled' : ''}>${label('Siguiente', 'Next')}</button></div>`
+      : `<b>${label('Decidir', 'Decide')}</b>`}
+    <div id="decide-knows"></div>
     <div class="inline-form"><span id="decide-apps">${offered.map(id => app(id, open.includes(id))).join('')}</span>
       <select id="decide-more" aria-label="${label('Para qué app', 'For which app')}"><option value="">${label('Otra app…', 'Another app…')}</option>${others.map(a => `<option value="${esc(a)}">${esc(appName(a))}</option>`).join('')}</select></div>
     <div class="inline-form"><input id="decide-reason" maxlength="1500" aria-label="${label('Motivo', 'Reason')}" placeholder="${label('Motivo, si quieres', 'Reason, if you like')}">
       ${DECISIONS.map(([id, text]) => `<button type="button" class="btn small" data-decide="${id}" title="${text} (${DECISIONS.findIndex(([other]) => other === id) + 1})">${text}</button>`).join('')}</div>
-    ${lastDecision?.source === g.source.id ? `<div class="inline-form" role="status"><span>${esc(lastDecision.said)}</span><button type="button" class="btn small ghost" id="decide-undo">${label('Deshacer', 'Undo')}</button></div>` : ''}
+    ${lastDecision && (lastDecision.source === g.source.id || walk) ? `<div class="inline-form" role="status"><span>${lastDecision.source === g.source.id ? '' : `${esc(lastDecision.title)}. `}${esc(lastDecision.said)}</span><button type="button" class="btn small ghost" id="decide-undo">${label('Deshacer', 'Undo')}</button></div>` : ''}
   </section>`;
 }
 // With a discovery open, 1 to 5 press its decision buttons in order and Ctrl Z undoes the last one.
@@ -348,9 +359,41 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
   button.click();
 });
+/** What helps to decide: the gap it fills and the apps that already do it, or something like it. */
+async function decideKnows(id) {
+  const d = await call('darwin_decision', { source_id: id }).catch(() => null);
+  const place = $('decide-knows');
+  if (!d || !place || state.selected !== id) return;
+  place.innerHTML = [
+    d.returned ? `<p class="t-sub">${label('Se decidió el', 'It was decided on')} ${when(d.returned.decided_at)} ${label('y ha vuelto a llegar.', 'and it has arrived again.')}</p>` : '',
+    d.gap ? `<p>${label('Cubre algo que falta', 'It fills a gap')}: <a href="/?item=gap:${d.gap.id}#gaps">${esc(d.gap.title)}</a></p>` : '',
+    ...(d.covered?.apps || []).map((a) => `<p>${d.covered.verdict === 'covered' ? label('Ya lo hace', 'Already done by') : label('Hace algo parecido', 'Something like it is done by')} ${appChip(a.app || a.id || a.name)} ${esc(a.does.join(', '))}</p>`),
+  ].join('');
+}
+const openWalk = (id) => openDetail(id).then(() => $('decide-box')?.scrollIntoView({ block: 'nearest' }));
+async function startWalk() {
+  try {
+    const { items } = await call('darwin_decisions', { target: $('f-target').value, limit: 500 });
+    if (!items.length) { toast(label('Nada por decidir.', 'Nothing to decide.')); return; }
+    walk = items.map((i) => i.id);
+    lastDecision = null;
+    $('f-queue').value = 'espera';
+    state.page = 0;
+    loadHistory();
+    await openWalk(walk[0]);
+  } catch (e) { fail(e); }
+}
+document.addEventListener('hoard-proposal-applied', () => {
+  if (state.view === 'gaps') loadGaps();
+  if (state.view === 'history') { loadHistory(); if (state.selected) void openDetail(state.selected, { preserveDrafts: true }); }
+});
+$('f-walk').addEventListener('click', startWalk);
+$('f-queue').addEventListener('change', () => { walk = null; });
 function bindDecide(el, id) {
   const box = el.querySelector('#decide-box');
   if (!box) return;
+  void decideKnows(id);
+  box.querySelectorAll('[data-walk]').forEach((button) => button.addEventListener('click', () => openWalk(walk[walk.indexOf(id) + Number(button.dataset.walk)])));
   const redraw = async () => { if (state.selected === id) await openDetail(id, { preserveDrafts: false }); loadHistory(); };
   box.querySelector('#decide-more').addEventListener('change', (event) => {
     const value = event.target.value;
@@ -373,17 +416,26 @@ function bindDecide(el, id) {
       const names = ['go', 'covered'].includes(verdict) && out.decision.apps.length ? ` ${label('para', 'for')} ${out.decision.apps.map(appName).join(', ')}` : '';
       const said = finding ? label('Se estudia esta noche y vuelve mañana.', 'It is studied tonight and comes back tomorrow.')
         : `${label('Decidido', 'Decided')}: ${DECIDED[verdict]}${names}${out.night?.queued ? label(', y se estudia esta noche', ', and it is studied tonight') : ''}. ${failed}`;
-      lastDecision = { id: out.decision.id, source: id, said };
-      await redraw();
+      lastDecision = { id: out.decision.id, source: id, said, title: el.querySelector('h2').textContent.replace(/^📌 /, '') };
+      const at = walk ? walk.indexOf(id) : -1;
+      if (at < 0) { await redraw(); return; }
+      walk = walk.filter((other) => other !== id);
+      loadHistory();
+      if (walk.length) await openWalk(walk[Math.min(at, walk.length - 1)]);
+      else { walk = null; toast(label('Nada más por decidir.', 'Nothing else to decide.')); await redraw(); }
     } catch (e) { fail(e); } finally { box.querySelectorAll('button').forEach((b) => { b.disabled = false; }); }
   }));
   box.querySelector('#decide-undo')?.addEventListener('click', async () => {
     try {
       const { kept, night_cancelled } = await call('darwin_decide_undo', { decision: lastDecision.id });
+      const back = lastDecision.source;
       lastDecision = null;
       if (kept.length) toast(label(`Se queda como estaba en ${kept.map(appName).join(', ')}: ya había trabajo hecho.`, `Left as it was for ${kept.map(appName).join(', ')}: there is work behind it.`));
       if (night_cancelled === false) toast(label('El encargo de esta noche sigue en pie: el Hub no lo ha quitado.', 'The job for tonight still stands: the Hub did not remove it.'), 'err');
-      await redraw();
+      if (!walk || back === id) { await redraw(); return; }
+      walk.splice(Math.max(0, walk.indexOf(id)), 0, back);
+      loadHistory();
+      await openWalk(back);
     } catch (e) { fail(e); }
   });
 }
@@ -497,6 +549,7 @@ async function openDetail(id, { preserveDrafts = false, reviewCheck = null, repo
     const content = `
       <div class="detail-heading"><h2>${meta.pinned ? '📌 ' : ''}${esc(title)}</h2><button class="btn small ghost related-jump" type="button" hidden></button></div>
       <div>${chip(g.state)} ${proofChip(g.proof)} ${s.kind ? `<span class="chip">${esc(s.kind)}</span>` : ''} ${s.legacy_radar_no ? `<span class="chip">radar #${s.legacy_radar_no}</span>` : ''}</div>
+      <hoard-proposal uri="hoard://darwin/source/${id}" lang="${label('es', 'en')}"></hoard-proposal>
       ${decideBox(g)}
       ${reviewPanel(g)}
       <dl class="kv" style="margin-top:10px">
@@ -1077,7 +1130,8 @@ async function loadGaps({ reportError = true } = {}) {
     document.querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', async () => { try { await call('darwin_gaps_reconcile', { dismiss_ids: [+b.dataset.dismiss] }); loadGaps(); } catch (e) { fail(e); } }));
     $('gaps-badge').hidden = !stale.length; $('gaps-badge').textContent = stale.length;
     $('gaps').innerHTML = r.gaps.filter((g) => !(g.possibly_stale && g.state === 'abierta')).map((g) => `<div class="card" id="gap-${g.id}" tabindex="-1"><div class="card-head"><h3 style="text-transform:none;font-size:15px;color:var(--hoard-text)">${esc(g.title)}</h3>${chip(g.state === 'abierta' ? 'pendiente' : 'integrada', g.state)}</div>
-      ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta">${g.target ? 'Para ' + esc(appName(g.target)) + ' · ' : ''}${whenFull(g.created)}${g.watch?.condition ? ' · Se podrá cuando: ' + esc(g.watch.condition) : ''}${gapOrigin(g)}</div></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
+      ${g.detail ? `<p>${esc(g.detail)}</p>` : ''}<div class="meta">${g.target ? 'Para ' + esc(appName(g.target)) + ' · ' : ''}${whenFull(g.created)}${g.watch?.condition ? ' · Se podrá cuando: ' + esc(g.watch.condition) : ''}${gapOrigin(g)}</div>
+      <hoard-proposal uri="hoard://darwin/gap/${g.id}" lang="${label('es', 'en')}"></hoard-proposal></div>`).join('') || '<div class="empty">No hay carencias apuntadas. Apunta aquí lo que quieres poder hacer y ninguna app hace: el radar buscará contra esto.</div>'
     return true;
   } catch (e) { if (!reportError) throw e; fail(e); return false; }
 }
